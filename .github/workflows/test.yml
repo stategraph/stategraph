@@ -6,6 +6,12 @@ on:
       - "main"
   workflow_dispatch:
 
+# A new run for a pull request (or, when dispatched, for a ref) cancels the run
+# in progress for it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 env:
   REGISTRY: ghcr.io
 
@@ -31,6 +37,7 @@ jobs:
   build-test:
     needs: changes
     runs-on: depot-ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -87,13 +94,13 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         uses: depot/setup-action@v1
 
-      # Same key as the build job of release.yml (the ISO week), so that a release
-      # reuses the runtime stages' `apk upgrade` layer the PR builds of its week left
+      # Same key as the build job of release.yml (the UTC date), so that a release
+      # reuses the runtime stages' `apk upgrade` layer the PR builds of its day left
       # in the shared Depot cache.
       - name: Set the OS refresh key
         if: needs.changes.outputs.code == 'true'
         run: |
-          echo "OS_REFRESH=$(date -u +%G-W%V)" >> "$GITHUB_ENV"
+          echo "OS_REFRESH=$(date -u +%F)" >> "$GITHUB_ENV"
 
       # Built from docker/stategraph/Dockerfile, the source of truth for the terrat images,
       # on Depot's builders, in the repository's own Depot project.
