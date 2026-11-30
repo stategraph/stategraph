@@ -1,5 +1,5 @@
 (library
  (name abb_process)
- (libraries abb_fc abb_intf ppx_deriving)
+ (libraries abb_fc abb_intf containers ppx_deriving)
  (preprocess
   (pps ppx_deriving.eq ppx_deriving.show)))

@@ -2,6 +2,9 @@
     ASCII-whitespace predicate used by {!words} and {!take_words}. *)
 val is_whitespace : char -> bool
 
+(** [is_digit c] is [true] iff [c] is one of ['0'] .. ['9']. *)
+val is_digit : char -> bool
+
 (** [not (CCString.is_empty s)]: [is_non_empty "a" = true] and [is_non_empty "" = false]. *)
 val is_non_empty : string -> bool
 
@@ -41,3 +44,24 @@ val take_words : max_nb_words:int -> string -> string list
     - [separated ~by:' ' " openid  email "] = [["openid"; "email"]]
     - [separated ~by:',' " , "] = [[]] *)
 val separated : by:char -> string -> string list
+
+(** Variable substitution with repeated passes. *)
+module Substitute : sig
+  type err =
+    [ `Missing_env_var_err of string
+    | `Invalid_placeholder_err of string
+    | `Cyclic_substitution_err of string
+    | `Too_many_substitutions_err of string
+    ]
+  [@@deriving show]
+
+  (** Replace [$name] and [${name}] from the map until the output stops changing. Names start with
+      an ASCII letter or [_], followed by ASCII letters, digits or [_]. [$$] becomes [$] on each
+      pass; later passes can interpret that [$] as a placeholder. A repeated string is a cycle
+      error. After 1000 changing passes, return a limit error. Both errors carry the current string.
+
+      Strict mode is the default. It reports the first missing name or invalid placeholder from left
+      to right. An invalid-placeholder error carries the suffix from its [$]. With [strict:false],
+      missing names and invalid placeholders stay unchanged. *)
+  val replace_vars : ?strict:bool -> string -> string Sln_map.String.t -> (string, [> err ]) result
+end

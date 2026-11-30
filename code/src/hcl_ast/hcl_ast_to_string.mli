@@ -32,10 +32,10 @@ type ast = Hcl_parser_value.t list [@@deriving show]
 (** Convert an HCL AST back to its source-code string representation. *)
 val ast : ast -> string
 
-(** [escape_hcl_string s] is [s] with each HCL string-literal escape applied: a double quote, a
-    backslash, a newline, a carriage return, and a tab each gain a backslash, and the template
-    introducers [${] / [%{] are doubled, so the output re-parses to the same literal string rather
-    than being interpreted as interpolation. *)
+(** [escape_hcl_string s] renders [s] as the body of a quoted HCL string literal, without the
+    surrounding quotes: a quote and a backslash are escaped, a newline, a carriage return and a tab
+    become [\n], [\r] and [\t], and a [$] or [%] that a brace follows is doubled so the output
+    re-parses to the same literal string rather than being interpreted as interpolation. *)
 val escape_hcl_string : string -> string
 
 (** Convert template parts to HCL string representation (without surrounding quotes). *)

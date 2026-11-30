@@ -912,7 +912,7 @@ module Summary = struct
   let route () =
     let open Brtl_rtng.Route.Query in
     let open Brtl_rtng.Route in
-    rel / "api" / "v1" / "tenants" /% Path.uuid / "summary" /? option (string "state_id")
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "summary" /? option (uuid "state_id")
 
   module Responses = struct
     module OK = struct
@@ -1125,10 +1125,16 @@ module List_states = struct
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
 
+    module Bad_request = struct
+      type t = Sgs_api_components.Bad_request_err.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     module Unauthorized = struct end
 
     type t =
       [ `OK of OK.t
+      | `Bad_request of Bad_request.t
       | `Unauthorized
       ]
     [@@deriving show, eq]
@@ -1136,6 +1142,7 @@ module List_states = struct
     let t =
       [
         ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
         ("401", fun _ -> Ok `Unauthorized);
       ]
   end
@@ -1252,7 +1259,7 @@ module Resource_types = struct
   let route () =
     let open Brtl_rtng.Route.Query in
     let open Brtl_rtng.Route in
-    rel / "api" / "v1" / "tenants" /% Path.uuid / "resource-types" /? option (string "state_id")
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "resource-types" /? option (uuid "state_id")
 
   module Responses = struct
     module OK = struct

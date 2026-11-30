@@ -10,6 +10,7 @@
   terrat_plan_diff
   terrat_tag_query
   terrat_tag_set
+  unix
   yojson)
  (preprocess
   (pps ppx_deriving.show)))

@@ -620,17 +620,21 @@ module Make (T : T) : S with type 'a m = 'a T.t = struct
 
   module Outputter = Outputter_impl
 
+  (* [Duration.of_f] raises [Invalid_argument "negative"] on a negative span, and the wall clock
+     this used to read can step backwards mid-test (an NTP correction, or a VM pause and resume).
+     On the macOS CI runners that raised once inside [T.catch] and then a second time from the
+     handler, so it escaped the harness and killed the executable before any result printed.
+     [Mtime_clock.count] measures elapsed time monotonically and is never negative; the clamp keeps
+     the handler total, so recording a test's duration can never abort a run. *)
   let time_test f =
-    let start = Unix.gettimeofday () in
+    let start = Mtime_clock.counter () in
+    let elapsed () =
+      let secs = Mtime.Span.to_float_ns (Mtime_clock.count start) /. 1e9 in
+      Duration.of_f (CCFloat.max 0.0 secs)
+    in
     T.catch
-      (fun () ->
-        f ()
-        >>= fun () ->
-        let stop = Unix.gettimeofday () in
-        return (Duration.of_f (stop -. start), `Ok))
-      (fun (exn, bt) ->
-        let stop = Unix.gettimeofday () in
-        return (Duration.of_f (stop -. start), `Exn (exn, bt)))
+      (fun () -> f () >>= fun () -> return (elapsed (), `Ok))
+      (fun (exn, bt) -> return (elapsed (), `Exn (exn, bt)))
 
   let test ?(tags = []) ?desc ~name f rs =
     let tags = all_tags ~name ~tags rs.Run_state.oth in

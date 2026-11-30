@@ -1,0 +1,134 @@
+(* Teardown of the children the luv scheduler has started.
+
+   [destroy_el] signals every live child, escalates to [SIGKILL] for one that ignores [SIGTERM], and
+   settles the exit-code promise of a child that never reported. Without that settle,
+   [Process.exit_code] answers [None] for the life of the process and [Process.wait] never
+   determines. These cases pin both halves, and that a child which already reported keeps its own
+   code.
+
+   Every case drives the scheduler by hand — [Scheduler.run], then [Scheduler.destroy] — because the
+   half under test runs after [run] has returned. [Oth_abb.test], which [fd_safety.ml] and
+   [spawn_mask.ml] use, creates and destroys its own scheduler and cannot. *)
+module Abb = Abb_scheduler_luv
+
+let tags = [ "destroy" ]
+
+(* The budget the teardown gives a child, small so the case that must wait out the grace does not
+   slow the suite. *)
+let teardown_grace = 0.2
+
+(* A child that ignores SIGTERM, so only the escalation ends it. [exec] keeps it one process: an
+   ignored disposition survives [exec], and a forked [sleep] would outlive the [SIGKILL] as an
+   orphan. It prints one line once the trap is installed, so the test never signals a child that has
+   not got there yet. *)
+let ignoring_child = "trap '' TERM; echo ready; exec sleep 300"
+
+(* The state of a future [Scheduler.run] has finished, as an assertion. *)
+let assert_determined = function
+  | `Det () -> ()
+  | `Aborted -> Oth.Assert.false_ "the future was aborted"
+  | `Exn (exn, _) -> raise exn
+
+let test_a_sigterm_ignoring_child_is_killed =
+  Oth.test
+    ~tags
+    ~desc:"a child that ignores SIGTERM is killed at teardown, with a budget between the signals"
+    ~name:"a child that ignores SIGTERM is killed at teardown and its exit code is settled"
+    (fun _ ->
+      let sched = Abb.Scheduler.create ~thread_pool_size:2 ~teardown_grace () in
+      let child = ref None in
+      let ready = ref None in
+      let _, state =
+        Abb.Scheduler.run sched (fun () ->
+            let open Abb.Future.Infix_monad in
+            let r, w = Unix.pipe ~cloexec:true () in
+            let process =
+              Abb_intf.Process.
+                { exec_name = "sh"; args = [ "sh"; "-c"; ignoring_child ]; env = None; cwd = None }
+            in
+            Abb.Process.spawn ~stdin:Unix.stdin ~stdout:w ~stderr:w process
+            >>| function
+            | Error _ ->
+                Unix.close r;
+                Unix.close w
+            | Ok handle ->
+                Unix.close w;
+                child := Some handle;
+                ready := Some r)
+      in
+      assert_determined state;
+      let handle = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      (* The child says when its trap is installed. A fixed sleep would race a loaded machine and let
+         the first signal end it, which is the failure this case exists to catch. [select] bounds
+         the wait: a child that never speaks must fail the case, not hang the suite. *)
+      (match !ready with
+      | None -> Oth.Assert.false_ "the child must start"
+      | Some r ->
+          let channel = Unix.in_channel_of_descr r in
+          let line =
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr channel)
+              (fun () ->
+                match Unix.select [ r ] [] [] 30.0 with
+                | [ _ ], _, _ -> input_line channel
+                | _ -> Oth.Assert.false_ "the child must print its readiness line")
+          in
+          Oth.Assert.Eq.string ~expected:"ready" ~actual:line);
+      Abb.Scheduler.destroy sched;
+      match Abb.Future.state (Abb.Process.wait handle) with
+      | `Det (Abb_intf.Process.Exit_code.Signaled Abb_intf.Process.Signal.SIGKILL) -> ()
+      | `Det code ->
+          Oth.Assert.false_
+            ("the teardown escalation must report Signaled SIGKILL, got "
+            ^ Abb_intf.Process.Exit_code.show code)
+      | `Undet -> Oth.Assert.false_ "the exit-code promise must be settled by the teardown"
+      | `Aborted -> Oth.Assert.false_ "the exit-code promise was aborted"
+      | `Exn _ -> Oth.Assert.false_ "the exit-code promise holds an exception")
+
+(* The other half of the same invariant: a child that reported keeps its code. [Future.Promise.set]
+   ignores a promise that is already determined, so the teardown settle cannot overwrite it. *)
+let test_a_reported_exit_code_survives_the_teardown =
+  Oth.test
+    ~tags
+    ~desc:"the teardown settle cannot overwrite an exit code the child already reported"
+    ~name:"a child that reported its exit code keeps it through the teardown"
+    (fun _ ->
+      let sched = Abb.Scheduler.create ~thread_pool_size:2 ~teardown_grace () in
+      let child = ref None in
+      let reported = ref None in
+      let _, state =
+        Abb.Scheduler.run sched (fun () ->
+            let open Abb.Future.Infix_monad in
+            let r, w = Unix.pipe ~cloexec:true () in
+            let process =
+              Abb_intf.Process.
+                { exec_name = "sh"; args = [ "sh"; "-c"; "exit 0" ]; env = None; cwd = None }
+            in
+            Abb.Process.spawn ~stdin:Unix.stdin ~stdout:w ~stderr:w process
+            >>= function
+            | Error _ ->
+                Unix.close r;
+                Unix.close w;
+                Abb.Future.return ()
+            | Ok handle ->
+                Unix.close r;
+                Unix.close w;
+                child := Some handle;
+                Abb.Process.wait handle >>| fun exit_code -> reported := Some exit_code)
+      in
+      assert_determined state;
+      let handle = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      (match !reported with
+      | Some code -> Oth_abb.Assert.Exit_code.zero ~fail_msg:"the child must exit 0" code
+      | None -> Oth.Assert.false_ "the child must be waited for");
+      Abb.Scheduler.destroy sched;
+      match Abb.Future.state (Abb.Process.wait handle) with
+      | `Det (Abb_intf.Process.Exit_code.Exited 0) -> ()
+      | `Det _ -> Oth.Assert.false_ "a reported exit code must survive the teardown"
+      | `Undet | `Aborted | `Exn _ -> Oth.Assert.false_ "the promise must stay determined")
+
+let tests =
+  Oth.serial
+    [ test_a_sigterm_ignoring_child_is_killed; test_a_reported_exit_code_survives_the_teardown ]
+
+let () = Oth.run ~file:__FILE__ ~setup:(fun () -> Ok ()) ~teardown:(fun _ -> ()) (fun _ -> tests)

@@ -1,3 +1,3 @@
 (tests
- (names buffered tempfile)
- (libraries oth_abb abb_scheduler_select abb_io))
+ (names buffered fs tempfile)
+ (libraries oth_abb abb_scheduler_select abb_fc abb_io containers unix))

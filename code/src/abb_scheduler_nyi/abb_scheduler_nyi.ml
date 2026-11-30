@@ -12,14 +12,23 @@ module Future = Abb_fut.Make (struct
   type t = unit
 end)
 
+module Fut_comb = Abb_fc.Make (Future)
+
 module Scheduler = struct
   type t = unit
 
   let capabilities = []
-  let create ?thread_pool_size ?exec_duration () = failwith "nyi"
+
+  let create ?thread_pool_size ?exec_duration ?teardown_grace () =
+    ignore teardown_grace;
+    failwith "nyi"
+
   let destroy t = failwith "nyi"
   let run t f = failwith "nyi"
-  let run_with_state ?thread_pool_size ?exec_duration f = failwith "nyi"
+
+  let run_with_state ?thread_pool_size ?exec_duration ?teardown_grace f =
+    ignore teardown_grace;
+    failwith "nyi"
 end
 
 module Task = struct
@@ -118,7 +127,7 @@ module Process = struct
     let to_native () = ()
   end
 
-  let spawn ~stdin:_ ~stdout:_ ~stderr:_ _ = failwith "nyi"
+  let spawn ~stdin:_ ~stdout:_ ~stderr:_ _ = Fut_comb.return_err (`Unexpected (Failure "nyi"))
   let pid t = failwith "nyi"
   let wait t = failwith "nyi"
   let exit_code t = failwith "nyi"

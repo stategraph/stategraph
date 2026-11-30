@@ -158,4 +158,6 @@ struct
     >>= function
     | Ok v -> Fut.return v
     | Error `Chan_closed -> assert false
+
+  let run' ?name t f = Fut.fork (run ?name t f)
 end

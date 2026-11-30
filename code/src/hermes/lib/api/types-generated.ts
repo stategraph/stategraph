@@ -6390,6 +6390,14 @@ export interface operations {
                     "application/json": components["schemas"]["modules"];
                 };
             };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["bad-request-err"];
+                };
+            };
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8516,6 +8524,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["tenant-states"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["bad-request-err"];
                 };
             };
             401: {

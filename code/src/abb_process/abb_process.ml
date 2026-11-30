@@ -12,7 +12,8 @@ type check_output_err =
   ]
 [@@deriving show]
 
-let args ?env program args = Abb_intf.Process.{ exec_name = program; args = program :: args; env }
+let args ?env ?cwd program args =
+  Abb_intf.Process.{ exec_name = program; args = program :: args; env; cwd }
 
 module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
   module Fut_comb = Abb_fc.Make (Abb.Future)
@@ -34,45 +35,76 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
 
   let output ?input process =
     let open Fut_comb.Infix_result_monad in
-    let stdin_r, stdin_w = Unix.pipe ~cloexec:false () in
-    let stdout_r, stdout_w = Unix.pipe ~cloexec:false () in
-    let stderr_r, stderr_w = Unix.pipe ~cloexec:false () in
+    let stdin_r, stdin_w = Unix.pipe ~cloexec:true () in
+    let stdout_r, stdout_w = Unix.pipe ~cloexec:true () in
+    let stderr_r, stderr_w = Unix.pipe ~cloexec:true () in
+    (* Every end stays close-on-exec, so a sibling run that forks between this pipe and the spawn
+       cannot inherit one and hold it open past the child's exit. Nothing here has to clear it: the
+       scheduler gives the child its three descriptors through [dup2], and [dup2] clears
+       close-on-exec on the copies it makes. *)
     Unix.set_nonblock stdout_r;
     Unix.set_nonblock stderr_r;
-    Unix.set_close_on_exec stdin_w;
-    Unix.set_close_on_exec stdout_r;
-    Unix.set_close_on_exec stderr_r;
-    match Abb.Process.spawn ~stdin:stdin_r ~stdout:stdout_w ~stderr:stderr_w process with
-    | Ok process -> (
-        Unix.close stdin_r;
-        Unix.close stdout_w;
-        Unix.close stderr_w;
-        let stdin_w = Abb.File.of_native stdin_w in
-        let stdout_r = Abb.File.of_native stdout_r in
-        let stderr_r = Abb.File.of_native stderr_r in
-        (match input with
-          | Some input ->
-              Abb.File.write
-                stdin_w
-                Abb_intf.Write_buf.
-                  [ { buf = Bytes.of_string input; pos = 0; len = String.length input } ]
-              >>| fun n ->
-              assert (n = String.length input);
-              ()
-          | None -> Fut_comb.return_ok ())
-        >>= fun () ->
-        Abb.File.close stdin_w
-        >>= fun () ->
-        let open Abb.Future.Infix_monad in
-        Abb.Future.Infix_app.(
-          (fun stdout stderr exit_code -> (stdout, stderr, exit_code))
-          <$> read_all stdout_r
-          <*> read_all stderr_r
-          <*> Abb.Process.wait process)
-        >>| function
-        | Ok stdout, Ok stderr, exit_code -> Ok (stdout, stderr, exit_code)
-        | (Error _ as err), _, _ | _, (Error _ as err), _ -> err)
-    | Error _ as err -> Abb.Future.return err
+    let close_all () =
+      CCList.iter
+        (fun fd -> try Unix.close fd with Unix.Unix_error _ -> ())
+        [ stdin_r; stdin_w; stdout_r; stdout_w; stderr_r; stderr_w ]
+    in
+    (* An aborted future never runs the continuations of its chain, so the three ends that the
+       success arm closes would leak. The abort closure closes all six instead. *)
+    let promise =
+      Abb.Future.Promise.create
+        ~abort:(fun () ->
+          close_all ();
+          Abb.Future.return ())
+        ()
+    in
+    let chain =
+      let open Abb.Future.Infix_monad in
+      Abb.Process.spawn ~stdin:stdin_r ~stdout:stdout_w ~stderr:stderr_w process
+      >>= function
+      | Error e ->
+          (* No child holds the pipes, so all six ends are ours to close. *)
+          close_all ();
+          Abb.Future.Promise.set promise (Error e)
+      | Ok process ->
+          Unix.close stdin_r;
+          Unix.close stdout_w;
+          Unix.close stderr_w;
+          Abb.Future.Promise.set promise (Ok process)
+    in
+    (* The chain runs as a dependency of the answer, so an abort of the answer reaches both the
+       chain and the promise, and the promise's abort closes the six ends. *)
+    let spawned =
+      let open Abb.Future.Infix_monad in
+      chain >>= fun () -> Abb.Future.Promise.future promise
+    in
+    spawned
+    >>= fun process ->
+    let stdin_w = Abb.File.of_native stdin_w in
+    let stdout_r = Abb.File.of_native stdout_r in
+    let stderr_r = Abb.File.of_native stderr_r in
+    (match input with
+      | Some input ->
+          Abb.File.write
+            stdin_w
+            Abb_intf.Write_buf.
+              [ { buf = Bytes.of_string input; pos = 0; len = CCString.length input } ]
+          >>| fun n ->
+          assert (n = CCString.length input);
+          ()
+      | None -> Fut_comb.return_ok ())
+    >>= fun () ->
+    Abb.File.close stdin_w
+    >>= fun () ->
+    let open Abb.Future.Infix_monad in
+    Abb.Future.Infix_app.(
+      (fun stdout stderr exit_code -> (stdout, stderr, exit_code))
+      <$> read_all stdout_r
+      <*> read_all stderr_r
+      <*> Abb.Process.wait process)
+    >>| function
+    | Ok stdout, Ok stderr, exit_code -> Ok (stdout, stderr, exit_code)
+    | (Error _ as err), _, _ | _, (Error _ as err), _ -> err
 
   let check_output ?input process =
     let open Abb.Future.Infix_monad in

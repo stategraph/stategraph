@@ -191,7 +191,8 @@ module Scheduler = struct
   (* Single-domain scheduler: it advertises no [`Multi_domain] capability. *)
   let capabilities = []
 
-  let create ?thread_pool_size ?exec_duration () =
+  let create ?thread_pool_size ?exec_duration ?teardown_grace () =
+    ignore teardown_grace;
     Abb_fut.State.create (El.create ?thread_pool_size ?exec_duration ())
 
   let destroy t = El.destroy (Abb_fut.State.state t)
@@ -205,7 +206,8 @@ module Scheduler = struct
     | (`Det _ | `Aborted | `Exn _) as r -> (t, r)
     | `Undet -> assert false
 
-  let run_with_state ?thread_pool_size ?exec_duration f =
+  let run_with_state ?thread_pool_size ?exec_duration ?teardown_grace f =
+    ignore teardown_grace;
     let t = create ?thread_pool_size ?exec_duration () in
     let t, r = run t f in
     destroy t;
@@ -1333,69 +1335,76 @@ module Process = struct
 
   let int_of_signal = function
     | Abb_intf.Process.Signal.SIGABRT -> Sys_stdlib.sigabrt
+    | Abb_intf.Process.Signal.SIGALRM -> Sys_stdlib.sigalrm
+    | Abb_intf.Process.Signal.SIGCHLD -> Sys_stdlib.sigchld
     | Abb_intf.Process.Signal.SIGFPE -> Sys_stdlib.sigfpe
     | Abb_intf.Process.Signal.SIGHUP -> Sys_stdlib.sighup
     | Abb_intf.Process.Signal.SIGILL -> Sys_stdlib.sigill
     | Abb_intf.Process.Signal.SIGINT -> Sys_stdlib.sigint
     | Abb_intf.Process.Signal.SIGKILL -> Sys_stdlib.sigkill
+    | Abb_intf.Process.Signal.SIGPIPE -> Sys_stdlib.sigpipe
+    | Abb_intf.Process.Signal.SIGQUIT -> Sys_stdlib.sigquit
     | Abb_intf.Process.Signal.SIGSEGV -> Sys_stdlib.sigsegv
     | Abb_intf.Process.Signal.SIGTERM -> Sys_stdlib.sigterm
+    | Abb_intf.Process.Signal.SIGUSR1 -> Sys_stdlib.sigusr1
+    | Abb_intf.Process.Signal.SIGUSR2 -> Sys_stdlib.sigusr2
     | Abb_intf.Process.Signal.Num s -> s
 
   let signal_of_int n =
     if n = Sys_stdlib.sigabrt then Abb_intf.Process.Signal.SIGABRT
+    else if n = Sys_stdlib.sigalrm then Abb_intf.Process.Signal.SIGALRM
+    else if n = Sys_stdlib.sigchld then Abb_intf.Process.Signal.SIGCHLD
     else if n = Sys_stdlib.sigfpe then Abb_intf.Process.Signal.SIGFPE
     else if n = Sys_stdlib.sighup then Abb_intf.Process.Signal.SIGHUP
     else if n = Sys_stdlib.sigill then Abb_intf.Process.Signal.SIGILL
     else if n = Sys_stdlib.sigint then Abb_intf.Process.Signal.SIGINT
     else if n = Sys_stdlib.sigkill then Abb_intf.Process.Signal.SIGKILL
+    else if n = Sys_stdlib.sigpipe then Abb_intf.Process.Signal.SIGPIPE
+    else if n = Sys_stdlib.sigquit then Abb_intf.Process.Signal.SIGQUIT
     else if n = Sys_stdlib.sigsegv then Abb_intf.Process.Signal.SIGSEGV
     else if n = Sys_stdlib.sigterm then Abb_intf.Process.Signal.SIGTERM
+    else if n = Sys_stdlib.sigusr1 then Abb_intf.Process.Signal.SIGUSR1
+    else if n = Sys_stdlib.sigusr2 then Abb_intf.Process.Signal.SIGUSR2
     else Abb_intf.Process.Signal.Num n
 
-  let wait_on_pid pid =
-    Thread.run (fun () ->
-        let pid', signal = Unix.waitpid ~mode:[] pid in
-        assert (pid = pid');
-        match signal with
-        | Unix.WEXITED code -> Abb_intf.Process.Exit_code.Exited code
-        | Unix.WSIGNALED code -> Abb_intf.Process.Exit_code.Signaled (signal_of_int code)
-        | Unix.WSTOPPED code -> Abb_intf.Process.Exit_code.Stopped (signal_of_int code))
-
   let spawn ~stdin ~stdout ~stderr init_args =
-    try
-      let pid =
-        let module P = Abb_intf.Process in
-        match init_args.P.env with
-        | Some env ->
-            let env =
-              CCArray.of_list @@ CCList.map (fun (k, v) -> CCString.concat "=" [ k; v ]) env
-            in
-            Unix.create_process_env
+    let module P = Abb_intf.Process in
+    (* The payload runs on a pool thread, whose mask is the pool's and not the caller's, so the
+       mask the caller had at the call is read here and passed on. *)
+    let sigprocmask = (Unix.SIG_SETMASK, Abb_spawn.current_sigmask ()) in
+    Thread.run (fun () ->
+        try
+          let pid =
+            Abb_spawn.create_process
+              ~sigprocmask
+              ~cwd:init_args.P.cwd
               ~prog:init_args.P.exec_name
               ~args:(CCArray.of_list init_args.P.args)
-              ~env
+              ~env:init_args.P.env
               ~stdin
               ~stdout
               ~stderr
-        | None ->
-            Unix.create_process
-              ~prog:init_args.P.exec_name
-              ~args:(CCArray.of_list init_args.P.args)
-              ~stdin
-              ~stdout
-              ~stderr
-      in
-      Ok { pid; exit_code = wait_on_pid pid }
-    with
-    | Unix.Unix_error (err, _, _) as exn ->
-        let open Unix in
-        Error
-          (match err with
-          | EAGAIN -> `E_again
-          | ENOMEM -> `E_no_memory
-          | _ -> `Unexpected exn)
-    | exn -> Error (`Unexpected exn)
+              ()
+          in
+          (* The wait runs in this payload, so the spawn holds one pool slot and not two. *)
+          let pid', signal = Unix.waitpid ~mode:[] pid in
+          assert (pid = pid');
+          let exit_code =
+            match signal with
+            | Unix.WEXITED code -> Abb_intf.Process.Exit_code.Exited code
+            | Unix.WSIGNALED code -> Abb_intf.Process.Exit_code.Signaled (signal_of_int code)
+            | Unix.WSTOPPED code -> Abb_intf.Process.Exit_code.Stopped (signal_of_int code)
+          in
+          Ok { pid; exit_code = Future.return exit_code }
+        with
+        | Unix.Unix_error (err, _, _) as exn ->
+            let open Unix in
+            Error
+              (match err with
+              | EAGAIN -> `E_again
+              | ENOMEM -> `E_no_memory
+              | _ -> `Unexpected exn)
+        | exn -> Error (`Unexpected exn))
 
   let pid t = t.pid
   let wait t = t.exit_code

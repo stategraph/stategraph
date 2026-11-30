@@ -637,7 +637,9 @@ module Engine : sig
       outputs : Tf_outputs.t; [@default Tf_outputs.make ()]
       override_tf_cmd : string option;
       tf_cmd : string; [@default "terraform"]
-      tf_version : string; [@default "latest"]
+      tf_version : string option;
+          (** [None] when the repository names no version. The runner then pins the configuration's
+              [default_tf_version], or [1.5.7] when the configuration names none. *)
     }
     [@@deriving make, show, yojson, eq]
   end

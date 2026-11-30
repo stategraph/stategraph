@@ -1,0 +1,13 @@
+(test
+ (name test)
+ (modules test)
+ (libraries abb_intf abb_spawn containers oth oth_abb unix))
+
+; The signal-mask test reads /proc/self/status, and macOS has no procfs, so it runs on Linux only.
+
+(test
+ (name test_procfs)
+ (modules test_procfs)
+ (libraries abb_spawn containers oth unix)
+ (enabled_if
+  (= %{system} linux)))

@@ -605,14 +605,27 @@ module Process = struct
   module Signal = struct
     type t =
       | SIGABRT
+      | SIGALRM
+      | SIGCHLD
       | SIGFPE
       | SIGHUP
       | SIGILL
       | SIGINT
       | SIGKILL
+      | SIGPIPE
+      | SIGQUIT
       | SIGSEGV
       | SIGTERM
-      | Num of int  (** If the signal cannot be put into any of the predefined ones *)
+      | SIGUSR1
+      | SIGUSR2
+      | Num of int
+          (** A signal that is none of the constructors above, as the number the scheduler's process
+              library reported. The encoding is the scheduler's: [Abb_scheduler_luv] answers the
+              platform number ([10] for SIGUSR1 on Linux), and [Abb_scheduler_select] answers the
+              [Sys] encoding ([Sys.sigusr1] is [-12]). Both schedulers translate the fourteen
+              constructors above into their own value, so [Num] is the only place the difference
+              shows, and a consumer that prints the number must not mix the two schedulers' answers.
+          *)
     [@@deriving show, eq]
   end
 
@@ -621,13 +634,22 @@ module Process = struct
       | Exited of int
       | Signaled of Signal.t
       | Stopped of Signal.t
+          (** The child was stopped by a signal. No scheduler of this library produces it today:
+              libuv reports a child only when it exits, and [Unix.waitpid] without [WUNTRACED] never
+              answers [WSTOPPED]. The constructor stays because the syscall can report it in
+              principle and every consumer matches it. *)
     [@@deriving show, eq]
   end
 
+  (** A process to spawn. [args] holds the full command line; its first element is the name of the
+      program. [env], when it is [Some env], replaces the environment of the child process. [cwd],
+      when it is [Some dir], is the working directory of the child process; when it is [None], the
+      child process inherits the directory of the spawning process. *)
   type t = {
     exec_name : string;
     args : string list;
     env : (string * string) list option;
+    cwd : string option;
   }
   [@@deriving show, eq]
 end
@@ -715,13 +737,23 @@ module type S = sig
     (** The set of capabilities this scheduler supports. *)
     val capabilities : Scheduler_capability.t list
 
-    val create : ?thread_pool_size:int -> ?exec_duration:(float -> unit) -> unit -> t
+    (** [teardown_grace] is the wall-clock budget, in seconds, that {!destroy} gives a live child
+        between the [SIGTERM] it sends and the [SIGKILL] that follows. A scheduler that reaps its
+        own children returns as soon as the last one is reaped, so the budget is a bound and not a
+        wait. A scheduler whose teardown does not signal its children ignores it. It defaults to the
+        scheduler's own value — [5.0] seconds for the luv scheduler — and a test harness passes a
+        shorter one, so a suite that leaves a child behind does not wait out the production grace.
+    *)
+    val create :
+      ?thread_pool_size:int -> ?exec_duration:(float -> unit) -> ?teardown_grace:float -> unit -> t
+
     val destroy : t -> unit
     val run : t -> (unit -> 'a Future.t) -> t * 'a Future_set.t
 
     val run_with_state :
       ?thread_pool_size:int ->
       ?exec_duration:(float -> unit) ->
+      ?teardown_grace:float ->
       (unit -> 'a Future.t) ->
       'a Future_set.t
   end
@@ -1032,13 +1064,24 @@ module type S = sig
         after forking. In this case the Dups are {!Native}s because any descriptor type can be
         inherited by a spawned process.
 
+        A scheduler that starts its children on its own event loop cannot start one from the calling
+        thread, and the select scheduler runs the blocking [waitpid] on a pool thread, so the answer
+        is a future in both cases.
+
+        The signal mask of the child is the scheduler's to decide. A scheduler built on libuv starts
+        every child with no signal blocked, because libuv resets the mask before [exec] and offers
+        no option to pass one. The select scheduler routes the spawn through a pool thread and
+        passes on the mask the caller's thread had at the call; {!Abb_spawn.create_process} passes
+        the mask of the thread that calls it instead, and a caller that needs a different guarantee
+        must use it.
+
         @return on success, the handle to the running process *)
     val spawn :
       stdin:Native.t ->
       stdout:Native.t ->
       stderr:Native.t ->
       Process.t ->
-      (t, [> Errors.spawn ]) result
+      (t, [> Errors.spawn ]) result Future.t
 
     (** Get the pid of a process. *)
     val pid : t -> Pid.t

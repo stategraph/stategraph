@@ -1,5 +1,5 @@
 (library
  (name openapic_abb)
- (libraries abb abb_curl abbs containers openapi ppx_deriving)
+ (libraries abb abb_curl abbs containers openapi ppx_deriving sln)
  (preprocess
   (pps ppx_deriving.show)))
