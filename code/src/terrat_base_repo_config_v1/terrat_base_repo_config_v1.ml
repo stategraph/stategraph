@@ -1015,7 +1015,7 @@ module Engine = struct
       outputs : Tf_outputs.t; [@default Tf_outputs.make ()]
       override_tf_cmd : string option;
       tf_cmd : string; [@default "terraform"]
-      tf_version : string; [@default "latest"]
+      tf_version : string option;
     }
     [@@deriving make, show, yojson, eq]
   end
@@ -2786,7 +2786,7 @@ let of_version_1_engine default_tf_version engine =
                  Cdktf
                    (Cdktf.make
                       ?tf_cmd:cdktf.E.tf_cmd
-                      ?tf_version:cdktf.E.tf_version
+                      ?tf_version:(CCOption.or_ ~else_:default_tf_version cdktf.E.tf_version)
                       ?outputs:(CCOption.map of_version_1_engine_tf_outputs cdktf.E.outputs)
                       ?override_tf_cmd:cdktf.E.override_tf_cmd
                       ())))
@@ -2820,7 +2820,7 @@ let of_version_1_engine default_tf_version engine =
                  Terragrunt
                    (Terragrunt.make
                       ?tf_cmd:tg.E.tf_cmd
-                      ?tf_version:tg.E.tf_version
+                      ?tf_version:(CCOption.or_ ~else_:default_tf_version tg.E.tf_version)
                       ?version:tg.E.version
                       ?outputs:(CCOption.map of_version_1_engine_tf_outputs tg.E.outputs)
                       ?override_tf_cmd:tg.E.override_tf_cmd
@@ -3759,7 +3759,7 @@ let to_version_1_engine engine =
         {
           Cdktf.name = `Cdktf;
           tf_cmd = Some tf_cmd;
-          tf_version = Some tf_version;
+          tf_version;
           outputs = Some (to_version_1_engine_tf_outputs outputs);
           override_tf_cmd;
         }

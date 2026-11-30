@@ -3,7 +3,7 @@ astring.0.8.5
 base64.3.5.2
 bos.0.3.0
 checkseum.0.5.4
-cmdliner.2.1.1
+cmdliner.2.1.2
 cohttp
 containers.3.18
 containers-data.3.18
@@ -54,6 +54,7 @@ rresult.0.7.0
 saturn.1.0.0
 sedlex.3.8.1
 sha.1.15.4
+spawn.v0.17.0
 toml.7.1.0
 tsort.2.2.0
 uri.4.4.0

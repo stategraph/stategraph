@@ -66,14 +66,28 @@ let classify_path ~scope filepath =
       if has_no_parent_escape filepath then `In_tree (if normalized = "." then "" else normalized)
       else `Outside
 
+(* [Sys.file_exists] follows a symlink, so a dangling one answers [false] and reaches the [mkdir]
+   below, which answers [EEXIST]. Neither test on its own says the path is a directory, and a [()]
+   for anything else pushes the failure to a later [openfile] with an unrelated errno. [Unix.lstat]
+   and not [Sys.is_directory]: the latter raises [Sys_error] for a path that is not there, and a
+   symlink must be refused even when its target is a directory. A failure of the [lstat] itself
+   keeps its own syscall name. *)
+let require_directory path =
+  match Unix.lstat path with
+  | { Unix.st_kind = Unix.S_DIR; _ } -> ()
+  | _ -> raise (Unix.Unix_error (Unix.ENOTDIR, "mkdir", path))
+
 let rec mkdir_p path =
   if CCString.equal path "/" || CCString.equal path "." || CCString.equal path "" then ()
-  else if Sys.file_exists path then ()
+  else if Sys.file_exists path then require_directory path
   else (
     mkdir_p (Filename.dirname path);
     (* An already-created directory is not an error: concurrent callers building overlapping trees
-       would otherwise race between the [file_exists] test above and this [mkdir]. *)
-    try Sys.mkdir path 0o755 with Sys_error _ -> ())
+       would otherwise race between the [file_exists] test above and this [mkdir]. Every other
+       failure — a parent that is no file, a mode that forbids the create, a full disk — is the
+       caller's to report, so it propagates. [Unix.mkdir] and not [Sys.mkdir] because only the
+       former carries the errno that tells the two apart. *)
+    try Unix.mkdir path 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> require_directory path)
 
 let write_file ~dir ~filepath content =
   let full = Filename.concat dir filepath in
@@ -93,3 +107,68 @@ type chmod_err = [ `Chmod_err of string * string ] [@@deriving show]
 let chmod path mode =
   try Ok (Unix.chmod path (mode land perm_mask))
   with Unix.Unix_error (err, _, _) -> Error (`Chmod_err (path, Unix.error_message err))
+
+(* The mode a credential file gets: owner read and write, nothing for anybody else. *)
+let private_mode = 0o600
+
+(* A symlink at the destination is refused, not followed: the create open would follow it and write
+   the credential through the link into its target. [ENOTDIR] keeps one errno for every refusal
+   where the destination is not a plain file. A destination that is not there is the normal create
+   case. *)
+let check_destination path =
+  match Unix.lstat path with
+  | { Unix.st_kind = Unix.S_LNK; _ } -> raise (Unix.Unix_error (Unix.ENOTDIR, "open", path))
+  | {
+   Unix.st_kind = Unix.S_DIR | Unix.S_BLK | Unix.S_CHR | Unix.S_FIFO | Unix.S_REG | Unix.S_SOCK;
+   _;
+  } -> ()
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+
+(* The credential goes into a fresh temporary file in the destination directory, and the rename
+   publishes it under the destination name. A failure anywhere in the write then leaves the
+   destination as it was, instead of leaving a half-written credential behind it.
+
+   The mode is set on the descriptor, before the first byte. The temporary file is created at
+   [0o600] and [fchmod] asserts it again, so the published file is private whatever the umask is
+   when the call runs.
+
+   [set_close_on_exec] keeps a sibling fork from inheriting the descriptor and holding the file open
+   past this write.
+
+   Every failure is a [Sys_error]. [mkdir_p], [temp_file], [fchmod] and [rename] raise
+   [Unix.Unix_error], and the channel reports a failure of the open, the write and the close as
+   [Sys_error]; the [Unix.Unix_error] is translated here, so a caller needs one handler.
+   [sgc_osc_run_setup.ml] catches [Sys_error] alone in the tf cloud arm and both exception types in
+   the ssh arm, and [sgc_osc_run_workflow_step_common.ml] adds an [exception exn] fallback. *)
+let write_private_file ~dir ~filepath content =
+  let full = Filename.concat dir filepath in
+  let parent = Filename.dirname full in
+  let parent_pre_existed = Sys.file_exists parent in
+  let cleanup () =
+    (* A parent this call created is removed again when the write fails, so a refused credential
+       write does not leave an empty directory behind it. [rmdir] answers [ENOTEMPTY] when a
+       concurrent caller put something in it, and that failure is dropped. *)
+    if not parent_pre_existed then try Unix.rmdir parent with Unix.Unix_error _ -> ()
+  in
+  let write () =
+    mkdir_p parent;
+    check_destination full;
+    let temp = Filename.temp_file ~temp_dir:parent (Filename.basename full) "" in
+    Fun.protect
+      ~finally:(fun () -> try Unix.unlink temp with Unix.Unix_error _ -> ())
+      (fun () ->
+        CCIO.with_out ~flags:[ Open_wronly ] temp (fun oc ->
+            let fd = Unix.descr_of_out_channel oc in
+            Unix.set_close_on_exec fd;
+            Unix.fchmod fd private_mode;
+            output_string oc content;
+            flush oc);
+        Unix.rename temp full)
+  in
+  try write () with
+  | Unix.Unix_error (err, fn, arg) ->
+      cleanup ();
+      raise (Sys_error (Printf.sprintf "%s %s: %s" fn arg (Unix.error_message err)))
+  | Sys_error _ as exn ->
+      cleanup ();
+      raise exn

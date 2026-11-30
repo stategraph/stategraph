@@ -1,4 +1,4 @@
 (library
  (name abb_test)
  (wrapped false)
- (libraries abb_fc abb_intf containers oth unix))
+ (libraries abb_fc abb_intf containers oth oth_abb unix))

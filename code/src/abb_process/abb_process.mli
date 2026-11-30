@@ -12,7 +12,7 @@ type check_output_err =
   ]
 [@@deriving show]
 
-val args : ?env:(string * string) list -> string -> string list -> Abb_intf.Process.t
+val args : ?env:(string * string) list -> ?cwd:string -> string -> string list -> Abb_intf.Process.t
 
 module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) : sig
   (** Run a process, writing in an optional input string, and collecting its stdout and stderr, and

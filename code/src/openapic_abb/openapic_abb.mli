@@ -1,6 +1,7 @@
 module Authorization : sig
   type t =
-    [ `Token of string
+    [ `None
+    | `Token of string
     | `Bearer of string
     ]
 end
@@ -36,6 +37,14 @@ val create : ?user_agent:string -> ?call_timeout:float -> base_url:Uri.t -> Auth
     deciding how long to back off before retrying can refuse to wait longer than the call itself
     would have been allowed to run. *)
 val call_timeout : t -> float option
+
+module Tests : sig
+  (** [authorization t] is the value of the [authorization] header that [call] attaches to requests
+      that carry a credential, for example ["Bearer abc"] or ["token abc"]. The credential format is
+      part of the contract with the server, so it stays readable. [""] when the request carries no
+      [authorization] header. *)
+  val authorization : t -> string
+end
 
 val call :
   ?log:'a log ->

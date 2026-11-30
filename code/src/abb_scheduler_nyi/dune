@@ -1,5 +1,5 @@
 (library
  (name abb_scheduler_nyi)
- (libraries abb_intf abb_fut)
+ (libraries abb_fc abb_intf abb_fut)
  (flags
   (:standard -w -27-32-53)))

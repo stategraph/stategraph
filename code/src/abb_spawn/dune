@@ -1,0 +1,3 @@
+(library
+ (name abb_spawn)
+ (libraries containers sln spawn unix))

@@ -1,3 +1,21 @@
 (tests
- (names test fd_safety)
- (libraries abb_scheduler_luv abb_test oth))
+ (names test fd_safety destroy)
+ (modules test fd_safety destroy)
+ (libraries abb_intf abb_scheduler_luv abb_test oth oth_abb unix))
+
+; spawn_mask reads /proc/self/status, and macOS has no procfs, so it runs on Linux only.
+
+(test
+ (name spawn_mask)
+ (modules spawn_mask)
+ (libraries abb_intf abb_scheduler_luv abb_test containers oth oth_abb unix)
+ (enabled_if
+  (= %{system} linux)))
+
+; spawn_err tests the libuv errno mapping. It reads no file and needs no child, so it runs on
+; every system.
+
+(test
+ (name spawn_err)
+ (modules spawn_err)
+ (libraries abb_scheduler_luv luv oth))

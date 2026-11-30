@@ -2605,72 +2605,6 @@
   },
   "openapi": "3.0.3",
   "paths": {
-    "/api/github/v1/compute-node/{compute_node_id}/initiate": {
-      "post": {
-        "operationId": "compute-node/initiate",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "compute_node_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/work-manifest-initiate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/work-manifest"
-                }
-              }
-            }
-          },
-          "403": {}
-        }
-      }
-    },
-    "/api/github/v1/work-manifests/{work_manifest_id}": {
-      "put": {
-        "operationId": "work-manifest/results",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "work_manifest_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/work-manifest-result"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {},
-          "403": {}
-        }
-      }
-    },
     "/api/github/v1/work-manifests/{work_manifest_id}/access-token": {
       "post": {
         "operationId": "work-manifest/get-access-token",
@@ -2703,148 +2637,6 @@
               }
             }
           }
-        }
-      }
-    },
-    "/api/github/v1/work-manifests/{work_manifest_id}/initiate": {
-      "post": {
-        "operationId": "work-manifest/initiate",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "work_manifest_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/work-manifest-initiate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/work-manifest"
-                }
-              }
-            }
-          },
-          "403": {}
-        }
-      }
-    },
-    "/api/github/v1/work-manifests/{work_manifest_id}/plans": {
-      "get": {
-        "operationId": "work-manifest/plan-get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "work_manifest_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "dir",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "workspace",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "type": "object"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "work-manifest/plan-create",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "work_manifest_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/plan-create"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {},
-          "403": {}
-        }
-      }
-    },
-    "/api/github/v1/work-manifests/{work_manifest_id}/workspaces": {
-      "post": {
-        "operationId": "work-manifest/workspaces",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "work_manifest_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/work-manifest-workspaces"
-                }
-              }
-            }
-          },
-          "403": {}
         }
       }
     },
@@ -5019,6 +4811,262 @@
           },
           "403": {},
           "404": {}
+        }
+      }
+    },
+    "/api/{vcs}/v1/compute-node/{compute_node_id}/initiate": {
+      "post": {
+        "operationId": "compute-node/initiate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "compute_node_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/work-manifest-initiate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/work-manifest"
+                }
+              }
+            }
+          },
+          "403": {}
+        }
+      }
+    },
+    "/api/{vcs}/v1/work-manifests/{work_manifest_id}": {
+      "put": {
+        "operationId": "work-manifest/results",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_manifest_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/work-manifest-result"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {},
+          "403": {}
+        }
+      }
+    },
+    "/api/{vcs}/v1/work-manifests/{work_manifest_id}/initiate": {
+      "post": {
+        "operationId": "work-manifest/initiate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_manifest_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/work-manifest-initiate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/work-manifest"
+                }
+              }
+            }
+          },
+          "403": {}
+        }
+      }
+    },
+    "/api/{vcs}/v1/work-manifests/{work_manifest_id}/plans": {
+      "get": {
+        "operationId": "work-manifest/plan-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_manifest_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "work-manifest/plan-create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_manifest_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/plan-create"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {},
+          "403": {}
+        }
+      }
+    },
+    "/api/{vcs}/v1/work-manifests/{work_manifest_id}/workspaces": {
+      "post": {
+        "operationId": "work-manifest/workspaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vcs",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_manifest_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/work-manifest-workspaces"
+                }
+              }
+            }
+          },
+          "403": {}
         }
       }
     }

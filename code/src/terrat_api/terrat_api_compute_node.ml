@@ -1,6 +1,10 @@
 module Initiate = struct
   module Parameters = struct
-    type t = { compute_node_id : string } [@@deriving make, show, eq]
+    type t = {
+      compute_node_id : string;
+      vcs : string;
+    }
+    [@@deriving make, show, eq]
   end
 
   module Request_body = struct
@@ -10,7 +14,7 @@ module Initiate = struct
 
   let route () =
     let open Brtl_rtng.Route in
-    rel / "api" / "github" / "v1" / "compute-node" /% Path.string / "initiate"
+    rel / "api" /% Path.string / "v1" / "compute-node" /% Path.string / "initiate"
 
   module Responses = struct
     module OK = struct
@@ -32,7 +36,7 @@ module Initiate = struct
       ]
   end
 
-  let url = "/api/github/v1/compute-node/{compute_node_id}/initiate"
+  let url = "/api/{vcs}/v1/compute-node/{compute_node_id}/initiate"
 
   let make ~body =
    fun params ->
@@ -42,7 +46,10 @@ module Initiate = struct
       ~url_params:
         (let open Openapi.Request.Var in
          let open Parameters in
-         [ ("compute_node_id", Var (params.compute_node_id, String)) ])
+         [
+           ("vcs", Var (params.vcs, String));
+           ("compute_node_id", Var (params.compute_node_id, String));
+         ])
       ~query_params:[]
       ~url
       ~responses:Responses.t

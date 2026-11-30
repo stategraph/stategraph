@@ -8206,6 +8206,15 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bad-request-err"
+                }
+              }
+            }
+          },
           "401": {},
           "404": {
             "description": "The state does not exist, or the caller is not a member of its tenant. The two are deliberately indistinguishable."
@@ -10549,6 +10558,7 @@
             "name": "state_id",
             "required": false,
             "schema": {
+              "format": "uuid",
               "type": "string"
             }
           }
@@ -10691,6 +10701,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/tenant-states"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bad-request-err"
                 }
               }
             }
@@ -10844,6 +10863,7 @@
             "name": "state_id",
             "required": false,
             "schema": {
+              "format": "uuid",
               "type": "string"
             }
           }

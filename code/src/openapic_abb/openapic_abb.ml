@@ -32,7 +32,8 @@ module Api = Openapi.Make (Io)
 
 module Authorization = struct
   type t =
-    [ `Token of string
+    [ `None
+    | `Token of string
     | `Bearer of string
     ]
 end
@@ -123,18 +124,25 @@ let create ?(user_agent = "Openapic_abb") ?call_timeout ~base_url auth =
     auth;
     base_url;
     headers =
-      [
-        ("user-agent", user_agent);
-        ("content-type", "application/json");
-        ( "authorization",
-          match auth with
-          | `Token token -> "token " ^ token
-          | `Bearer bearer -> "Bearer " ^ bearer );
-      ];
+      CCList.flatten
+        [
+          [ ("user-agent", user_agent); ("content-type", "application/json") ];
+          (match auth with
+          | `None -> []
+          | `Token token -> [ ("authorization", "token " ^ token) ]
+          | `Bearer bearer -> [ ("authorization", "Bearer " ^ bearer) ]);
+        ];
     call_timeout;
   }
 
 let call_timeout t = t.call_timeout
+
+(* The test-only surface of the module. *)
+module Tests = struct
+  (* The [authorization] header if present, otherwise [""]. *)
+  let authorization t =
+    Sln_list.String.assoc_opt "authorization" t.headers |> CCOption.get_or ~default:""
+end
 
 let maybe_with_base_url base_url req =
   (* As a heuristic, we will use if the URL has a scheme to decide if we should

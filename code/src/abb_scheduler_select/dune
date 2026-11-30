@@ -4,6 +4,7 @@
   abb_fd_socket
   abb_fut
   abb_intf
+  abb_spawn
   abb_thread_pool
   containers
   iter
