@@ -63,7 +63,8 @@ let logout_location config rd =
   match Sgs_config.oauth2 config with
   | Some oauth2_config -> (
       match oauth2_config.Sgs_config.oauth2_provider with
-      | Sgs_config.Oidc { oidc_issuer_url; auth0_rp_logout }
+      | Sgs_config.Oidc
+          { oidc_issuer_url; oidc_extra_scopes = _; oidc_groups_claim = _; auth0_rp_logout }
         when auth0_rp_logout || CCString.mem ~sub:".auth0.com" oidc_issuer_url ->
           (* Auth0 case. Auth0 calls its logout endpoint "v2/logout"
              instead of using the standard-OIDC "end_session_endpoint"

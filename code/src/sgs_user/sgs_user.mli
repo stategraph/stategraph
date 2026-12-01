@@ -131,8 +131,9 @@ type tenant_grant_err =
     row in [access_tokens]) the user holds, forcing a fresh sign-in. A login session snapshots the
     capabilities at sign-in, so any capability change makes the snapshot stale — {!grant_tenant} and
     {!revoke_tenant} call this themselves; callers that write [users.capabilities] directly must
-    call it in the same transaction. API tokens are deliberately untouched: capabilities limit what
-    tokens a user can create, not what an already-minted token can do.
+    call it in the same transaction. API tokens are untouched: every session is bounded by its
+    user's current capabilities ([Sgs_user_session.Session.capabilities]), so what the user loses,
+    the tokens lose with it.
 
     [except] keeps one login row, by id. Pass it only for a strictly widening change: the kept
     snapshot is then merely under-privileged until the next sign-in, and the acting user is not

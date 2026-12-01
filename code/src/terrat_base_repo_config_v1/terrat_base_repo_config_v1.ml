@@ -1071,6 +1071,32 @@ module Engine = struct
     | Terraform of Terraform.t
     | Terragrunt of Terragrunt.t
   [@@deriving show, yojson, eq]
+
+  (* The payload of an engine that this schema knows by another name. The object is open on purpose:
+     [strict = false] ignores the keys this record does not model. A key that is present with a value
+     of the wrong type fails the decode, where a hand read would have fallen back to the default, and
+     the config schema permits a string list for any key — no shipped config uses one for [name] or
+     [version], and the accessors answer [None] when the decode fails. *)
+  module Other = struct
+    type t = {
+      name : string; [@default "other"]
+      version : string option; [@default None]
+    }
+    [@@deriving show, eq, yojson { strict = false }]
+
+    (* [name_of json] is the engine name the object holds, and ["other"] when it holds none or does
+       not decode. *)
+    let name_of json =
+      match of_yojson json with
+      | Ok { name; _ } -> name
+      | Error _ -> "other"
+
+    (* [version_of json] is the version the object holds, when it holds one. *)
+    let version_of json =
+      match of_yojson json with
+      | Ok { version; _ } -> version
+      | Error _ -> None
+  end
 end
 
 module Hooks = struct

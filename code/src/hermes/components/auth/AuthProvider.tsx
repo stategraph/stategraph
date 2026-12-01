@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { checkAuth, initializeAuth, getSetupStatus, setSessionExpiredHandler } from '@/lib/api/client';
 import { SERVER_STARTING_MESSAGE, untilServerAnswers } from '@/lib/api/serverUnavailable';
 import { identifyUser, linkWebsiteVisitor, pushSignupEvent } from '@/lib/analytics';
+import { loginHref } from '@/lib/auth/loginHref';
+import { stashWebsiteVisitor, takeWebsiteVisitor, websiteVisitorId } from '@/lib/auth/websiteVisitor';
 import { BootstrapLoader } from '@/components/layout/bootstrap-loader';
 import type { paths } from '@/lib/api/types-generated';
 
@@ -55,7 +57,7 @@ function consumeWebsiteParams(): string | null {
     '',
     window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash
   );
-  return distinctId && /^[0-9A-Za-z-]{8,64}$/.test(distinctId) ? distinctId : null;
+  return websiteVisitorId(distinctId);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -76,7 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) return;
     identifyUser(user);
-    const websiteVisitor = consumeWebsiteParams();
+    const fromLink = consumeWebsiteParams();
+    const kept = takeWebsiteVisitor(Date.now());
+    const websiteVisitor = fromLink ?? kept;
     if (websiteVisitor) linkWebsiteVisitor(websiteVisitor);
   }, [user]);
 
@@ -98,9 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       if (typeof window !== 'undefined') {
         localStorage.removeItem('stategraph-session-id');
-        const path = window.location.pathname + window.location.search;
-        const next = path && path !== '/login' ? `?next=${encodeURIComponent(path)}` : '';
-        router.replace(`/login${next}`);
+        router.replace(loginHref(window.location.pathname + window.location.search));
       }
     });
     return () => setSessionExpiredHandler(null);
@@ -117,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // survives the awaits/redirects below and fires exactly once, only
         // after we've confirmed the user is actually authenticated.
         const isNewSignup = consumeSignupFlag();
+        stashWebsiteVisitor(new URLSearchParams(window.location.search), Date.now());
 
         // 0. First, check if setup/registration is needed
         try {
@@ -202,9 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         //    couldn't determine the license type (e.g. getSetupStatus
         //    threw on a SaaS deployment with a flaky network).
         console.log('[AuthProvider] Authentication failed - redirecting to /login');
-        const path = window.location.pathname + window.location.search;
-        const next = path && path !== '/login' ? `?next=${encodeURIComponent(path)}` : '';
-        router.replace(`/login${next}`);
+        router.replace(loginHref(window.location.pathname + window.location.search));
         return;
       } catch (e: unknown) {
         console.error('[AuthProvider] Error during auth setup:', e);

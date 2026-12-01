@@ -34,12 +34,40 @@ STATEGRAPH_OAUTH_EMAIL_DOMAIN=example.com
 
 # Callback URL base (if different from the UI base)
 STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
+
+# Scopes that sign-in requests after openid email profile, separated by whitespace
+STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups
+
+# Claim that holds the user's groups (default: groups)
+STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM=groups
 ```
 
 !!! note "Callback URL"
     Register the callback URL `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/oidc/callback` with your OIDC provider. Without `STATEGRAPH_OAUTH_REDIRECT_BASE`, the base is `http://localhost:<port>`, for local development only. Stategraph logs the callback URL at startup.
 
 With OIDC, the sign-in page forwards to your identity provider without a click.
+
+## Groups
+
+[Group rules](/docs/admin/access-control/group-rules) match the groups in the groups claim of the ID token. When the ID token has no groups claim, Stategraph reads it from the userinfo endpoint. The claim is a group name or an array of group names. A user without the claim is in no group, so no group rule matches.
+
+The groups claim is `groups`. If your provider puts the groups in another top-level claim, name it in `STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM`, for example:
+
+```bash
+# AWS Cognito
+STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM=cognito:groups
+
+# Auth0, with a namespaced claim that an Action adds
+STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM=https://example.com/groups
+```
+
+Some providers add the claim only when sign-in requests a `groups` scope. For these providers, set:
+
+```bash
+STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups
+```
+
+Stategraph requests these scopes after `openid email profile`. Add a scope only if your provider defines it: some providers, Okta among them, refuse a sign-in that requests an unknown scope.
 
 ## Provider-specific setup
 
@@ -60,6 +88,20 @@ STATEGRAPH_OAUTH_OIDC_ISSUER_URL=https://your-org.okta.com
 STATEGRAPH_OAUTH_CLIENT_ID=0oaxxxxxxxxxxxxxx
 STATEGRAPH_OAUTH_CLIENT_SECRET=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
+
+#### Groups
+
+On a custom authorization server, such as `default` (issuer `https://your-org.okta.com/oauth2/default`):
+
+1. Go to **Security** > **API** > **Authorization Servers** and select the server.
+2. In **Scopes**, add a scope named `groups`.
+3. In **Claims**, add a claim: **Name** `groups`, **Include in token type** ID Token (not the default, Access Token) and Always, **Value type** Groups, **Filter** Matches regex `.*` (or a narrower filter), **Include in** the scope `groups`.
+4. If the rule of the server's access policy lists scopes, add `groups` to it.
+5. Set `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups`.
+
+On the org authorization server (issuer `https://your-org.okta.com`), set the **Groups claim filter** in the **Sign On** tab of the application, and set `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups`.
+
+Use **Token Preview** on the authorization server to check that the ID token has the `groups` claim.
 
 ### Auth0
 
@@ -220,6 +262,16 @@ Check:
 
 - The user's email is in the domain that `STATEGRAPH_OAUTH_EMAIL_DOMAIN` allows.
 - The group or role assignments in the provider, if any.
+
+### A group rule does not match
+
+**Symptoms**: A user in the group signs in, but does not get the capabilities of the group rule.
+
+**Solutions**:
+
+1. Check that the ID token, or the userinfo response, has the `groups` claim. Stategraph does not read the access token. In Okta, set **Include in token type** of the claim to ID Token: Okta proposes Access Token, and **Token Preview** then shows `groups` on the **token** tab only.
+2. If the provider adds the claim only when sign-in requests a `groups` scope, set `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups`.
+3. Sign in again: Stategraph evaluates group rules at sign-in only.
 
 ### Session not persisting
 

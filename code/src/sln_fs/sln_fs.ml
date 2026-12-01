@@ -153,16 +153,29 @@ let write_private_file ~dir ~filepath content =
   let write () =
     mkdir_p parent;
     check_destination full;
-    let temp = Filename.temp_file ~temp_dir:parent (Filename.basename full) "" in
+    (* [open_temp_file] makes the name and opens the channel in one call, so this write reaches the
+       file it created. [temp_file] answers a name alone, and the second open of that name — by
+       [CCIO.with_out] — can follow a symlink a concurrent caller put there between the two calls.
+       OCaml's [Unix.open_flag] has no [O_NOFOLLOW], so the one call is the whole defence. *)
+    let temp, oc = Filename.open_temp_file ~temp_dir:parent (Filename.basename full) "" in
     Fun.protect
       ~finally:(fun () -> try Unix.unlink temp with Unix.Unix_error _ -> ())
       (fun () ->
-        CCIO.with_out ~flags:[ Open_wronly ] temp (fun oc ->
+        (* A raise between the open and the close must not leave the descriptor open. The
+           [close_out_noerr] is the cleanup only: the [close_out] below is the one that reports a
+           close-time failure to the caller. *)
+        Fun.protect
+          ~finally:(fun () -> close_out_noerr oc)
+          (fun () ->
             let fd = Unix.descr_of_out_channel oc in
             Unix.set_close_on_exec fd;
             Unix.fchmod fd private_mode;
             output_string oc content;
-            flush oc);
+            flush oc;
+            (* The rename publishes the name; without a sync the host can lose power between the
+               two and publish the name of a file whose bytes never reached the disk. *)
+            Unix.fsync fd;
+            close_out oc);
         Unix.rename temp full)
   in
   try write () with

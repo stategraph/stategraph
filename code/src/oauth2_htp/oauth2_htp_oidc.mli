@@ -29,9 +29,14 @@ type t
     exactly, trailing slash included. It must name the authorization, token and JWKS endpoints, and
     may name a userinfo endpoint. When it lists ID token signing algorithms, one of them must be
     supported: RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512 or EdDSA. A document of
-    another shape is [`Invalid_discovery reason]. *)
+    another shape is [`Invalid_discovery reason]. [groups_claim] names the claim that holds the
+    user's groups, such as [groups] or [cognito:groups]. *)
 val discover :
-  issuer_url:string -> client_id:string -> client_secret:string -> (t, [> err ]) result Abb.Future.t
+  issuer_url:string ->
+  groups_claim:string ->
+  client_id:string ->
+  client_secret:string ->
+  (t, [> err ]) result Abb.Future.t
 
 (** The authorization endpoint. *)
 val login_url : t -> string
@@ -41,8 +46,9 @@ val login_url : t -> string
     the form. The token response must have an ID token and an access token. A claim the ID token
     lacks, or has as [null], is read from the userinfo endpoint. The session needs a [sub], a string
     or a number, and an email. The email must be verified unless [email_verified] is absent;
-    [email_verified] is a boolean or the string ["true"] or ["false"]. [groups], when present, is a
-    string or an array of strings. A claim of another shape is [`Invalid_claim claim]. *)
+    [email_verified] is a boolean or the string ["true"] or ["false"]. The groups claim, when
+    present, is a string or an array of strings; without it the user is in no group. A claim of
+    another shape is [`Invalid_claim claim]. *)
 val redeem :
   now:float ->
   redirect_uri:string ->

@@ -32,7 +32,15 @@ module Config : sig
                 [[ "acme"; "acme-labs" ]] admits a member of [acme], of [acme-labs], or of both. *)
         endpoints : Oauth2_htp_github.Endpoints.t;
       }
-    | Oidc of { issuer_url : string }
+    | Oidc of {
+        issuer_url : string;
+        extra_scopes : string list;
+            (** Requested after the scope, and each scope once: with the default scope,
+                [[ "openid"; "groups" ]] requests [[ "openid"; "email"; "profile"; "groups" ]]. *)
+        groups_claim : string;
+            (** The top-level claim that holds the user's groups, such as [groups] or
+                [cognito:groups]. *)
+      }
 
   type t
 

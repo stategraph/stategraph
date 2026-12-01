@@ -60,7 +60,7 @@ let create_process
     ~stderr
     () =
   let prog =
-    if Filename.is_relative prog && not (String.contains prog '/') then
+    if Filename.is_relative prog && not (CCString.contains prog '/') then
       let search_dir = CCOption.get_or ~default:(Sys.getcwd ()) cwd in
       (* The child changes directory before it starts, so a relative candidate would resolve
          against the child's directory and double the path. *)

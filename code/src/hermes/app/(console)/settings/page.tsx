@@ -23,11 +23,12 @@ import { CreateUserDialog, UsersTable } from "@/components/users";
 import { VcsIntegrations } from "@/components/settings/VcsIntegrations";
 import { GithubAppPanel } from "@/components/settings/GithubAppPanel";
 import { showGithubAppPanel } from "@/lib/getting-started/github-app-panel";
+import { isFirstApiKey } from "@/lib/getting-started/events";
 import { MembersPanel } from "@/components/members";
 import { tenantCreatedButUnlistedMessage, tenantNameErrorMessage } from "@/lib/api/tenantNameErrors";
 import { ClosedTenants, TenantClose, TenantRename } from "@/components/tenant";
 import { PlanSection } from "./PlanSection";
-import { track } from "@/lib/analytics";
+import { pushGettingStartedEvent, track } from "@/lib/analytics";
 
 const SETTINGS_TABS = ["account", "tenant", "api-keys", "preferences", "resource-types", "members", "integrations", "admin"] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
@@ -581,14 +582,16 @@ function SettingsPageContent() {
   const [serviceAccountCopied, setServiceAccountCopied] = useState(false);
 
   // Fetch API keys
-  const fetchApiKeys = useCallback(async () => {
+  const fetchApiKeys = useCallback(async (): Promise<AccessTokenSummary[] | null> => {
     try {
       const response = await listApiKeys();
       setApiKeys(response.tokens);
       setApiKeysError(null);
+      return response.tokens;
     } catch (error) {
       console.error("Failed to load API keys:", error);
       setApiKeysError(error instanceof Error ? error.message : "Failed to load API keys");
+      return null;
     } finally {
       setApiKeysLoading(false);
     }
@@ -643,7 +646,10 @@ function SettingsPageContent() {
       track("api_key_created", { source: "settings" });
       setApiKey(response.token);
       setApiKeyName("");
-      await fetchApiKeys();
+      const tokens = await fetchApiKeys();
+      if (tokens && user && isFirstApiKey(tokens, user.id)) {
+        pushGettingStartedEvent("getting_started_first_api_key_created", { path: "settings" });
+      }
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : "Failed to create API key");
     } finally {

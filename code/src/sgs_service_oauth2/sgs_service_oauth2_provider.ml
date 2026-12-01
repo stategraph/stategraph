@@ -101,19 +101,19 @@ let make_config ~group ~email_domains ~callback_url config oauth2_config =
     | Sgs_config.Google _ ->
         (* Let users choose which Google account to sign in with. *)
         (Oauth2_htp.Config.Google { group }, [ ("prompt", "select_account") ])
-    | Sgs_config.Github { github_orgs } ->
+    | Sgs_config.Github { github_orgs = authorized_orgs } ->
+        let web_base = Sgs_config.github_web_base config in
+        let api_base = Sgs_config.github_api_base config in
         ( Oauth2_htp.Config.Github
-            {
-              authorized_orgs = github_orgs;
-              endpoints =
-                {
-                  Oauth2_htp_github.Endpoints.web_base = Sgs_config.github_web_base config;
-                  api_base = Sgs_config.github_api_base config;
-                };
-            },
+            { authorized_orgs; endpoints = { Oauth2_htp_github.Endpoints.web_base; api_base } },
           [] )
-    | Sgs_config.Oidc { oidc_issuer_url; auth0_rp_logout = _ } ->
-        (Oauth2_htp.Config.Oidc { issuer_url = oidc_issuer_url }, [])
+    | Sgs_config.Oidc
+        {
+          oidc_issuer_url = issuer_url;
+          oidc_extra_scopes = extra_scopes;
+          oidc_groups_claim = groups_claim;
+          auth0_rp_logout = _;
+        } -> (Oauth2_htp.Config.Oidc { issuer_url; extra_scopes; groups_claim }, [])
   in
   Oauth2_htp.Config.make
     ~login_params

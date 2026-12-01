@@ -21,7 +21,7 @@ import {
 } from "@/lib/auth/loginAutoForward";
 import { loginErrorMessage } from "@/lib/auth/loginError";
 import { signupRequested, withSignupHint } from "@/lib/auth/signupHint";
-import { withWebsiteVisitor } from "@/lib/auth/websiteVisitor";
+import { stashWebsiteVisitor, withWebsiteVisitor } from "@/lib/auth/websiteVisitor";
 
 function LoginContent() {
   const router = useRouter();
@@ -39,6 +39,10 @@ function LoginContent() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const signInError = loginErrorMessage(searchParams.get("error"), searchParams.get("reason"));
+
+  useEffect(() => {
+    stashWebsiteVisitor(searchParams, Date.now());
+  }, [searchParams]);
 
   // Check if registration needed, then check if already authenticated
   useEffect(() => {

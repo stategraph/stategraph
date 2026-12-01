@@ -50,7 +50,7 @@
 # makes its HTTP calls through libcurl (code/src/abb_curl), so libcurl and the
 # curl CLI are built here too.
 # ---------------------------------------------------------------------------
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS openssl-fips
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:4cf5932a0f95a88af352f77e4efa67480cab0e1f7a48f0eddca3cce003a7c0fb AS openssl-fips
 
 ARG OPENSSL_FIPS_PROVIDER_VERSION=3.1.2
 ARG OPENSSL_VERSION=3.6.4
@@ -247,7 +247,7 @@ RUN set -eux; \
 # without the SSL modules and links no OpenSSL. Its paths are the ones the
 # runtime stage and docker/terrat/service/nginx expect.
 # ---------------------------------------------------------------------------
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS nginx-build
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:4cf5932a0f95a88af352f77e4efa67480cab0e1f7a48f0eddca3cce003a7c0fb AS nginx-build
 
 ARG NGINX_VERSION=1.30.7
 ARG NGINX_SHA256=2565b5c837050e958f70fb0f73c48e2bca4542ad349fd356f46fb0c72610bc6e
@@ -320,7 +320,7 @@ RUN set -eux; \
 # ---------------------------------------------------------------------------
 # opam switch and the OCaml, Rust and Node dependencies of the terrat build.
 # ---------------------------------------------------------------------------
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS build-base
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:4cf5932a0f95a88af352f77e4efa67480cab0e1f7a48f0eddca3cce003a7c0fb AS build-base
 
 ENV SSL_PREFIX=/usr/local/ssl
 
@@ -411,7 +411,7 @@ RUN eval $(opam env) && cd mono/code && \
 # stage keeps the distro OpenSSL. Its output is static files and carries no
 # cryptography into the image.
 # ---------------------------------------------------------------------------
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS iris-build
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:4cf5932a0f95a88af352f77e4efa67480cab0e1f7a48f0eddca3cce003a7c0fb AS iris-build
 
 RUN apk add --no-cache \
     bash \
@@ -452,7 +452,7 @@ RUN eval $(opam env) && \
 # ---------------------------------------------------------------------------
 # Runtime.
 # ---------------------------------------------------------------------------
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:be019c1c74fe69204a42c4e10bc4d886a49bf5403ffa74374ef7baa408fc9a26 AS terrat-fips-base
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:4cf5932a0f95a88af352f77e4efa67480cab0e1f7a48f0eddca3cce003a7c0fb AS terrat-fips-base
 
 ENV SSL_PREFIX=/usr/local/ssl
 ENV TERRAT_BRAND=terrateam

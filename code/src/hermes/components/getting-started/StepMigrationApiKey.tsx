@@ -4,7 +4,9 @@ import { useState, useCallback } from "react";
 import { type WizardActions } from "@/lib/getting-started";
 import { useTenant } from "@/contexts";
 import { useDeepLinkRouter } from "@/hooks";
-import { createApiKey, createApiUser } from "@/lib/api/client";
+import { useAuth } from "@/components/auth";
+import { createApiKey, createApiUser, listApiKeys } from "@/lib/api/client";
+import { MIGRATE_PATH, isFirstApiKey } from "@/lib/getting-started/events";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "./CodeBlock";
 import {
@@ -16,7 +18,7 @@ import {
   Check,
   ExternalLink,
 } from "lucide-react";
-import { track } from "@/lib/analytics";
+import { pushGettingStartedEvent, track } from "@/lib/analytics";
 
 type KeyMode = "personal" | "service-account";
 
@@ -34,6 +36,8 @@ export function StepMigrationApiKey({
 }: StepMigrationApiKeyProps) {
   const router = useDeepLinkRouter();
   const { currentTenant } = useTenant();
+  const { user } = useAuth();
+  const userId = user?.id;
   const [mode, setMode] = useState<KeyMode>("personal");
 
   // Personal API key state
@@ -84,6 +88,17 @@ export function StepMigrationApiKey({
       track("api_key_created", { source: "migration_wizard" });
       setApiKey(response.token);
       actions.setApiKey(response.token);
+      if (userId) {
+        listApiKeys()
+          .then(({ tokens }) => {
+            if (isFirstApiKey(tokens, userId)) {
+              pushGettingStartedEvent("getting_started_first_api_key_created", {
+                path: MIGRATE_PATH,
+              });
+            }
+          })
+          .catch(() => {});
+      }
     } catch (error) {
       setApiKeyError(
         error instanceof Error ? error.message : "Failed to create API key"
@@ -91,7 +106,7 @@ export function StepMigrationApiKey({
     } finally {
       setApiKeyLoading(false);
     }
-  }, [actions]);
+  }, [actions, userId]);
 
   const handleCreateServiceAccount = useCallback(async () => {
     if (!serviceAccountName.trim() || !currentTenant) return;

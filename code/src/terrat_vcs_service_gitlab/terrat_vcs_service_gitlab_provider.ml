@@ -1877,12 +1877,8 @@ module Db = struct
   let store_tf_operation_result2 ~request_id ~force_fail db work_manifest_id result =
     let module R2 = Terrat_api_components_work_manifest_tf_operation_result2 in
     let open Abb.Future.Infix_monad in
-    let steps_success steps =
-      let module O = Terrat_api_components.Workflow_step_output in
-      CCList.for_all (fun { O.success; ignore_errors; _ } -> success || ignore_errors) steps
-    in
     let by_scope = By_scope.group result.R2.steps in
-    let overall_success = CCList.for_all (fun (_, steps) -> steps_success steps) by_scope in
+    let overall_success = CCList.for_all (fun (_, steps) -> Scope.steps_success steps) by_scope in
     let dirspaces =
       CCList.filter_map
         (function
@@ -1937,7 +1933,9 @@ module Db = struct
             (CCList.chunks not_a_bad_chunk_size steps)
           >>= fun () ->
           let dirspaces =
-            CCList.map (fun (dirspace, steps) -> (dirspace, steps_success steps)) dirspaces
+            CCList.map
+              (fun (dirspace, steps) -> (dirspace, Terrat_scope.Scope.steps_success steps))
+              dirspaces
           in
           CCList.iter
             (fun ({ Terrat_dirspace.dir; workspace }, success) ->
@@ -6530,10 +6528,6 @@ module Work_manifest = struct
   let result2 result =
     let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
     let by_scope = By_scope.group result.R2.steps in
-    let steps_success steps =
-      let module O = Terrat_api_components.Workflow_step_output in
-      CCList.for_all (fun { O.success; ignore_errors; _ } -> success || ignore_errors) steps
-    in
 
     let hooks_pre =
       CCList.Assoc.get ~eq:Scope.equal (Scope.Run { flow = "hooks"; subflow = "pre" }) by_scope
@@ -6548,8 +6542,8 @@ module Work_manifest = struct
           | _ -> None)
         by_scope
     in
-    let pre_hooks_success = steps_success (CCOption.get_or ~default:[] hooks_pre) in
-    let post_hooks_success = steps_success (CCOption.get_or ~default:[] hooks_post) in
+    let pre_hooks_success = Scope.steps_success (CCOption.get_or ~default:[] hooks_pre) in
+    let post_hooks_success = Scope.steps_success (CCOption.get_or ~default:[] hooks_post) in
     let dirspaces_resource_summary =
       CCList.filter_map
         (fun (dirspace, steps) ->
@@ -6558,9 +6552,9 @@ module Work_manifest = struct
         dirspaces
     in
     let dirspaces_success =
-      CCList.map (fun (dirspace, steps) -> (dirspace, steps_success steps)) dirspaces
+      CCList.map (fun (dirspace, steps) -> (dirspace, Scope.steps_success steps)) dirspaces
     in
-    let overall_success = CCList.for_all (fun (_, steps) -> steps_success steps) by_scope in
+    let overall_success = CCList.for_all (fun (_, steps) -> Scope.steps_success steps) by_scope in
     {
       Terrat_vcs_provider2.Work_manifest_result.overall_success;
       pre_hooks_success;

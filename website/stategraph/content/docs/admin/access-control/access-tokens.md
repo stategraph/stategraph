@@ -13,6 +13,8 @@ The `stategraph user access-tokens` commands create, list, and revoke tokens wit
 
 A token's capabilities are a subset of those of the session that creates it: a token never exceeds its creator. Without capability flags, or without `capabilities` in the API request, the token inherits all capabilities of that session.
 
+A token also never exceeds its user: each request gets only what both the token and its user can do at that moment. A capability removed from the user is removed from all of their tokens, and comes back to the tokens created with it when the user is granted it again.
+
 | Capability | Grants | Scope |
 |------------|--------|-------|
 | `admin` | Full access, over the whole installation when it names no tenants (`{}`), or over the tenants that it names (`{"tenants": [...]}`). See [Tenants and Administration](/docs/admin/access-control/tenants). | Installation-wide or per-tenant |

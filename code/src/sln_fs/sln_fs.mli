@@ -74,9 +74,13 @@ val write_file : dir:string -> filepath:string -> string -> unit
 
     The content goes into a fresh temporary file in the destination directory, published by a
     [rename] once it is complete, so a write that fails part way leaves the destination as it was —
-    never a half-written credential. A symlink at the destination is refused ([ENOTDIR]), not
-    followed; the create open would otherwise write the credential through it. A directory that this
-    call created is removed again when the write fails.
+    never a half-written credential. The temporary file is made and opened in one call, so no window
+    exists in which its name belongs to another file. A symlink at the destination is refused
+    ([ENOTDIR]), not followed; the create open would otherwise write the credential through it. A
+    directory that this call created is removed again when the write fails.
+
+    The content is synced before the rename, so the file the rename publishes is on the disk and not
+    only in the page cache.
 
     The write reports its own failure. The content goes into a channel that is flushed and then
     closed by [close_out], so a full disk, a quota and a close-time error all reach the caller

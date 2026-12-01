@@ -712,6 +712,24 @@ module Engine : sig
     | Terraform of Terraform.t
     | Terragrunt of Terragrunt.t
   [@@deriving show, yojson, eq]
+
+  (** The payload of an engine that this schema knows by another name. The object is open: keys the
+      record does not model are ignored. A key with a value of the wrong type fails the decode, and
+      both accessors then answer their default rather than raising — the payload is dormant config
+      data, so a malformed one must not fail the run. *)
+  module Other : sig
+    type t = {
+      name : string;
+      version : string option;
+    }
+    [@@deriving show, eq, yojson { strict = false }]
+
+    (** [name_of json] is the engine name the object holds, and ["other"] when it holds none. *)
+    val name_of : Yojson.Safe.t -> string
+
+    (** [version_of json] is the version the object holds, when it holds one. *)
+    val version_of : Yojson.Safe.t -> string option
+  end
 end
 
 module Hooks : sig

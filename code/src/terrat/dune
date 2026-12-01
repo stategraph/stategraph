@@ -3,10 +3,10 @@
  (wrapped false)
  (libraries
   abb
+  abb_bounded_executor
   abb_cache
   abb_curl
   abb_happy_eyeballs
-  abb_keyed_concurrent_executor
   abbs
   base64
   brtl
