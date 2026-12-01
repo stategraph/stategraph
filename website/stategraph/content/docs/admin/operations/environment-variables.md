@@ -69,6 +69,8 @@ Local email and password sign-in needs no variable. For the sign-in modes, see [
 | `STATEGRAPH_OAUTH_DISPLAY_NAME` | `Google`, `GitHub`, or `SSO` | Provider name on the sign-in button |
 | `STATEGRAPH_OAUTH_COOKIE_SECRET` | random per process | Signs the sign-in CSRF cookie: 16, 24, or 32 characters. Set it on each replica of a multi-replica deployment, or a sign-in that starts on one replica fails on another |
 | `STATEGRAPH_OAUTH_OIDC_ISSUER_URL` | | OIDC issuer URL, required with `STATEGRAPH_OAUTH_TYPE=oidc`. The provider must support discovery at `{issuer}/.well-known/openid-configuration` |
+| `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE` | unset | Scopes that OIDC sign-in requests after `openid email profile`, separated by whitespace. Add `groups` for a provider that sends the `groups` claim only on request, such as Okta. See [OIDC groups](/docs/admin/access-control/oidc#groups) |
+| `STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM` | `groups` | Top-level ID token claim that holds the user's groups, for example `cognito:groups` for AWS Cognito. See [OIDC groups](/docs/admin/access-control/oidc#groups) |
 | `STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT` | `false` | Use the Auth0 logout endpoint for OIDC sign-out |
 | `STATEGRAPH_OAUTH_GOOGLE_GROUP` | unset | Google Groups whose members can sign in, comma-separated. Needs the two variables below |
 | `STATEGRAPH_OAUTH_GOOGLE_ADMIN_EMAIL` | unset | Google Workspace super admin email, for Google Groups API access. With the service account key and no group, every user signs in and group rules get all of the user's groups |

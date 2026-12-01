@@ -11,7 +11,7 @@ With a minimal [default capability](/docs/admin/access-control/access-tokens#def
 
 ## How rules apply
 
-At each sign-in through an OAuth or OIDC provider that reports the user's groups, Stategraph recomputes the user's capabilities, and the login session gets the result. The result is the union of:
+At each sign-in through an OAuth or OIDC provider that reports the user's groups, Stategraph recomputes the user's capabilities: the login session gets the result, and from then on the user's access tokens can do no more than it. The result is the union of:
 
 - The user's baseline: the system-wide default, plus any rights granted to the user directly.
 - The grants of every rule whose condition matches the user's groups.

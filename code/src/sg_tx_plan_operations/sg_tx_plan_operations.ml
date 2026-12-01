@@ -21,21 +21,16 @@ let operation_of_string = function
   | "destroy" -> Some Destroy
   | _ -> None
 
-(* Terraform's action arrays: ["create"], ["update"], ["delete"],
-   ["create";"delete"] (or reversed) for replace. ["no-op"], ["read"] and
-   anything unrecognized (a non-string element included) are excluded, matching
-   terraform's own tally. *)
+(* Terraform's action arrays, mapped to the persisted four: ["delete"] in either position of a
+   replacement is a replacement, and the actions terraform does not act on (["read"] included) and
+   anything unrecognised are excluded, matching terraform's own tally. *)
 let operation_of_actions actions =
-  let action_string = function
-    | `String s -> Some s
-    | `Assoc _ | `Bool _ | `Float _ | `Int _ | `Intlit _ | `List _ | `Null -> None
-  in
-  match CCOption.sequence_l (CCList.map action_string actions) with
-  | Some [ "create" ] -> Some Create
-  | Some [ "update" ] -> Some Update
-  | Some [ "delete" ] -> Some Destroy
-  | Some [ "create"; "delete" ] | Some [ "delete"; "create" ] -> Some Replace
-  | Some _ | None -> None
+  match Tf_plan_actions.classify actions with
+  | Some Tf_plan_actions.Create -> Some Create
+  | Some Tf_plan_actions.Update -> Some Update
+  | Some Tf_plan_actions.Delete -> Some Destroy
+  | Some (Tf_plan_actions.Create_delete | Tf_plan_actions.Delete_create) -> Some Replace
+  | Some (Tf_plan_actions.Read | Tf_plan_actions.No_op) | None -> None
 
 let of_plan_json plan_json =
   let assoc k = function

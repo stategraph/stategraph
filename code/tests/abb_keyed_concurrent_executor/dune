@@ -1,6 +1,7 @@
 (test
  (name test)
  (libraries
+  abb_fc
   abb_keyed_concurrent_executor
   abb_scheduler_select
   containers

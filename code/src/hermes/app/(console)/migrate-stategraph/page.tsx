@@ -13,7 +13,10 @@ import {
   STEP_LABELS,
   stepFromParam,
   useWizardState,
+  type WizardActions,
 } from "@/lib/getting-started";
+import { MIGRATE_PATH, migrateAdvanceEvents } from "@/lib/getting-started/events";
+import { pushGettingStartedEvent } from "@/lib/analytics";
 import {
   SetupShell,
   WizardShell,
@@ -32,7 +35,7 @@ import type { VcsProvider } from "@/lib/vcs/links";
 const ORCHESTRATE_HREF = ORCHESTRATION_SETUP_HREF;
 
 function MigrateContent() {
-  const [state, actions] = useWizardState();
+  const [state, wizardActions] = useWizardState();
   const searchParams = useSearchParams();
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.id ?? "";
@@ -51,18 +54,36 @@ function MigrateContent() {
   }, [installations.rows]);
 
   useEffect(() => {
-    actions.setOrchestration(orchestration);
-  }, [actions, orchestration]);
+    pushGettingStartedEvent("getting_started_viewed", { path: MIGRATE_PATH });
+  }, []);
+
+  const { orchestration: hasOrchestration, currentStep } = state;
+  const actions = useMemo<WizardActions>(
+    () => ({
+      ...wizardActions,
+      nextStep: () => {
+        for (const event of migrateAdvanceEvents({ orchestration: hasOrchestration, currentStep })) {
+          pushGettingStartedEvent(event.name, event.props);
+        }
+        wizardActions.nextStep();
+      },
+    }),
+    [wizardActions, hasOrchestration, currentStep],
+  );
+
+  useEffect(() => {
+    wizardActions.setOrchestration(orchestration);
+  }, [wizardActions, orchestration]);
 
   const didReset = useRef(false);
   const entryStep = stepFromParam(searchParams.get("step"));
   useEffect(() => {
     if (!didReset.current) {
       didReset.current = true;
-      actions.reset();
+      wizardActions.reset();
     }
-    if (entryStep) actions.goToStep(entryStep);
-  }, [actions, entryStep]);
+    if (entryStep) wizardActions.goToStep(entryStep);
+  }, [wizardActions, entryStep]);
 
   // Same-route clicks (sidebar "Migrate", breadcrumb "Migrate") don't
   // remount the page, so the mount-time reset above doesn't fire. Catch
@@ -75,9 +96,9 @@ function MigrateContent() {
         const url = new URL(anchor.href, window.location.origin);
         const path = url.pathname.replace(/\/$/, "");
         if (path === "/migrate-stategraph") {
-          actions.reset();
+          wizardActions.reset();
           const step = stepFromParam(url.searchParams.get("step"));
-          if (step) actions.goToStep(step);
+          if (step) wizardActions.goToStep(step);
         }
       } catch {
         // ignore non-URL hrefs (mailto:, javascript:, etc.)
@@ -85,7 +106,7 @@ function MigrateContent() {
     }
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
-  }, [actions]);
+  }, [wizardActions]);
 
   const fromOrchestrate = searchParams.get("from") === "orchestrate";
 

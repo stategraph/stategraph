@@ -17,6 +17,10 @@ module String : sig
   (** [CCList.uniq ~eq:CCString.equal] *)
   val uniq : string list -> string list
 
+  (** Drop the duplicates and keep the first occurrence of each string, in order:
+      [uniq_first [ "a"; "b"; "a"; "c"; "b" ] = [ "a"; "b"; "c" ]]. *)
+  val uniq_first : string list -> string list
+
   (** [CCList.remove ~eq:CCString.equal ~key]: drops {i every} occurrence of the value, not just the
       first. *)
   val remove : string -> string list -> string list

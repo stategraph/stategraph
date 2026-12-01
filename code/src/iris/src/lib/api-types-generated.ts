@@ -340,6 +340,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gitlab/installations/{installation_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Restore an uninstalled GitLab installation. Only a user with at least the Maintainer access level in the group may do it. The installation goes back to pending, and its next webhook verifies it again. An installation in any other state is unchanged. */
+        post: operations["gitlab-installations/restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gitlab/installations/{installation_id}/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Mark the GitLab installation uninstalled. Only a user with at least the Maintainer access level in the group may do it. An uninstalled installation ignores its webhooks. An installation that is already uninstalled keeps the time of its uninstall. */
+        post: operations["gitlab-installations/uninstall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gitlab/installations/{installation_id}/work-manifests": {
         parameters: {
             query?: never;
@@ -765,6 +799,12 @@ export interface components {
             id: number;
             name: string;
         };
+        "gitlab-installation-state": {
+            /** @description The GitLab group id. */
+            id: string;
+            /** @description The installation state: "pending" until a webhook arrives, "installed" after it, or "uninstalled". */
+            state: string;
+        };
         "gitlab-user": {
             avatar_url?: string;
             username: string;
@@ -780,7 +820,7 @@ export interface components {
         };
         "hook-outputs": {
             post: (components["schemas"]["workflow-output-drift-create-issue"] | components["schemas"]["workflow-output-run"] | components["schemas"]["workflow-output-env"] | components["schemas"]["workflow-output-oidc"])[];
-            pre: (components["schemas"]["workflow-output-run"] | components["schemas"]["workflow-output-env"] | components["schemas"]["workflow-output-checkout"] | components["schemas"]["workflow-output-cost-estimation"] | components["schemas"]["workflow-output-oidc"])[];
+            pre: (components["schemas"]["workflow-output-drift-create-issue"] | components["schemas"]["workflow-output-run"] | components["schemas"]["workflow-output-env"] | components["schemas"]["workflow-output-checkout"] | components["schemas"]["workflow-output-cost-estimation"] | components["schemas"]["workflow-output-oidc"])[];
         };
         /** @description One condition of the Infracost CLI on a key of the product attributes. A value_regex that is not empty wins over value. */
         "infracost-attribute-filter": {
@@ -2063,6 +2103,84 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "gitlab-installations/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["gitlab-installation-state"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "gitlab-installations/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["gitlab-installation-state"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

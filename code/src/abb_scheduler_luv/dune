@@ -5,6 +5,7 @@
   abb_fd_socket
   abb_fut
   abb_intf
+  abb_spawn
   containers
   luv
   mtime

@@ -15,6 +15,14 @@ module Scope = struct
     | S.Workflow_step_output_scope_dirspace { Ds.dir; workspace; _ } ->
         Dirspace { Terrat_dirspace.dir; workspace }
     | S.Workflow_step_output_scope_run { R.flow; subflow; _ } -> Run { flow; subflow }
+
+  (* [steps_success steps] is true when no step of [steps] failed: a step passed when it succeeded, or
+     when the configuration told the run to ignore its failure. *)
+  let steps_success steps =
+    CCList.for_all
+      (fun { Terrat_api_components.Workflow_step_output.success; ignore_errors; _ } ->
+        success || ignore_errors)
+      steps
 end
 
 module By_scope = Terrat_data.Group_by (struct

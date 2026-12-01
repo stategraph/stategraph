@@ -116,10 +116,6 @@ let steps_has_changes steps =
    fields are None (rendered as "-") rather than guessed (#1929). *)
 module Rs = Terrat_vcs_provider2.Resource_summary
 
-let steps_success steps =
-  let module O = Terrat_api_components.Workflow_step_output in
-  CCList.for_all (fun { O.success; ignore_errors; _ } -> success || ignore_errors) steps
-
 let kv_of_cost_estimation changed_dirspaces output =
   let module P = struct
     module S = struct
@@ -336,9 +332,9 @@ let dirspace_compare (dirspace1, steps1) (dirspace2, steps2) =
     type t = bool * bool * Terrat_dirspace.t [@@deriving ord]
   end in
   let has_changes1 = steps_has_changes steps1 in
-  let success1 = steps_success steps1 in
+  let success1 = Scope.steps_success steps1 in
   let has_changes2 = steps_has_changes steps2 in
-  let success2 = steps_success steps2 in
+  let success2 = Scope.steps_success steps2 in
   (* The same order the unified summary comment renders its table in: failed
      first, then successes with changes before successes without, then
      dirspace.  [success] is [false] before [true] and [not has_changes] puts
@@ -422,11 +418,7 @@ module Publisher_tools = struct
        read their own [success]. *)
     let force_fail = not (CCList.is_empty fail_if_set) in
     let overall_success =
-      (not force_fail)
-      && CCList.for_all
-           (fun (_, steps) ->
-             CCList.for_all (fun { O.success; ignore_errors; _ } -> success || ignore_errors) steps)
-           by_scope
+      (not force_fail) && CCList.for_all (fun (_, steps) -> Scope.steps_success steps) by_scope
     in
     (* Resource counts per dirspace, plus totals over the dirspaces that reported them.  All
        "-" when no dirspace's runner emitted a summary (#1929). *)
@@ -575,7 +567,7 @@ module Publisher_tools = struct
                    (CCList.map
                       (fun (({ Terrat_dirspace.dir; workspace } as dirspace), steps) ->
                         let has_changes = steps_has_changes steps in
-                        let success = steps_success steps && not force_fail in
+                        let success = Scope.steps_success steps && not force_fail in
                         let rs = Rs.of_steps_or_none steps in
                         let run_url =
                           match

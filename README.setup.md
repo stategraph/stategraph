@@ -19,12 +19,13 @@ that aren't in the default opam-repository):
 opam repository add tt-opam-acsl opam
 ```
 
-Pin the vendored packages so the install below picks them up from `vendor/` rather than
-the upstream opam-repository:
+Pin the vendored packages, and luv to a fork that carries a fix, so the install below picks
+them up from `vendor/` and from the fork rather than from the upstream opam-repository:
 
 ```shell
 opam pin add -n ISO8601 vendor/ISO8601 --no-depexts
 opam pin add -n cohttp vendor/cohttp --no-depexts
+opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14" --no-depexts
 ```
 
 Install everything pinned in `code/opam.pins` (the direct dependencies) and

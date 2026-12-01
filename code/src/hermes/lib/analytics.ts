@@ -179,6 +179,16 @@ export function pushSignupEvent(method: "local" | "oauth") {
   track("sign_up", { method });
 }
 
+export type GettingStartedEventName =
+  | "getting_started_viewed"
+  | "getting_started_path_selected"
+  | "getting_started_gitlab_group_selected"
+  | "getting_started_step_completed"
+  | "getting_started_github_installation_claimed"
+  | "getting_started_first_run_detected"
+  | "getting_started_first_api_key_created"
+  | "getting_started_completed";
+
 /**
  * Push a getting-started funnel event. Names match the existing
  * `getting_started_*` funnel (viewed / path_selected / gitlab_group_selected /
@@ -186,14 +196,7 @@ export function pushSignupEvent(method: "local" | "oauth") {
  * `props` carries the path and any step detail.
  */
 export function pushGettingStartedEvent(
-  name:
-    | "getting_started_viewed"
-    | "getting_started_path_selected"
-    | "getting_started_gitlab_group_selected"
-    | "getting_started_step_completed"
-    | "getting_started_github_installation_claimed"
-    | "getting_started_first_run_detected"
-    | "getting_started_completed",
+  name: GettingStartedEventName,
   props?: Record<string, unknown>
 ) {
   pushDataLayer(name, props);

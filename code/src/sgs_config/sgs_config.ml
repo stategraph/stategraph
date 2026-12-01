@@ -10,6 +10,8 @@ type oauth2_provider =
   | Github of { github_orgs : string Sln_list.Non_empty.t }
   | Oidc of {
       oidc_issuer_url : string;
+      oidc_extra_scopes : string list;
+      oidc_groups_claim : string;
       (* Force Auth0 RP-initiated logout (`<issuer>/v2/logout`) even when
          the issuer URL doesn't look like a `*.auth0.com` domain. Set this
          on Auth0 tenants that use a custom domain — without it, logout
@@ -249,6 +251,15 @@ let parse_oauth2_config () =
                        oidc_issuer_url))
              else Ok ())
             >>= fun () ->
+            let oidc_extra_scopes =
+              CCOption.map Sln_string.words (Sys.getenv_opt "STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE")
+              |> CCOption.get_or ~default:[]
+            in
+            let oidc_groups_claim =
+              Sys.getenv_opt "STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM"
+              |> CCOption.filter Sln_string.is_non_empty
+              |> CCOption.get_or ~default:"groups"
+            in
             let auth0_rp_logout = env_bool "STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT" in
             let config_hash =
               compute_oauth2_config_hash
@@ -257,7 +268,10 @@ let parse_oauth2_config () =
                 ~email_domain
                 ~provider_specific:[ oidc_issuer_url ]
             in
-            Ok (Oidc { oidc_issuer_url; auth0_rp_logout }, config_hash, "oidc")
+            Ok
+              ( Oidc { oidc_issuer_url; oidc_extra_scopes; oidc_groups_claim; auth0_rp_logout },
+                config_hash,
+                "oidc" )
         | other ->
             Error
               (`Key_error

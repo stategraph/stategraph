@@ -26,7 +26,11 @@ module Config = struct
         authorized_orgs : string Sln_list.Non_empty.t;
         endpoints : Oauth2_htp_github.Endpoints.t;
       }
-    | Oidc of { issuer_url : string }
+    | Oidc of {
+        issuer_url : string;
+        extra_scopes : string list;
+        groups_claim : string;
+      }
 
   type t = {
     provider : provider;
@@ -45,6 +49,10 @@ module Config = struct
     | Github _ -> Oauth2_htp_github.scope
     | Google _ | Oidc _ -> [ "openid"; "email"; "profile" ]
 
+  let extra_scopes = function
+    | Oidc { issuer_url = _; extra_scopes; groups_claim = _ } -> extra_scopes
+    | Google _ | Github _ -> []
+
   let make
       ?scope
       ?(login_params = [])
@@ -61,7 +69,9 @@ module Config = struct
       provider;
       client_id;
       client_secret;
-      scope = CCOption.get_or ~default:(default_scope provider) scope;
+      scope =
+        Sln_list.String.uniq_first
+          (CCOption.get_or ~default:(default_scope provider) scope @ extra_scopes provider);
       login_params;
       redirect_url;
       whitelist_domains;
@@ -112,8 +122,8 @@ let create config =
         Abb.Future.return
           (Ok
              (Github (Oauth2_htp_github.make ~client_id ~client_secret ~endpoints ~authorized_orgs)))
-    | Config.Oidc { issuer_url } ->
-        Oauth2_htp_oidc.discover ~issuer_url ~client_id ~client_secret
+    | Config.Oidc { issuer_url; extra_scopes = _; groups_claim } ->
+        Oauth2_htp_oidc.discover ~issuer_url ~groups_claim ~client_id ~client_secret
         >>| fun provider -> Oidc provider)
   >>| fun provider ->
   {

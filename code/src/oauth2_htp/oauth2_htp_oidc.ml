@@ -34,6 +34,7 @@ type t = {
   jwks_url : string;
   userinfo_url : string option;
   signing_algs : string list;
+  groups_claim : string;
 }
 
 (* The algorithms an ID token may be signed with. *)
@@ -79,7 +80,7 @@ module Token_response = struct
   [@@deriving of_yojson { strict = false }]
 end
 
-let discover ~issuer_url ~client_id ~client_secret =
+let discover ~issuer_url ~groups_claim ~client_id ~client_secret =
   let open Abbs_fc.Infix_result_monad in
   Logs.info (fun m -> m "Performing OIDC Discovery...");
   Oauth2_htp_requests.unmarshal
@@ -115,6 +116,7 @@ let discover ~issuer_url ~client_id ~client_secret =
               jwks_url = jwks_uri;
               userinfo_url = userinfo_endpoint;
               signing_algs;
+              groups_claim;
             })
     (CCResult.map_err (fun msg -> `Invalid_discovery msg) (Discovery.of_yojson json))
 
@@ -232,13 +234,13 @@ let verify ~now t token =
               Error (`Token_not_yet_valid not_before)
           | Some _ | None -> Ok claims))
 
-let session_claims = [ "sub"; "email"; "groups"; "preferred_username"; "email_verified" ]
+let session_claims t = [ "sub"; "email"; t.groups_claim; "preferred_username"; "email_verified" ]
 
 (* The userinfo claims, fetched only when the ID token lacks one of [session_claims]. *)
 let profile_claims ~access_token t claims =
   match
     ( t.userinfo_url,
-      CCList.exists (fun claim -> CCOption.is_none (present claim claims)) session_claims )
+      CCList.exists (fun claim -> CCOption.is_none (present claim claims)) (session_claims t) )
   with
   | Some userinfo_url, true ->
       Oauth2_htp_requests.unmarshal
@@ -274,10 +276,10 @@ let session_of_claims ~access_token t claims =
     | Some (`String _ | `Assoc _ | `Float _ | `Int _ | `Intlit _ | `List _ | `Null) ->
         Error (`Invalid_claim "email_verified"))
   >>= fun () ->
-  (* [groups] is a string, or an array of strings. Without it the user is in no group. *)
-  (match claim "groups" with
+  (* The groups claim is a string, or an array of strings. Without it the user is in no group. *)
+  (match claim t.groups_claim with
     | None -> Ok []
-    | Some groups -> CCOption.to_result (`Invalid_claim "groups") (strings groups))
+    | Some groups -> CCOption.to_result (`Invalid_claim t.groups_claim) (strings groups))
   >|= fun groups ->
   { Oauth2_htp_session.user; email; groups = Some groups; avatar_url = None; access_token }
 

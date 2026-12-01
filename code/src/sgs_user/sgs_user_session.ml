@@ -156,17 +156,19 @@ module Session = struct
   let claim = "stategraph"
 
   (* Build a [stored] session: enrich the user from the database and pair it with the
-     already-resolved capabilities.
+     already-resolved capabilities, bounded by the user's current ones.
 
-     The capabilities are the credential's own snapshot, deliberately NOT intersected with the
-     user's current capabilities: a token may be more expressive than what its holder could mint
-     today.  Revocation is the credential's lifetime instead -- a [Duration] JWT is capped at
-     [max_jwt_duration], and a DB-backed credential dies when its row does (capability changes
-     delete login rows, see [Sgs_user.revoke_login_sessions]). *)
+     The credential's capabilities are the most it may ever do; the user row says what its holder
+     may do now.  A session gets what both allow, on every request, so a capability taken from the
+     user is taken from every credential at once, and one given back is given back to every
+     credential that was minted with it.  Nothing the user row gains reaches past what the
+     credential was minted with. *)
   let mk_stored ~metadata ~expiration ~user_id ~capabilities db =
     let open Abbs_fc.Infix_result_monad in
     Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
-    >>| fun user -> { metadata; expiration; user_id; v = { user; capabilities } }
+    >>| fun user ->
+    let capabilities = Sg_caps.inter capabilities (Sgs_user.capabilities user) in
+    { metadata; expiration; user_id; v = { user; capabilities } }
 
   (* RSA first because that is what everything minted since the cutover uses.
      [Jwt.verify] compares the token's own alg header against the verifier before

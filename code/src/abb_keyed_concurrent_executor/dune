@@ -1,5 +1,5 @@
 (library
  (name abb_keyed_concurrent_executor)
- (libraries abb_fc abb_intf abb_service_local containers)
+ (libraries abb_fc abb_intf abb_service_local abb_time containers)
  (preprocess
   (pps ppx_deriving.show)))

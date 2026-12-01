@@ -393,14 +393,30 @@ With an existing API key, `stategraph user access-tokens create` creates least-p
 
 ## Transitioning to OAuth
 
-1. Set the OAuth environment variables. See [Google OAuth](/docs/admin/access-control/google-oauth) or [OIDC](/docs/admin/access-control/oidc).
-2. Restart Stategraph.
+1. As an instance admin, create an API key under **Settings > API Keys**. After the change, it is how you [make an OAuth user an instance admin](/docs/admin/access-control/local-authentication#make-an-oauth-user-an-instance-admin).
+2. Set the OAuth environment variables. See [Google OAuth](/docs/admin/access-control/google-oauth) or [OIDC](/docs/admin/access-control/oidc).
+3. Restart Stategraph.
 
 After the change:
 
 - Existing local users stay in the database, and existing API keys keep working.
-- Stategraph creates each OAuth user at the first sign-in.
+- Stategraph creates each OAuth user at the first sign-in. The first user to sign in becomes an instance admin only while no instance admin exists, so if you had connected using a passowrd user already, the first OAuth user joins as a regular user (see below to make an OAuth user an admin).
 - OAuth sign-in replaces the local login page. Local users cannot sign in with a password until you turn off OAuth.
+
+### Make an OAuth user an instance admin
+
+Once the OAuth user has signed in, use the API key of an instance admin to find the user's ID, and grant installation-wide admin with [`stategraph user set-instance-admin`](/docs/cli/user#stategraph-user-set-instance-admin):
+
+```bash
+export STATEGRAPH_API_BASE=https://stategraph.example.com
+export STATEGRAPH_API_KEY=<instance-admin-api-key>
+stategraph user list --search jane@example.com # Find the user id of the OAuth user you want to make an admin
+stategraph user set-instance-admin <user-id>   # Make the OAuth user an admin
+```
+
+The user signs in again to get the grant, and can then manage admin access from the console, as in [Managing admin access](/docs/admin/access-control/local-authentication#managing-admin-access).
+
+If no instance admin has an API key, turn off OAuth, sign in with the local admin's password, create a key, and turn OAuth back on.
 
 ## Next steps
 

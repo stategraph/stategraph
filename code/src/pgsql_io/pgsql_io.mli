@@ -445,3 +445,98 @@ val copy_to :
   t ->
   Copy_to.t list list ->
   (int, [> err ]) result Abb.Future.t
+
+(** {1 Streaming COPY}
+
+    [COPY ... TO STDOUT] and [COPY ... FROM STDIN], as a stream of the bytes of their format. Unlike
+    {!copy_to}, which encodes values that the caller holds in memory, no row is held in memory: a
+    table of any size goes from one connection to another, as [psql -c '...' | psql -c '...'] does.
+
+    Each function builds its [COPY] statement, as {!copy_to} does, from a [select] query, or from a
+    [table] and its [cols]. They are SQL texts, whose identifiers the caller quotes: a [COPY] runs
+    in the simple query protocol and takes no parameter, as {!execute_script} does. *)
+
+type copy_format =
+  [ `Text
+  | `Csv
+  | `Binary
+  ]
+
+module Copy_out : sig
+  (** [fold conn ~select ~format ~init ~f] runs [COPY (select) TO STDOUT WITH (FORMAT format)] and
+      folds [f] over its data, in the pieces in which PostgreSQL sends it. In [`Text] and [`Csv],
+      each piece is one row. In [`Binary], the header comes with the first row, and the trailer in a
+      piece of its own.
+
+      PostgreSQL sends all the data of the statement, and the protocol cannot stop it. When [f]
+      fails, the connection is thus destroyed, and the error of [f] is returned. *)
+  val fold :
+    t ->
+    select:string ->
+    format:copy_format ->
+    init:'a ->
+    f:('a -> string -> ('a, ([> err ] as 'e)) result Abb.Future.t) ->
+    ('a, 'e) result Abb.Future.t
+end
+
+module Copy_in : sig
+  type sink
+
+  (** [write sink data] sends [data], bytes of the format of the statement, in one message. The
+      pieces need not be rows: PostgreSQL joins them. A message of about 1 MiB moves the data faster
+      than one message for each row. *)
+  val write : sink -> string -> (unit, [> err ]) result Abb.Future.t
+
+  (** [with_sink conn ~table ~cols ~format ~f] streams data that the client holds or produces into
+      [cols] of [table]: it runs [COPY table (cols) FROM STDIN WITH (FORMAT format)], and calls [f]
+      with the sink of its data. It is for data that this database does not hold, such as a file:
+      within one database, [INSERT INTO ... SELECT ...] keeps the data in the server, and between
+      two connections, {!copy_pipe} streams a {!Copy_out.fold} into it.
+
+      {[
+      (* The chunks of a CSV file, of any size. *)
+      Pgsql_io.Copy_in.with_sink
+        conn
+        ~table:"public.t"
+        ~cols:[ "id"; "name" ]
+        ~format:`Csv
+        ~f:(fun sink -> Abbs_fc.List_result.iter ~f:(Pgsql_io.Copy_in.write sink) chunks)
+      ]}
+
+      When [f] succeeds, the data ends, and the result is that of [f]. When [f] fails, [with_sink]
+      sends [CopyFail], PostgreSQL rolls the statement back, and the error of [f] is returned.
+
+      PostgreSQL reports an error of the data, a constraint for example, only when the data ends:
+      [write] does not read the connection. *)
+  val with_sink :
+    t ->
+    table:string ->
+    cols:string list ->
+    format:copy_format ->
+    f:(sink -> ('a, ([> err ] as 'e)) result Abb.Future.t) ->
+    ('a, 'e) result Abb.Future.t
+end
+
+(** [copy_pipe ~src ~select ~dst ~table ~cols] copies the rows of [select] on [src] into [cols] of
+    [table] on [dst], in binary, in messages of about 1 MiB: the rows go from one server to the
+    other as [src] encoded them. [select] gives the columns of [cols], in their order. The result is
+    the count of rows that [dst] took.
+
+    {[
+    Pgsql_io.copy_pipe
+      ~src
+      ~select:"select id, data from public.t"
+      ~dst
+      ~table:"public.t"
+      ~cols:[ "id"; "data" ]
+    ]}
+
+    An error of [src] ends the data of [dst] with [CopyFail]: [dst] then copies nothing. An error of
+    [dst] comes when the data ends, after [src] sent all of it. *)
+val copy_pipe :
+  src:t ->
+  select:string ->
+  dst:t ->
+  table:string ->
+  cols:string list ->
+  (int, [> err ]) result Abb.Future.t

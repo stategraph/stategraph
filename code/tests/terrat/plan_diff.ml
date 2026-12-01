@@ -40,7 +40,13 @@ let test_simple =
       in
       Oth.Assert.true_ (CCString.equal plan_diff (Terrat_plan_diff.transform plan_text)))
 
-let test = Oth.parallel [ test_simple ]
+let test_tab_indented =
+  Oth.test ~name:"Test a tab-indented marker" (fun _ ->
+      let plan_text = "# a.b will be updated\n\t~ resource \"a\" \"b\" {\n\t  }\n" in
+      let plan_diff = "# a.b will be updated\n!\t resource \"a\" \"b\" {\n\t  }\n" in
+      Oth.Assert.true_ (CCString.equal plan_diff (Terrat_plan_diff.transform plan_text)))
+
+let test = Oth.parallel [ test_simple; test_tab_indented ]
 
 let () =
   Random.self_init ();

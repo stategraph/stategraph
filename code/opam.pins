@@ -28,7 +28,7 @@ iter.1.9
 kdf.1.1.2
 logs.0.10.0
 lru.0.3.1
-luv.0.5.14
+luv
 magic-mime.1.3.1
 menhir.20260209
 menhirLib.20260209
