@@ -2223,6 +2223,120 @@ let copy_to ~table ~cols t iter =
   >>= fun () ->
   (consume_copy_frames t [] : (int, err) result Abb.Future.t :> (int, [> err ]) result Abb.Future.t)
 
+type copy_format =
+  [ `Text
+  | `Csv
+  | `Binary
+  ]
+
+let copy_format_name = function
+  | `Text -> "text"
+  | `Csv -> "csv"
+  | `Binary -> "binary"
+
+let copy_in_response = function
+  | Pgsql_codec.Frame.Backend.CopyInResponse _ -> true
+  | _ -> false
+
+let copy_out_response = function
+  | Pgsql_codec.Frame.Backend.CopyOutResponse _ -> true
+  | _ -> false
+
+module Copy_out = struct
+  (* After [CopyOutResponse], PostgreSQL sends a [CopyData] for each row, [CopyDone],
+     [CommandComplete], then [ReadyForQuery]. *)
+  let rec frames conn ~f acc = function
+    | [] ->
+        let open Abbs_fc.Infix_result_monad in
+        Io.wait_for_frames conn >>= frames conn ~f acc
+    | Pgsql_codec.Frame.Backend.CopyData { data } :: fs -> (
+        let open Abb.Future.Infix_monad in
+        f acc data
+        >>= function
+        | Ok acc -> frames conn ~f acc fs
+        | Error _ as err -> destroy conn >>| fun () -> err)
+    | Pgsql_codec.Frame.Backend.CopyDone :: fs -> frames conn ~f acc fs
+    | Pgsql_codec.Frame.Backend.CommandComplete { tag } :: fs ->
+        let open Abbs_fc.Infix_result_monad in
+        consume_copy_end conn tag fs >>| fun (_ : int) -> acc
+    | Pgsql_codec.Frame.Backend.ErrorResponse { msgs } :: _ as fs ->
+        let open Abb.Future.Infix_monad in
+        Io.error_response conn fs >>= fun _ -> Abbs_fc.return_err (Io.handle_err_frame msgs)
+    | frame :: fs when Io.skip_or_report_frame conn frame -> frames conn ~f acc fs
+    | fs ->
+        let open Abb.Future.Infix_monad in
+        Io.reset conn >>= fun _ -> Abbs_fc.return_err (`Unmatching_frame fs)
+
+  let fold conn ~select ~format ~init ~f =
+    let query =
+      Printf.sprintf "COPY (%s) TO STDOUT WITH (FORMAT %s)" select (copy_format_name format)
+    in
+    with_busy conn ~what:"copy out" (fun () ->
+        let open Abbs_fc.Infix_result_monad in
+        Io.send_frame conn (Pgsql_codec.Frame.Frontend.Query { query })
+        >>= fun () ->
+        Io.consume_matching conn [ copy_out_response ] >>= fun fs -> frames conn ~f init fs)
+end
+
+module Copy_in = struct
+  type sink = { conn : t }
+
+  let write { conn } data = Io.send_frame conn (Pgsql_codec.Frame.Frontend.CopyData { data })
+
+  (* [CopyFail] ends the statement with an error: PostgreSQL answers [ErrorResponse], then
+     [ReadyForQuery], which leaves the connection usable. *)
+  let fail conn =
+    let open Abb.Future.Infix_monad in
+    Io.send_frame conn (Pgsql_codec.Frame.Frontend.CopyFail { message = "the client failed" })
+    >>= function
+    | Ok () -> Abbs_fc.ignore (Io.error_response conn [])
+    | Error _ -> Abb.Future.return ()
+
+  (* The count of rows of the command tag goes with the result of [f], for {!copy_pipe}. *)
+  let with_sink_rows conn ~table ~cols ~format ~f =
+    let query =
+      Printf.sprintf
+        "COPY %s (%s) FROM STDIN WITH (FORMAT %s)"
+        table
+        (String.concat ", " cols)
+        (copy_format_name format)
+    in
+    with_busy conn ~what:"copy in" (fun () ->
+        let open Abbs_fc.Infix_result_monad in
+        Io.send_frame conn (Pgsql_codec.Frame.Frontend.Query { query })
+        >>= fun () ->
+        Io.consume_matching conn [ copy_in_response ]
+        >>= fun _ ->
+        let open Abb.Future.Infix_monad in
+        f { conn }
+        >>= function
+        | Ok r ->
+            let open Abbs_fc.Infix_result_monad in
+            Io.send_frame conn Pgsql_codec.Frame.Frontend.CopyDone
+            >>= fun () -> consume_copy_frames conn [] >>| fun n -> (r, n)
+        | Error _ as err -> fail conn >>| fun () -> err)
+
+  let with_sink conn ~table ~cols ~format ~f =
+    let open Abbs_fc.Infix_result_monad in
+    with_sink_rows conn ~table ~cols ~format ~f >>| fun (r, (_ : int)) -> r
+end
+
+(* The pieces of data wait in the accumulator, newest first, until they reach
+   [copy_data_flush_size]. *)
+let copy_pipe ~src ~select ~dst ~table ~cols =
+  let open Abbs_fc.Infix_result_monad in
+  let send sink pieces = Copy_in.write sink (CCString.concat "" (CCList.rev pieces)) in
+  Copy_in.with_sink_rows dst ~table ~cols ~format:`Binary ~f:(fun sink ->
+      Copy_out.fold src ~select ~format:`Binary ~init:([], 0) ~f:(fun (pieces, size) data ->
+          let pieces = data :: pieces and size = size + CCString.length data in
+          if size >= copy_data_flush_size then send sink pieces >>| fun () -> ([], 0)
+          else Abbs_fc.return_ok (pieces, size))
+      >>= fun (pieces, _) ->
+      match pieces with
+      | [] -> Abbs_fc.return_ok ()
+      | _ :: _ -> send sink pieces)
+  >>| fun ((), rows) -> rows
+
 let clean_string s =
   s
   |> CCString.split_on_char '\n'

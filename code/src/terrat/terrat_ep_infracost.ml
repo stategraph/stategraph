@@ -3,7 +3,7 @@ let src = Logs.Src.create "infracost"
 module Logs = (val Logs.src_log src : Logs.LOG)
 module Http = Cohttp_abb.Make (Abb)
 module Http_tls = Cohttp_abb_tls.Make (Abb)
-module Exec = Abb_keyed_concurrent_executor.Make (Abb) (CCString)
+module Exec = Abb_bounded_executor.Make (Abb) (CCString) (Abb.Sys)
 
 type backend =
   | Proxy of Terrat_config.Infracost.proxy
@@ -63,7 +63,7 @@ module Sql = struct
 end
 
 (* Limit number of concurrent API calls to infracost *)
-let api_call = Exec.create ~slots:10 (fun f -> f ())
+let api_call = Exec.create ~slots:10 ()
 let api_call_timeout = Duration.to_f (Duration.of_sec 10)
 let header_replace k v h = Cohttp.Header.replace h k v
 
@@ -98,19 +98,15 @@ let proxy storage api_key infracost_uri path ctx =
           >>= fun now ->
           api_call
           >>= fun api_call ->
-          let p = Abb.Future.Promise.create () in
-          Exec.enqueue api_call ~keys:[] (fun () ->
+          Exec.run api_call (fun () ->
               Abb.Sys.monotonic ()
               >>= fun now' ->
               let wait_time = now' -. now in
-              (if wait_time < api_call_timeout then
-                 Abbs_fc.timeout
-                   ~timeout:(Abb.Sys.sleep (api_call_timeout -. wait_time))
-                   (Http.Client.post ~connector:(Http_tls.connector ()) ~headers ~body uri)
-               else Abb.Future.return `Timeout)
-              >>= fun ret -> Abb.Future.Promise.set p ret)
-          >>= fun _ ->
-          Abb.Future.Promise.future p
+              if wait_time < api_call_timeout then
+                Abbs_fc.timeout
+                  ~timeout:(Abb.Sys.sleep (api_call_timeout -. wait_time))
+                  (Http.Client.post ~connector:(Http_tls.connector ()) ~headers ~body uri)
+              else Abb.Future.return `Timeout)
           >>= function
           | `Ok (Ok (resp, body)) when Cohttp.Response.status resp = `OK ->
               Logs.debug (fun m -> m "%s : work_manifest=%s : SUCCESS" request_id work_manifest_id);

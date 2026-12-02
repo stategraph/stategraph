@@ -309,6 +309,9 @@
             "items": {
               "oneOf": [
                 {
+                  "$ref": "#/components/schemas/workflow-output-drift-create-issue"
+                },
+                {
                   "$ref": "#/components/schemas/workflow-output-run"
                 },
                 {

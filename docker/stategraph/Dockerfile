@@ -244,12 +244,15 @@ COPY --chown=${USERNAME}:${USERNAME} ./vendor/cohttp mono/vendor/cohttp
 COPY --chown=${USERNAME}:${USERNAME} ./vendor/ISO8601 mono/vendor/ISO8601
 
 # region:opam-switch
+# luv is 0.5.14 with the fix of a use-after-free in Process.spawn, which made a
+# spawn fail at random, until a luv release carries it.
 RUN eval $(opam env) && \
     opam switch create -y 5.5.2 && \
     eval $(opam env) && \
     opam repository add opam-acsl mono/opam && \
     opam pin add -n ISO8601 mono/vendor/ISO8601 --no-depexts && \
-    opam pin add -n cohttp mono/vendor/cohttp --no-depexts
+    opam pin add -n cohttp mono/vendor/cohttp --no-depexts && \
+    opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14" --no-depexts
 # endregion:opam-switch
 
 FROM ocaml-sandbox AS ocaml-sandbox-development-or-devcontainer

@@ -12,10 +12,19 @@
  (enabled_if
   (= %{system} linux)))
 
-; spawn_err tests the libuv errno mapping. It reads no file and needs no child, so it runs on
-; every system.
+; spawn_err tests the libuv errno mapping and the PATH search that a failed spawn carries. It
+; reads no procfs, so it runs on every system.
 
 (test
  (name spawn_err)
  (modules spawn_err)
- (libraries abb_scheduler_luv luv oth))
+ (libraries
+  abb_fc
+  abb_intf
+  abb_scheduler_luv
+  abb_spawn
+  abb_test
+  containers
+  luv
+  oth
+  unix))

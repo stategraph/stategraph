@@ -2494,6 +2494,258 @@ let test_large_jsonb_fetch =
    outside vs inside a tx, and a runtime error (1/0, fails at Execute, after
    Sync) vs a parse-time error (missing relation, fails at Parse). *)
 
+let exec conn stmt = Pgsql_io.Prepared_stmt.execute conn Pgsql_io.Typed_sql.(sql /^ stmt)
+
+let count conn table =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    conn
+    Pgsql_io.Typed_sql.(sql // Ret.bigint /^ ("select count(*) from " ^ table))
+    ~f:Int64.to_int
+  >>| CCList.head_opt
+
+(* The connection still answers a query. *)
+let alive conn =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch conn Pgsql_io.Typed_sql.(sql // Ret.integer /^ "select 1") ~f:Fun.id
+  >>| fun ones -> Oth.Assert.eq ~eq:( = ) ~pp:(pp_list pp_int32) [ 1l ] ones
+
+(* Two connections on the test database: [src] holds [foo], [dst] holds [bar]. *)
+let with_two_conns f =
+  with_conn (fun src ->
+      with_conn (fun dst ->
+          let open Abbs_fc.Infix_result_monad in
+          exec dst "drop table if exists bar" >>= fun () -> f src dst))
+
+let test_copy_out_fold =
+  Oth_abb.test ~desc:"Copy out, chunk by chunk" ~name:"copy_out_fold" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f conn =
+        let open Abbs_fc.Infix_result_monad in
+        exec conn "create table foo (name text, age integer)"
+        >>= fun () ->
+        exec conn "insert into foo values ('Alice', 30), ('Bob', 25)"
+        >>= fun () ->
+        Pgsql_io.Copy_out.fold
+          conn
+          ~select:"select name, age from foo order by name"
+          ~format:`Text
+          ~init:[]
+          ~f:(fun pieces data -> Abbs_fc.return_ok (data :: pieces))
+        >>= fun pieces ->
+        Oth.Assert.String_list.eq
+          ~expected:[ "Alice\t30\n"; "Bob\t25\n" ]
+          ~actual:(CCList.rev pieces);
+        (* In binary, the trailer comes in a piece of its own. *)
+        Pgsql_io.Copy_out.fold
+          conn
+          ~select:"select name, age from foo"
+          ~format:`Binary
+          ~init:0
+          ~f:(fun n _ -> Abbs_fc.return_ok (n + 1))
+        >>= fun pieces ->
+        Oth.Assert.Eq.int ~expected:3 ~actual:pieces;
+        count conn "foo"
+        >>| fun n -> Oth.Assert.Eq.option ~eq:CCInt.equal ~pp:pp_int ~expected:(Some 2) ~actual:n
+      in
+      with_conn f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let test_copy_out_consumer_error =
+  Oth_abb.test ~desc:"Copy out, the consumer fails" ~name:"copy_out_consumer_error" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f conn =
+        let open Abbs_fc.Infix_result_monad in
+        exec conn "create table foo (name text, age integer)"
+        >>= fun () ->
+        exec conn "insert into foo select 'n' || i, i from generate_series(1, 1000) i"
+        >>= fun () ->
+        let open Abb.Future.Infix_monad in
+        Pgsql_io.Copy_out.fold
+          conn
+          ~select:"select name, age from foo"
+          ~format:`Text
+          ~init:()
+          ~f:(fun () _ -> Abbs_fc.return_err `Consumer_err)
+        >>= function
+        | Error `Consumer_err ->
+            Oth.Assert.true_ ~fail_msg:"the connection is destroyed" (not (Pgsql_io.connected conn));
+            Abbs_fc.return_ok ()
+        | Ok _ -> Oth.Assert.false_ "expected the error of the consumer"
+        | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
+      in
+      with_conn f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let test_copy_in_sink =
+  Oth_abb.test ~desc:"Copy in, pieces that are not rows" ~name:"copy_in_sink" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f conn =
+        let open Abbs_fc.Infix_result_monad in
+        exec conn "create table foo (name text, age integer)"
+        >>= fun () ->
+        Pgsql_io.Copy_in.with_sink
+          conn
+          ~table:"foo"
+          ~cols:[ "name"; "age" ]
+          ~format:`Text
+          ~f:(fun sink ->
+            Pgsql_io.Copy_in.write sink "Alice\t30\nBo"
+            >>= fun () -> Pgsql_io.Copy_in.write sink "b\t25\n")
+        >>= fun () ->
+        Pgsql_io.Prepared_stmt.fetch
+          conn
+          Pgsql_io.Typed_sql.(
+            sql // Ret.text // Ret.integer /^ "select name, age from foo order by name")
+          ~f:(fun name age -> (name, Int32.to_int age))
+        >>| fun results ->
+        Oth.Assert.Eq.list
+          ~eq:(CCPair.equal CCString.equal CCInt.equal)
+          ~pp:(pp_pair pp_string pp_int)
+          ~expected:[ ("Alice", 30); ("Bob", 25) ]
+          ~actual:results
+      in
+      with_conn f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let test_copy_in_client_fail =
+  Oth_abb.test ~desc:"Copy in, the client fails" ~name:"copy_in_client_fail" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f conn =
+        let open Abbs_fc.Infix_result_monad in
+        exec conn "create table foo (name text, age integer)"
+        >>= fun () ->
+        let open Abb.Future.Infix_monad in
+        Pgsql_io.Copy_in.with_sink
+          conn
+          ~table:"foo"
+          ~cols:[ "name"; "age" ]
+          ~format:`Text
+          ~f:(fun sink ->
+            let open Abbs_fc.Infix_result_monad in
+            Pgsql_io.Copy_in.write sink "Alice\t30\n" >>= fun () -> Abbs_fc.return_err `Client_err)
+        >>= function
+        | Error `Client_err ->
+            let open Abbs_fc.Infix_result_monad in
+            count conn "foo"
+            >>| fun n ->
+            Oth.Assert.Eq.option ~eq:CCInt.equal ~pp:pp_int ~expected:(Some 0) ~actual:n
+        | Ok _ -> Oth.Assert.false_ "expected the error of the client"
+        | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
+      in
+      with_conn f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let digest =
+  "select md5(string_agg(id || ':' || name || ':' || encode(data, 'hex'), ',' order by id))"
+
+let test_copy_pipe =
+  Oth_abb.test ~desc:"Copy pipe, binary, two connections" ~name:"copy_pipe" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f src dst =
+        let open Abbs_fc.Infix_result_monad in
+        exec src "create table foo (id integer primary key, name text, data bytea)"
+        >>= fun () ->
+        (* About 1.3 MB: more than one message of 1 MiB. *)
+        exec
+          src
+          "insert into foo select i, md5(i::text), convert_to(repeat('x', i % 500), 'UTF8') from \
+           generate_series(1, 5000) i"
+        >>= fun () ->
+        exec dst "create table bar (id integer primary key, name text, data bytea)"
+        >>= fun () ->
+        Pgsql_io.copy_pipe
+          ~src
+          ~select:"select id, name, data from foo"
+          ~dst
+          ~table:"bar"
+          ~cols:[ "id"; "name"; "data" ]
+        >>= fun rows ->
+        Oth.Assert.Eq.int ~expected:5000 ~actual:rows;
+        Pgsql_io.Prepared_stmt.fetch
+          dst
+          Pgsql_io.Typed_sql.(
+            sql
+            // Ret.text
+            // Ret.text
+            /^ ("select (" ^ digest ^ " from foo), (" ^ digest ^ " from bar)"))
+          ~f:(fun a b -> (a, b))
+        >>| function
+        | [ (a, b) ] -> Oth.Assert.Eq.string ~expected:a ~actual:b
+        | _ -> Oth.Assert.false_ "expected one row"
+      in
+      with_two_conns f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let test_copy_pipe_source_error =
+  Oth_abb.test ~desc:"Copy pipe, the source fails" ~name:"copy_pipe_source_error" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f src dst =
+        let open Abbs_fc.Infix_result_monad in
+        exec dst "create table bar (id integer)"
+        >>= fun () ->
+        let open Abb.Future.Infix_monad in
+        Pgsql_io.copy_pipe
+          ~src
+          ~select:"select id from no_such_table"
+          ~dst
+          ~table:"bar"
+          ~cols:[ "id" ]
+        >>= function
+        | Error (`Syntax_err _) ->
+            let open Abbs_fc.Infix_result_monad in
+            count dst "bar"
+            >>= fun n ->
+            Oth.Assert.Eq.option ~eq:CCInt.equal ~pp:pp_int ~expected:(Some 0) ~actual:n;
+            alive src
+        | Ok _ -> Oth.Assert.false_ "expected the error of the source"
+        | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
+      in
+      with_two_conns f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
+let test_copy_pipe_target_error =
+  Oth_abb.test ~desc:"Copy pipe, the target fails" ~name:"copy_pipe_target_error" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let f src dst =
+        let open Abbs_fc.Infix_result_monad in
+        exec src "create table foo (id integer)"
+        >>= fun () ->
+        exec src "insert into foo select i from generate_series(1, 100) i"
+        >>= fun () ->
+        exec dst "create table bar (id integer primary key)"
+        >>= fun () ->
+        exec dst "insert into bar values (50)"
+        >>= fun () ->
+        let open Abb.Future.Infix_monad in
+        Pgsql_io.copy_pipe ~src ~select:"select id from foo" ~dst ~table:"bar" ~cols:[ "id" ]
+        >>= function
+        | Error (`Unique_violation_err _) ->
+            let open Abbs_fc.Infix_result_monad in
+            count dst "bar"
+            >>= fun n ->
+            Oth.Assert.Eq.option ~eq:CCInt.equal ~pp:pp_int ~expected:(Some 1) ~actual:n;
+            alive src
+        | Ok _ -> Oth.Assert.false_ "expected the error of the target"
+        | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
+      in
+      with_two_conns f
+      >>= fun r ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
+      Abb.Future.return ())
+
 let test =
   Oth_abb.(
     serial
@@ -2552,6 +2804,13 @@ let test =
         test_ret_b_all_types;
         test_query_dangerous_values;
         test_copy_to_single_row;
+        test_copy_out_fold;
+        test_copy_out_consumer_error;
+        test_copy_in_sink;
+        test_copy_in_client_fail;
+        test_copy_pipe;
+        test_copy_pipe_source_error;
+        test_copy_pipe_target_error;
       ])
 
 let reporter ppf =

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/auth';
+import { loginHref } from '@/lib/auth/loginHref';
 import { useTenant } from '@/contexts/TenantContext';
 import { useStates } from '@/contexts/StateContext';
 import { useSetupProgress } from '@/contexts';
@@ -213,7 +214,7 @@ function HomePageContent() {
   // Redirect to login if not authenticated
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace("/login");
+      router.replace(loginHref(window.location.pathname + window.location.search));
     }
   }, [authLoading, isAuthenticated, router]);
 

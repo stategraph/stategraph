@@ -317,9 +317,9 @@ type tenant_grant_err =
 
 (* A login session is a DB row snapshotting the capabilities at sign-in (see
    [Sgs_user_session.Session.create_login]); once the capabilities change, the snapshot is stale in
-   either direction, so the rows are deleted and the user signs in again.  API tokens are
-   deliberately left alone: capabilities limit what tokens a user can create, not what an
-   already-minted token can do. *)
+   either direction, so the rows are deleted and the user signs in again.
+   API tokens keep their rows: every session is bounded by its user's current capabilities
+   ([Sgs_user_session.Session.capabilities]), so what the user loses, the tokens lose with it. *)
 let revoke_login_sessions ?except user db =
   Pgsql_io.Prepared_stmt.execute db (Sql.delete_user_login_sessions ()) user.id except
 

@@ -12,9 +12,9 @@ import type { Capabilities } from "@/lib/api/capabilities";
  * installation-wide, `{"admin": {"tenants": [...]}}` is scoped to those tenants, and an absent key
  * is no grant at all.
  *
- * These are the capabilities the *credential* carries, which is a snapshot taken when it was minted
- * and not necessarily what the user holds today: an API token keeps the capabilities it was created
- * with, so a stale-looking value here usually means the token predates a capability change.
+ * These are what both the *credential* and its user allow: the server bounds what the credential was
+ * minted with by what the user holds today, so a value narrower than the user's usually means the
+ * credential was minted with less.
  */
 export function PermissionInfo({ capabilities }: { capabilities: Capabilities | undefined }) {
   const json = JSON.stringify(capabilities ?? {}, null, 2);

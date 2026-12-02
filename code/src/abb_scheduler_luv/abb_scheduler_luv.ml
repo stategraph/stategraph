@@ -50,12 +50,13 @@ let () =
     | Spawn_errno text -> Some ("spawn failed: " ^ text)
     | _ -> None)
 
-(* The failure of a [Luv.Process.spawn]: the dispatch above answers [`EAGAIN] and [`ENOMEM] before
-   this table sees them, so they are not listed. An errno [Unix] names becomes the [Unix_error] a
-   caller reads; one it does not keeps the name and the text libuv gave it. *)
-let spawn_err err prog =
+(* The dispatch answers [`EAGAIN] and [`ENOMEM] before this table sees them, so they are not listed.
+   libuv searches [PATH] with the rules of [Abb_spawn], except that its default [PATH] is
+   "/usr/bin:/bin": the same directories in the other order. The search runs only on this failure
+   path, on the loop domain, and blocks it for the time of its [stat] calls. *)
+let spawn_err ~prog ~env ~cwd err =
   match unix_error_of_luv err with
-  | Some unix_err -> Unix.Unix_error (unix_err, "execve", prog)
+  | Some errno -> Abb_spawn.Spawn_failed (Abb_spawn.Spawn_error.make ~errno ~prog ~env ~cwd)
   | None -> Spawn_errno (Printf.sprintf "%s: %s" (Luv.Error.err_name err) (Luv.Error.strerror err))
 
 (* A directory the child could not enter, reported the way [chdir] reports it: [stat] covers a path
@@ -114,7 +115,10 @@ module Handle = struct
     | None
     | Timer of Luv.Timer.t
     | Poll of Luv.Poll.t * int  (** handle, and the descriptor number it is armed on *)
-    | Process of Luv.Process.t
+    | Process of Luv.Process.t * int
+        (** handle, and the id of its [El.live_process] entry. Find the entry by the id, not by the
+            handle: a libuv callback carries the same OCaml handle value only because the binding
+            keeps one, and the binding does not promise to. *)
 end
 
 (* Op: data describing an async operation that the scheduler must perform on
@@ -160,6 +164,8 @@ module Op = struct
         stdin : Unix.file_descr;
         stdout : Unix.file_descr;
         stderr : Unix.file_descr;
+        (* The id of this spawn's [El.live_process] entry. *)
+        id : int;
         on_spawn :
           (int * Luv.Process.t, [> `E_again | `E_no_memory | `Unexpected of exn ]) result -> unit;
         on_exit : Luv.Process.t -> exit_status:int64 -> term_signal:int -> unit;
@@ -189,10 +195,12 @@ module El = struct
     unpinned : Task_ctx.t option;
   }
 
-  (* One child libuv has started and not yet reported as exited. [resolve_exit] settles the caller's
-     exit-code promise; teardown calls it for a child that never reported, so no caller is left
-     holding a promise that can no longer be determined. *)
+  (* One child libuv has started and not yet reported as exited. [id] is unique per spawn, so the
+     exit callback and [close_handle] find this entry without a handle comparison. [resolve_exit]
+     settles the caller's exit-code promise; teardown calls it for a child that never reported, so
+     no caller is left holding a promise that can no longer be determined. *)
   type live_process = {
+    id : int;
     handle : Luv.Process.t;
     resolve_exit : Abb_intf.Process.Exit_code.t -> unit;
   }
@@ -205,6 +213,9 @@ module El = struct
     check : Luv.Check.t;
     thread_pool : Abb_domain_pool.t;
     task_counter : int Atomic.t;
+    (* Hands out the [live_process.id] of each spawn.  A spawn runs on a caller domain, so the
+       counter is atomic. *)
+    process_counter : int Atomic.t;
     op_queue : Op.t Saturn.Single_consumer_queue.t;
     op_async : Luv.Async.t;
     (* Polls currently armed, keyed by descriptor number.  Only the loop domain
@@ -282,9 +293,8 @@ module Op_queue = struct
         if CCList.is_empty !l then Fd_tbl.remove el.El.live_polls fd_int)
       (Fd_tbl.find_opt el.El.live_polls fd_int)
 
-  (* Stop and close the libuv handle backing an op, if it has one. A process handle that closes
-     without a report would leave its promise undetermined and [Process.wait] would hang, so the
-     arm settles it first, the way the teardown path does. *)
+  (* Stop and close the libuv handle backing an op, if it has one. A process handle is left open:
+     its exit callback settles the promise, and [destroy_el] signals and reaps a live child. *)
   let close_handle el = function
     | Handle.None -> ()
     | Handle.Timer t ->
@@ -293,15 +303,18 @@ module Op_queue = struct
     | Handle.Poll (p, _) ->
         ignore (Luv.Poll.stop p);
         Luv.Handle.close p CCFun.id
-    | Handle.Process p ->
-        (match CCList.find_opt (fun live -> live.El.handle == p) el.El.live_processes with
-        | Some live ->
-            el.El.live_processes <-
-              CCList.filter (fun live -> live.El.handle != p) el.El.live_processes;
-            live.El.resolve_exit
-              (Abb_intf.Process.Exit_code.Signaled Abb_intf.Process.Signal.SIGKILL)
-        | None -> ());
-        Luv.Handle.close p CCFun.id
+    | Handle.Process (p, id) -> (
+        match CCList.find_opt (fun live -> live.El.id = id) el.El.live_processes with
+        | Some _ -> (
+            (* A process handle is never closed here. Its promise is settled by the exit callback,
+               so closing the handle first would leave the promise undetermined, and settling it here
+               would answer [Signaled SIGKILL] for a child that the teardown has not signalled yet
+               and that may have reached a code of its own. The entry stays in [live_processes], so
+               [destroy_el] signals the child and reaps it. A nested [Luv.Loop.run] is not an option:
+               [close_handle] runs inside a [dispatch] body. *)
+            try Unix.kill ~pid:(Luv.Process.pid p) ~signal:Sys_stdlib.sigkill
+            with Unix.Unix_error _ -> ())
+        | None -> Luv.Handle.close p CCFun.id)
 
   (* Drop this op's registry entry.  A no-op for an op with no armed poll, and
      for one whose entry a [Close_fd] already took. *)
@@ -393,7 +406,7 @@ module Op_queue = struct
         Luv.Process.inherit_fd ~fd ~from_parent_fd:(unsafe_int_of_file_descr parent_fd) ())
       [ (Luv.Process.stdin, stdin); (Luv.Process.stdout, stdout); (Luv.Process.stderr, stderr) ]
 
-  let spawn_process el s ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit =
+  let spawn_process el s ~id ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit =
     match
       Luv.Process.spawn
         ~loop:el.El.loop
@@ -405,19 +418,22 @@ module Op_queue = struct
         args
     with
     | Ok handle ->
-        s.Op.handle <- Handle.Process handle;
-        el.El.live_processes <- { El.handle; El.resolve_exit } :: el.El.live_processes;
+        s.Op.handle <- Handle.Process (handle, id);
+        el.El.live_processes <- { El.id; handle; resolve_exit } :: el.El.live_processes;
         Ok (Luv.Process.pid handle, handle)
     | Error `EAGAIN -> Error `E_again
     | Error `ENOMEM -> Error `E_no_memory
-    | Error err -> Error (`Unexpected (spawn_err err prog))
+    | Error err -> Error (`Unexpected (spawn_err ~prog ~env ~cwd err))
 
   (* The directory can disappear between the first probe and the spawn. Only a missing path
      or a path that is not a directory changes the error to [chdir]. A permission error from
      this second probe does not prove that the child's [chdir] failed. *)
   let recheck_spawn_cwd dir result =
     match result with
-    | Error (`Unexpected (Unix.Unix_error (Unix.ENOENT, _, _))) -> (
+    | Error
+        (`Unexpected
+           (Abb_spawn.Spawn_failed
+              { Abb_spawn.Spawn_error.errno = Unix.ENOENT; prog = _; cwd = _; search = _ })) -> (
         match probe_cwd dir with
         | Ok () -> result
         | Error (Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) as exn) ->
@@ -516,13 +532,14 @@ module Op_queue = struct
                   cleanup_handle el s;
                   if not aborted then run_callback el op (fun () -> on_event result))
           | Error _ as err -> run_callback el op (fun () -> on_event err))
-    | Op.Spawn { prog; args; env; cwd; stdin; stdout; stderr; on_spawn; on_exit; resolve_exit } ->
+    | Op.Spawn { id; prog; args; env; cwd; stdin; stdout; stderr; on_spawn; on_exit; resolve_exit }
+      ->
         if Atomic.get s.Op.aborted then ()
         else
           let redirect = spawn_redirects ~stdin ~stdout ~stderr in
           let result =
             spawn_in_cwd cwd (fun () ->
-                spawn_process el s ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit)
+                spawn_process el s ~id ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit)
           in
           run_callback el op (fun () -> on_spawn result)
 
@@ -562,6 +579,7 @@ module El_setup = struct
         check;
         thread_pool = Abb_domain_pool.create ~capacity:pool_size;
         task_counter = Atomic.make 1;
+        process_counter = Atomic.make 1;
         op_queue;
         op_async;
         live_polls = Fd_tbl.create 64;
@@ -642,8 +660,8 @@ module El_setup = struct
        kernel untouched, so [Luv.Process.kill handle Sys.sigterm] asks for signal [-11] and gets
        [EINVAL] -- the child would never see the signal. *)
     let signal_live signal =
-      List.iter
-        ~f:(fun live ->
+      CCList.iter
+        (fun live ->
           try Unix.kill ~pid:(Luv.Process.pid live.El.handle) ~signal
           with Unix.Unix_error (err, _, _) ->
             (* A kill that failed will fail the escalation too, and a child the teardown could not
@@ -662,9 +680,11 @@ module El_setup = struct
        serves both passes and one deadline bounds both of them together, so a teardown never waits
        out its budget twice. The loop returns as soon as the last child is reaped, so a child that
        honours [SIGTERM] costs nothing past its own exit. *)
-    let settle_deadline =
-      Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) +. (t.El.teardown_grace *. sec_ns)
-    in
+    (* The budget of the [SIGKILL] pass. The grace of the scheduler is the budget of the [SIGTERM]
+       pass: it is the time a well-behaved child gets to release its state lock. A killed child needs
+       only the loop turn that reaps it, so its pass gets a bound of its own rather than whatever
+       the first pass left. *)
+    let kill_settle_grace = 1.0 in
     let settle_timer =
       match t.El.live_processes with
       | [] -> None
@@ -673,10 +693,16 @@ module El_setup = struct
           | Ok timer -> Some timer
           | Error _ -> None)
     in
-    let settle_children () =
-      let rec go () =
+    (* Each pass gets its own deadline. One deadline for both passes let a [SIGTERM] pass that spent
+       the whole grace leave the [SIGKILL] pass with no time to run the loop at all, so libuv never
+       observed the child it had just killed and the residual walk below answered [Signaled SIGKILL]
+       for a child that had reached a code of its own. The first tick runs the loop
+       unconditionally, so a pass whose budget is already spent still reaps a child that reported. *)
+    let settle_children ~grace () =
+      let deadline = Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) +. (grace *. sec_ns) in
+      let rec go first =
         if t.El.live_processes = [] then ()
-        else if Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) >= settle_deadline then ()
+        else if (not first) && Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) >= deadline then ()
         else
           match settle_timer with
           | None -> ()
@@ -686,24 +712,24 @@ module El_setup = struct
               | Ok () ->
                   (* [false] says the loop has nothing left to report, so waiting further will
                      not reap anything. *)
-                  if Luv.Loop.run ~loop:t.El.loop ~mode:`ONCE () then go ())
+                  if Luv.Loop.run ~loop:t.El.loop ~mode:`ONCE () then go false)
       in
-      go ()
+      go true
     in
     Fun.protect
       ~finally:(fun () ->
         CCOption.map_or ~default:() (fun timer -> Luv.Handle.close timer CCFun.id) settle_timer)
       (fun () ->
         signal_live Sys_stdlib.sigterm;
-        settle_children ();
+        settle_children ~grace:t.El.teardown_grace ();
         signal_live Sys_stdlib.sigkill;
-        settle_children ());
+        settle_children ~grace:kill_settle_grace ());
     (* What is left never reported through its exit callback, so its promise would stay
        undetermined. Settle it with the signal that ended the child, then close the handle so
        [Loop.close] can succeed. [Future.Promise.set] ignores a promise that is already determined,
        so a child that reported during a [settle] is unaffected. *)
-    List.iter
-      ~f:(fun live ->
+    CCList.iter
+      (fun live ->
         Luv.Handle.close live.El.handle CCFun.id;
         live.El.resolve_exit (Abb_intf.Process.Exit_code.Signaled Abb_intf.Process.Signal.SIGKILL))
       t.El.live_processes;
@@ -2602,6 +2628,9 @@ module Process = struct
   let spawn ~stdin ~stdout ~stderr init_args =
     Future.with_state (fun s ->
         let el = el_of s in
+        (* The id of this child's [El.live_process] entry.  The exit callback identifies the entry
+           with it, so it never compares two libuv handles. *)
+        let id = Atomic.fetch_and_add el.El.process_counter 1 in
         let module P = Abb_intf.Process in
         let unpinned_ctx = unpinned_of_state s in
         let state = { Op.aborted = Atomic.make false; handle = Handle.None } in
@@ -2621,8 +2650,7 @@ module Process = struct
              owning task's gate. Doing the removal inside [run_unpinned] would reassign the list
              from a worker domain and lose a concurrent add. *)
           state.Op.handle <- Handle.None;
-          el.El.live_processes <-
-            CCList.filter (fun live -> not (live.El.handle == handle)) el.El.live_processes;
+          el.El.live_processes <- CCList.filter (fun live -> live.El.id <> id) el.El.live_processes;
           Luv.Handle.close handle CCFun.id;
           let code = exit_code_of ~exit_status ~term_signal in
           Op_queue.run_unpinned el unpinned_ctx (fun () -> settle_exit code)
@@ -2645,6 +2673,7 @@ module Process = struct
               stdin;
               stdout;
               stderr;
+              id;
               on_spawn;
               on_exit;
               resolve_exit = settle_exit;

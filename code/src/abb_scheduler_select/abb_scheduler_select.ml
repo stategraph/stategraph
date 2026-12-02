@@ -1386,9 +1386,9 @@ module Process = struct
               ~stderr
               ()
           in
-          (* The wait runs in this payload, so the spawn holds one pool slot and not two. *)
-          let pid', signal = Unix.waitpid ~mode:[] pid in
-          assert (pid = pid');
+          (* The wait runs in this payload, so the spawn holds one pool slot and not two.
+             [Unix.waitpid] called with an explicit pid and no flags answers that pid, or raises. *)
+          let _, signal = Unix.waitpid ~mode:[] pid in
           let exit_code =
             match signal with
             | Unix.WEXITED code -> Abb_intf.Process.Exit_code.Exited code

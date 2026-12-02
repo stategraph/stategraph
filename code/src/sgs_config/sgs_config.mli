@@ -14,6 +14,10 @@ type oauth2_provider =
     }
   | Oidc of {
       oidc_issuer_url : string;
+      oidc_extra_scopes : string list;  (** The content of STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE. *)
+      oidc_groups_claim : string;
+          (** The content of STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM, [groups] when it is unset or empty.
+          *)
       auth0_rp_logout : bool;
           (** STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT=true: force Auth0 RP-initiated logout
               regardless of issuer URL hostname. Needed when an Auth0 tenant uses a custom domain so

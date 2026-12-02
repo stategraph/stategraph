@@ -60,6 +60,13 @@ http {
     }
     limit_req_zone $binary_remote_addr zone=client_limit:10m rate=1000r/s;
 
+    # Match strings of the console's GTM and billing sub_filters: set for a 200 only, so nginx's
+    # own pages (the trailing-slash redirect, error pages) carry no injected markup. sub_filter
+    # skips a pair whose match string is empty.
+    map $status $stategraph_document_head     { 200 '<head>';  default ''; }
+    map $status $stategraph_document_head_end { 200 '</head>'; default ''; }
+    map $status $stategraph_document_body_end { 200 '</body>'; default ''; }
+
     client_body_buffer_size 64k;
 
     js_import /etc/nginx/events.js;

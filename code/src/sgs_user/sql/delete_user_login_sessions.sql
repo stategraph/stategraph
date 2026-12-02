@@ -1,8 +1,9 @@
 -- Revoke every browser login session the user holds.  A login session is a snapshot of the
 -- capabilities at sign-in, so once the capabilities change the snapshot is stale in either
 -- direction: a revoked grant must stop authorizing, and a new grant is not in it.  Deleting the
--- rows forces a fresh sign-in, which snapshots the current capabilities.  'api' tokens are
--- deliberately untouched: a token created for a holder keeps the capabilities it was minted with.
+-- rows forces a fresh sign-in, which snapshots the current capabilities.
+-- 'api' tokens are untouched: every session is bounded by its user's current capabilities,
+-- so a revoked grant already stops authorizing through them.
 --
 -- $except, when set, is the id of one login row to keep.  It exists only for a self-directed
 -- widening change -- accepting an invitation, granting yourself a tenant right (when you're an admin)

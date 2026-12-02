@@ -6,6 +6,16 @@ module String = struct
   let sort_uniq = CCList.sort_uniq ~cmp:CCString.compare
   let equal = CCList.equal CCString.equal
   let uniq = CCList.uniq ~eq:CCString.equal
+
+  let uniq_first l =
+    CCList.fold_left
+      (fun (seen, kept) s ->
+        if Sln_set.String.mem s seen then (seen, kept) else (Sln_set.String.add s seen, s :: kept))
+      (Sln_set.String.empty, [])
+      l
+    |> snd
+    |> CCList.rev
+
   let remove key l = CCList.remove ~eq:CCString.equal ~key l
   let assoc_opt k l = CCList.assoc_opt ~eq:CCString.equal k l
   let mem_assoc k l = CCList.mem_assoc ~eq:CCString.equal k l

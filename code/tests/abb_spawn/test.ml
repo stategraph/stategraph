@@ -263,6 +263,136 @@ let test_relative_cwd_with_relative_path_entry =
               assert_exit_zero "abb_spawn_rel_prog" status;
               Oth.Assert.Eq.string ~expected:"rel-ok\n" ~actual:out)))
 
+let assert_search ~expected actual =
+  Oth.Assert.eq ~eq:Abb_spawn.Path_search.equal ~pp:Abb_spawn.Path_search.pp expected actual
+
+let test_search_reads_the_child_environment =
+  Oth.test
+    ~name:"the search reads the PATH of the child environment and finds its program"
+    (fun _ ->
+      with_temp_dir "abb-spawn-search-child" (fun dir ->
+          write_script dir "abb_spawn_search_prog" "#!/bin/sh\n";
+          assert_search
+            ~expected:
+              {
+                Abb_spawn.Path_search.path = "/abb-spawn-nonexistent:" ^ dir;
+                source = Abb_spawn.Path_search.Child_env;
+                hit = Abb_spawn.Path_search.Executable (Filename.concat dir "abb_spawn_search_prog");
+              }
+            (Abb_spawn.Path_search.run
+               ~env:(Some [ ("PATH", "/abb-spawn-nonexistent:" ^ dir) ])
+               ~dir:"/"
+               "abb_spawn_search_prog")))
+
+let test_search_of_a_child_environment_without_path =
+  Oth.test ~name:"the search of a child environment without PATH reads the default PATH" (fun _ ->
+      assert_search
+        ~expected:
+          {
+            Abb_spawn.Path_search.path = "/bin:/usr/bin";
+            source = Abb_spawn.Path_search.Default;
+            hit = Abb_spawn.Path_search.Not_found;
+          }
+        (Abb_spawn.Path_search.run
+           ~env:(Some [ ("ABB_SPAWN_TEST", "1") ])
+           ~dir:"/"
+           "abb_spawn_nonexistent_prog"))
+
+let test_search_without_a_child_environment =
+  Oth.test ~name:"the search without a child environment reads the PATH of this process" (fun _ ->
+      let path = Oth.Assert.some ~fail_msg:"PATH must be set" (Sys.getenv_opt "PATH") in
+      assert_search
+        ~expected:
+          {
+            Abb_spawn.Path_search.path;
+            source = Abb_spawn.Path_search.Process_env;
+            hit = Abb_spawn.Path_search.Not_found;
+          }
+        (Abb_spawn.Path_search.run ~env:None ~dir:"/" "abb_spawn_nonexistent_prog"))
+
+let test_search_reports_a_file_without_the_execute_bit =
+  Oth.test ~name:"the search reports a file on PATH without the execute bit" (fun _ ->
+      with_temp_dir "abb-spawn-search-noexec" (fun dir ->
+          write_script dir "abb_spawn_search_prog" "#!/bin/sh\n";
+          Unix.chmod (Filename.concat dir "abb_spawn_search_prog") 0o644;
+          assert_search
+            ~expected:
+              {
+                Abb_spawn.Path_search.path = dir;
+                source = Abb_spawn.Path_search.Child_env;
+                hit =
+                  Abb_spawn.Path_search.Not_executable (Filename.concat dir "abb_spawn_search_prog");
+              }
+            (Abb_spawn.Path_search.run
+               ~env:(Some [ ("PATH", dir) ])
+               ~dir:"/"
+               "abb_spawn_search_prog")))
+
+let test_spawn_error_of_a_prog_with_a_slash =
+  Oth.test ~name:"the spawn error of a program with a slash holds no PATH search" (fun _ ->
+      Oth.Assert.eq
+        ~eq:Abb_spawn.Spawn_error.equal
+        ~pp:Abb_spawn.Spawn_error.pp
+        {
+          Abb_spawn.Spawn_error.errno = Unix.ENOENT;
+          prog = "./abb_spawn_prog";
+          cwd = Some "/work";
+          search = None;
+        }
+        (Abb_spawn.Spawn_error.make
+           ~errno:Unix.ENOENT
+           ~prog:"./abb_spawn_prog"
+           ~env:(Some [ ("PATH", "/bin") ])
+           ~cwd:(Some "/work")))
+
+let test_spawn_error_text =
+  Oth.test ~name:"the text of a spawn error names the PATH search and the cwd" (fun _ ->
+      let found =
+        {
+          Abb_spawn.Spawn_error.errno = Unix.ENOENT;
+          prog = "git";
+          cwd = Some "/work/repo";
+          search =
+            Some
+              {
+                Abb_spawn.Path_search.path = "/usr/local/bin:/opt/homebrew/bin";
+                source = Abb_spawn.Path_search.Child_env;
+                hit = Abb_spawn.Path_search.Executable "/opt/homebrew/bin/git";
+              };
+        }
+      in
+      Oth.Assert.Eq.string
+        ~expected:
+          {|spawn of "git" failed: No such file or directory; PATH search (PATH of the child environment: /usr/local/bin:/opt/homebrew/bin): found /opt/homebrew/bin/git; cwd=/work/repo|}
+        ~actual:(Printexc.to_string (Abb_spawn.Spawn_failed found));
+      Oth.Assert.Eq.string
+        ~expected:
+          {|spawn of "git" failed: No such file or directory; PATH search (no PATH, the default: /bin:/usr/bin): not found; cwd=the directory of this process|}
+        ~actual:
+          (Abb_spawn.Spawn_error.to_string
+             {
+               found with
+               Abb_spawn.Spawn_error.cwd = None;
+               search =
+                 Some
+                   {
+                     Abb_spawn.Path_search.path = "/bin:/usr/bin";
+                     source = Abb_spawn.Path_search.Default;
+                     hit = Abb_spawn.Path_search.Not_found;
+                   };
+             });
+      Oth.Assert.Eq.string
+        ~expected:
+          "spawn of \"/opt/git\" failed: Permission denied; not searched on PATH; cwd=/work/repo"
+        ~actual:
+          (Abb_spawn.Spawn_error.to_string
+             {
+               found with
+               Abb_spawn.Spawn_error.errno = Unix.EACCES;
+               prog = "/opt/git";
+               search = None;
+             }))
+
 let tests =
   Oth.serial
     [
@@ -276,6 +406,12 @@ let tests =
       test_relative_cwd;
       test_path_search_skips_a_file_without_the_execute_bit;
       test_path_search_reports_eacces_when_no_entry_is_executable;
+      test_search_reads_the_child_environment;
+      test_search_of_a_child_environment_without_path;
+      test_search_without_a_child_environment;
+      test_search_reports_a_file_without_the_execute_bit;
+      test_spawn_error_of_a_prog_with_a_slash;
+      test_spawn_error_text;
       test_relative_cwd_with_relative_path_entry;
     ]
 

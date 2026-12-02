@@ -89,9 +89,9 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
             stdin_w
             Abb_intf.Write_buf.
               [ { buf = Bytes.of_string input; pos = 0; len = CCString.length input } ]
-          >>| fun n ->
-          assert (n = CCString.length input);
-          ()
+          (* [write_buf] re-issues the remainder of a short write and errors on failure, so a
+             completed write wrote the whole buffer. *)
+          >>| fun _n -> ()
       | None -> Fut_comb.return_ok ())
     >>= fun () ->
     Abb.File.close stdin_w

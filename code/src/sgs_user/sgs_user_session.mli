@@ -73,6 +73,9 @@ module Session : sig
   val user : stored t -> Sgs_user.stored Sgs_user.t
   val expiration : 'a t -> Expiration.t
   val metadata : 'a t -> Metadata.t option
+
+  (** What the session may do: what its credential allows ({!Expiration.Duration}'s capabilities, or
+      the access token row's), intersected with what user's current capabilities allow. *)
   val capabilities : stored t -> Sg_caps.t
 
   (** Signing material for session JWTs: the RSA key that mints, every public half that still
@@ -110,7 +113,7 @@ module Session : sig
 
   (** Enrich a minted session into a stored one: enrich its user from the database and resolve its
       capabilities (from the JWT-carried capabilities for a [Duration] expiration, from the access
-      token row for an [Access_token] expiration). *)
+      token row for an [Access_token] expiration), bounded by the user current capability. *)
   val enrich : minted t -> Pgsql_io.t -> (stored t, [> enrich_err ]) result Abb.Future.t
 
   (** The signing material for session JWTs. Generates and stores the RSA row of [encryption_keys]

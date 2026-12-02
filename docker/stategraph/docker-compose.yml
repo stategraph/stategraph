@@ -107,7 +107,8 @@ services:
       #   STATEGRAPH_OAUTH_GOOGLE_GROUP, STATEGRAPH_OAUTH_GOOGLE_ADMIN_EMAIL,
       #   STATEGRAPH_OAUTH_GOOGLE_SERVICE_ACCOUNT_JSON
       # OIDC-specific:
-      #   STATEGRAPH_OAUTH_OIDC_ISSUER_URL
+      #   STATEGRAPH_OAUTH_OIDC_ISSUER_URL, STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE,
+      #   STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM
     ports:
       - "8080:8080"
     # Stategraph finishes the requests in progress within 60 seconds of a stop.
