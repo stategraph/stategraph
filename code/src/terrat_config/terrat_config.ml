@@ -34,7 +34,7 @@ end
 
 module Github = struct
   let default_github_api_base_url = Uri.of_string "https://api.github.com"
-  let default_github_app_url = Uri.of_string "https://github.com/apps/terrateam-action"
+  let default_github_app_url = Uri.of_string "https://github.com/apps/stategraph"
   let default_github_web_base_url = Uri.of_string "https://github.com"
 
   type t = {

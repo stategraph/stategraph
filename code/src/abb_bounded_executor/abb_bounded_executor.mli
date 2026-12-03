@@ -24,8 +24,8 @@ module Make (S : Abb_intf.S) (Key : Map.OrderedType) (_ : Abb_time.Time_make(S.F
       only when the returned future is run, and at most [slots] tasks run at the same time. *)
   val run : ?name:Key.t list -> t -> (unit -> 'a S.Future.t) -> 'a S.Future.t
 
-  (** [run' ?name t f] is [run ?name t f] passed to {!S.Future.fork}. The outer future is determined
-      as soon as the task starts, and the inner future holds [f]'s outcome. Use it to start work now
-      and observe the outcome later, without writing the [fork] at the call site. *)
-  val run' : ?name:Key.t list -> t -> (unit -> 'a S.Future.t) -> 'a S.Future.t S.Future.t
+  (** [run_async ?name t f] enqueues [f] on [t] as {!run} does, and returns at once with a future
+      that is determined to [f]'s own future. Use it to start the work now and collect its outcome
+      later. *)
+  val run_async : ?name:Key.t list -> t -> (unit -> 'a S.Future.t) -> 'a S.Future.t S.Future.t
 end

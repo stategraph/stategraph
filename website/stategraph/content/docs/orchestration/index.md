@@ -43,6 +43,7 @@ To move from another tool, follow its migration guide: [Terraform Cloud](/docs/o
 | Group | What it covers |
 |-------|----------------|
 | [Pull requests](/docs/orchestration/workflows) | The pull request flow, apply after merge, rollbacks, and performance |
+| [Runs without a server](/docs/orchestration/local-runs) | Plan and apply a checkout with `stategraph orc`, with no server, no git operations, and no API calls |
 | [Configuration](/docs/orchestration/configuration) | The `.stategraph/config.yml` file, modules, secrets and variables, and CODEOWNERS |
 | [Advanced patterns](/docs/orchestration/workflows/advanced/multi-environment) | Environments, stacks, layered runs, tags, locks, engines, and custom steps |
 | [Governance](/docs/orchestration/governance/rbac) | Access control, approval gates, drift detection, and centralized configuration |

@@ -400,13 +400,16 @@
     },
     "reason-state-schema-upgrade-rounds-exhausted": {
       "additionalProperties": false,
-      "description": "The run re-ran the state schema upgrade protocol until its budget was spent and the states it serves were still behind, so it failed. \"rounds\" is how many upgrade rounds this run populated itself.",
+      "description": "The run re-ran the state schema upgrade protocol until its budget was spent and the states it serves were still behind, so it failed. \"rounds\" is how many upgrade rounds this run populated itself. \"waited\" is how many rounds it spent waiting on, or reclaiming, an upgrade another run opened; a result recorded before this field existed has none.",
       "properties": {
         "kind": {
           "const": "state_schema_upgrade_rounds_exhausted",
           "type": "string"
         },
         "rounds": {
+          "type": "integer"
+        },
+        "waited": {
           "type": "integer"
         }
       },

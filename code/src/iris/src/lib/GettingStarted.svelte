@@ -30,7 +30,7 @@
 
   // Server configuration
   let serverConfig: ServerConfig | null = null;
-  let githubAppUrl: string = 'https://github.com/apps/terrateam-action'; // fallback URL
+  let githubAppUrl: string = 'https://github.com/apps/stategraph'; // fallback URL
 
   // API data
   let installations: Installation[] = [];

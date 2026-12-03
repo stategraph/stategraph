@@ -119,6 +119,8 @@ type user_err =
   ]
 [@@deriving show]
 
+type app_installation_exists_err = [ | Githubc2_abb.call_err ] [@@deriving show]
+
 type get_installation_access_token_err =
   [ Githubc2_abb.call_err
   | `Unauthorized of Githubc2_components.Basic_error.t
@@ -394,15 +396,11 @@ let user ~config ~access_token () =
   | `OK user -> Ok user
   | (`Forbidden _ | `Not_modified | `Unauthorized _) as err -> Error err
 
-let get_installation_access_token
-    ?(expiration_sec = installation_expiration_sec)
-    ?permissions
-    config
-    installation_id =
-  Prmths.Counter.inc_one (Metrics.fn_call_total "get_installation_access_token");
+(* A token that authenticates as the app itself. *)
+let app_jwt ~expiration_sec config =
   let open Abb.Future.Infix_monad in
   Abb.Sys.time ()
-  >>= fun time ->
+  >>| fun time ->
   let payload =
     let module P = Jwt.Payload in
     let module C = Jwt.Claim in
@@ -413,8 +411,17 @@ let get_installation_access_token
   in
   let signer = Jwt.Signer.(RS256 (Priv_key.of_priv_key (Terrat_config.Github.app_pem config))) in
   let header = Jwt.Header.create (Jwt.Signer.to_string signer) in
-  let jwt = Jwt.of_header_and_payload signer header payload in
-  let token = Jwt.token jwt in
+  Jwt.token (Jwt.of_header_and_payload signer header payload)
+
+let get_installation_access_token
+    ?(expiration_sec = installation_expiration_sec)
+    ?permissions
+    config
+    installation_id =
+  Prmths.Counter.inc_one (Metrics.fn_call_total "get_installation_access_token");
+  let open Abb.Future.Infix_monad in
+  app_jwt ~expiration_sec config
+  >>= fun token ->
   let open Abbs_fc.Infix_result_monad in
   let client = create config (`Bearer token) in
   call
@@ -429,6 +436,19 @@ let get_installation_access_token
       let installation_token = Githubc2_components.Installation_token.value token in
       Ok installation_token.Githubc2_components.Installation_token.Primary.token
   | (`Unauthorized _ | `Forbidden _ | `Not_found _ | `Unprocessable_entity _) as err -> Error err
+
+let app_installation_exists config installation_id =
+  Prmths.Counter.inc_one (Metrics.fn_call_total "app_installation_exists");
+  let open Abb.Future.Infix_monad in
+  app_jwt ~expiration_sec:installation_expiration_sec config
+  >>= fun token ->
+  let open Abbs_fc.Infix_result_monad in
+  let client = create config (`Bearer token) in
+  call client Githubc2_apps.Get_installation.(make (Parameters.make ~installation_id))
+  >>| fun resp ->
+  match Openapi.Response.value resp with
+  | `OK _ -> true
+  | `Not_found _ -> false
 
 let fetch_repo ~owner ~repo client =
   Prmths.Counter.inc_one (Metrics.fn_call_total "fetch_repo");

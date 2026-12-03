@@ -23,9 +23,10 @@ let teardown_grace = 0.2
    not got there yet. *)
 let ignoring_child = "trap '' TERM; echo ready; exec sleep 300"
 
-(* A child that dies on SIGTERM: it reports its readiness and then dies by the signal itself, so
-   the teardown settle can only answer what the child actually reached. *)
-let honouring_child = "echo ready; exec sleep 300"
+(* A child that exits with a code of its own once its stdin closes. The case closes it after
+   [Scheduler.run] has returned, so no loop runs when the child exits and only the teardown can reap
+   it. *)
+let exiting_child = "read line; exit 7"
 
 (* The state of a future [Scheduler.run] has finished, as an assertion. *)
 let assert_determined = function
@@ -141,59 +142,68 @@ let test_a_spent_budget_still_reaps_a_reported_child =
     (fun _ ->
       let sched = Abb.Scheduler.create ~thread_pool_size:2 ~teardown_grace:0.0 () in
       let child = ref None in
-      let ready = ref None in
       let _, state =
         Abb.Scheduler.run sched (fun () ->
             let open Abb.Future.Infix_monad in
-            let r, w = Unix.pipe ~cloexec:true () in
+            let stdin_r, stdin_w = Unix.pipe ~cloexec:true () in
+            let out_r, out_w = Unix.pipe ~cloexec:true () in
             let process =
               Abb_intf.Process.
-                { exec_name = "sh"; args = [ "sh"; "-c"; honouring_child ]; env = None; cwd = None }
+                { exec_name = "sh"; args = [ "sh"; "-c"; exiting_child ]; env = None; cwd = None }
             in
-            Abb.Process.spawn ~stdin:Unix.stdin ~stdout:w ~stderr:w process
-            >>| function
+            Abb.Process.spawn ~stdin:stdin_r ~stdout:out_w ~stderr:out_w process
+            >>| fun result ->
+            Unix.close stdin_r;
+            Unix.close out_w;
+            match result with
             | Error _ ->
-                Unix.close r;
-                Unix.close w
-            | Ok handle ->
-                Unix.close w;
-                child := Some handle;
-                ready := Some r)
+                Unix.close stdin_w;
+                Unix.close out_r
+            | Ok handle -> child := Some (handle, stdin_w, out_r))
       in
       assert_determined state;
-      let handle = Oth.Assert.some ~fail_msg:"the child must start" !child in
-      (match !ready with
-      | None -> Oth.Assert.false_ "the child must start"
-      | Some r ->
-          let channel = Unix.in_channel_of_descr r in
-          let line =
-            Fun.protect
-              ~finally:(fun () -> close_in_noerr channel)
-              (fun () ->
-                match Unix.select [ r ] [] [] 30.0 with
-                | [ _ ], _, _ -> input_line channel
-                | _ -> Oth.Assert.false_ "the child must print its readiness line")
+      let handle, stdin_w, out_r = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      (* The child exits once its stdin closes. Its output ends when it has exited, and its exit code
+         is then settled: the [SIGTERM] and the [SIGKILL] of the teardown cannot change it. [select]
+         bounds the wait: a child that never exits must fail the case, not hang the suite. *)
+      Unix.close stdin_w;
+      Fun.protect
+        ~finally:(fun () -> Unix.close out_r)
+        (fun () ->
+          let buf = Bytes.create 64 in
+          let rec read_to_end () =
+            match Unix.select [ out_r ] [] [] 30.0 with
+            | [ _ ], _, _ -> if Unix.read out_r buf 0 (Bytes.length buf) > 0 then read_to_end ()
+            | _ -> Oth.Assert.false_ "the child must exit"
           in
-          Oth.Assert.Eq.string ~expected:"ready" ~actual:line);
+          read_to_end ());
       Abb.Scheduler.destroy sched;
-      (* The child died on [SIGTERM]. A teardown whose spent budget never ran the loop would answer
-         [SIGKILL] for it. *)
+      (* The child exited 7 before the teardown signalled it. A teardown whose spent budget never ran
+         the loop would answer [SIGKILL] for it. *)
       match Abb.Future.state (Abb.Process.wait handle) with
-      | `Det (Abb_intf.Process.Exit_code.Signaled Abb_intf.Process.Signal.SIGTERM) -> ()
+      | `Det (Abb_intf.Process.Exit_code.Exited 7) -> ()
       | `Det code ->
           Oth.Assert.false_
-            ("the teardown must report the code the child reached, Signaled SIGTERM, got "
+            ("the teardown must report the code the child reached, Exited 7, got "
             ^ Abb_intf.Process.Exit_code.show code)
       | `Undet -> Oth.Assert.false_ "the exit-code promise must be settled by the teardown"
       | `Aborted -> Oth.Assert.false_ "the exit-code promise was aborted"
       | `Exn _ -> Oth.Assert.false_ "the exit-code promise holds an exception")
+
+(* How many times [test_a_spent_budget_still_reaps_a_reported_child] runs, once unless
+   [DESTROY_SPENT_BUDGET_RUNS] says otherwise. A large count checks that the case does not depend on
+   timing: [DESTROY_SPENT_BUDGET_RUNS=1000] must pass on macOS as on Linux. *)
+let spent_budget_runs =
+  CCOption.value
+    ~default:1
+    (CCOption.bind (Sys.getenv_opt "DESTROY_SPENT_BUDGET_RUNS") int_of_string_opt)
 
 let tests =
   Oth.serial
     [
       test_a_sigterm_ignoring_child_is_killed;
       test_a_reported_exit_code_survives_the_teardown;
-      test_a_spent_budget_still_reaps_a_reported_child;
+      Oth.loop spent_budget_runs test_a_spent_budget_still_reaps_a_reported_child;
     ]
 
 let () = Oth.run ~file:__FILE__ ~setup:(fun () -> Ok ()) ~teardown:(fun _ -> ()) (fun _ -> tests)

@@ -424,13 +424,27 @@ struct
       Abbs_fc.ignore (Terrat_repo_tree_retention.run config storage)
       >>= fun () -> Abb.Sys.sleep one_day >>= fun () -> repo_tree_retention config storage
 
+    (* What GitHub answers for an installation whose deletion is due. *)
+    let github_installation vcs_config installation_id =
+      let open Abb.Future.Infix_monad in
+      Terrat_github.app_installation_exists vcs_config (Int64.to_int installation_id)
+      >>| function
+      | Ok true -> Terrat_installation_retention.Installed
+      | Ok false -> Terrat_installation_retention.Gone
+      | Error err ->
+          Terrat_installation_retention.Unknown (Terrat_github.show_app_installation_exists_err err)
+
     (* The deletion of the data of uninstalled installations: one run at start, then one per day.
        The mode of [Terrat_config.installation_retention] decides whether a run does anything. *)
-    let rec installation_retention config storage =
+    let rec installation_retention config vcs_config storage =
       let open Abb.Future.Infix_monad in
       Abbs_fc.ignore
-        (Terrat_installation_retention.run Terrat_installation_retention.Github config storage)
-      >>= fun () -> Abb.Sys.sleep one_day >>= fun () -> installation_retention config storage
+        (Terrat_installation_retention.run
+           (Terrat_installation_retention.Github (github_installation vcs_config))
+           config
+           storage)
+      >>= fun () ->
+      Abb.Sys.sleep one_day >>= fun () -> installation_retention config vcs_config storage
 
     let name _ = "github"
 
@@ -476,7 +490,7 @@ struct
                    repo_tree_retention terrat_config storage))
         <*> Abb.Future.fork
               (Terrat_vcs_service.start_loop "installation_retention" (fun () ->
-                   installation_retention terrat_config storage)))
+                   installation_retention terrat_config vcs_config storage)))
       >>= fun ( drift,
                 flow_state_cleanup,
                 plan_cleanup,

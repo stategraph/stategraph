@@ -1,0 +1,5 @@
+{
+  "title": "Runs without a server",
+  "order": 8,
+  "description": "Run Stategraph Orchestration plan and apply on a checkout with the stategraph orc commands, without a server, a VCS, or an API."
+}

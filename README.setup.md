@@ -1,9 +1,7 @@
 ## Installation
 
-This project uses [opam](https://opam.ocaml.org/) and [dune](https://dune.build/). If these
-instructions go stale, [docker/stategraph/Dockerfile](./docker/stategraph/Dockerfile) is the canonical
-reference — its `base`, `ocaml-sandbox` and `ocaml-deps` stages run the same setup, and CI builds
-them on every pull request.
+This project uses [opam](https://opam.ocaml.org/) and [dune](https://dune.build/).
+If these instructions go stale, [docker/stategraph/Dockerfile](./docker/stategraph/Dockerfile) is the canonical reference.
 
 Create a local opam switch from the repository's root:
 
@@ -15,21 +13,38 @@ eval $(opam env)
 Add the local `opam/` directory as an opam repository (it carries terrateam-specific packages
 that aren't in the default opam-repository):
 
+<!-- [[[cog
+# Generated from the opam-switch region of docker/stategraph/Dockerfile, the source of truth:
+# edit the commands there, then run docker/stategraph/render.sh.
+import pathlib
+dockerfile = pathlib.Path(cog.inFile).resolve().parent / "docker/stategraph/Dockerfile"
+region = dockerfile.read_text().split("# region:opam-switch\n")[1].split("# endregion:opam-switch\n")[0]
+def shell_block(prefix):
+    cog.outl("```shell")
+    for line in region.splitlines():
+        command = line.strip().removesuffix("\\").strip().removesuffix("&&").strip()
+        if command.startswith(prefix):
+            cog.outl(command.replace(" mono/", " "))
+    cog.outl("```")
+shell_block("opam repository add ")
+]]] -->
 ```shell
-opam repository add tt-opam-acsl opam
+opam repository add opam-acsl opam
 ```
+<!-- [[[end]]] -->
 
 Pin the vendored packages, and luv to a fork that carries a fix, so the install below picks
 them up from `vendor/` and from the fork rather than from the upstream opam-repository:
 
+<!-- [[[cog shell_block("opam pin add ") ]]] -->
 ```shell
 opam pin add -n ISO8601 vendor/ISO8601 --no-depexts
 opam pin add -n cohttp vendor/cohttp --no-depexts
-opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14" --no-depexts
+opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14-2" --no-depexts
 ```
+<!-- [[[end]]] -->
 
-Install everything pinned in `code/opam.pins` (the direct dependencies) and
-`code/transitive.pins` (the packages they pull in):
+Install everything pinned:
 
 ```shell
 cat code/opam.pins code/transitive.pins | xargs opam install -j$(nproc --all) -y --no-depexts
@@ -38,7 +53,7 @@ cat code/opam.pins code/transitive.pins | xargs opam install -j$(nproc --all) -y
 For an IDE-friendly setup, also install the LSP server and formatter:
 
 ```shell
-opam install -y ocaml-lsp-server.1.28.1 ocamlformat.0.29.0
+opam install -y ocaml-lsp-server ocamlformat
 ```
 
 You can now build:

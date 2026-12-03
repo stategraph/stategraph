@@ -11,10 +11,10 @@
 #
 # GENERATED in part: the cog-managed sections below (the opam switch and the
 # GIT_SHA stamp) are pulled from docker/stategraph/Dockerfile (the source of
-# truth) by docker/terrat/render.sh. Do not hand-edit the generated content
+# truth) by docker/stategraph/render.sh. Do not hand-edit the generated content
 # between the cog / end markers. After changing a shared `# region:NAME` block
-# in docker/stategraph/Dockerfile, run `docker/terrat/render.sh`;
-# `docker/terrat/render.sh --check` gates staleness in CI.
+# in docker/stategraph/Dockerfile, run `docker/stategraph/render.sh`;
+# `docker/stategraph/render.sh --check` gates staleness in CI.
 
 # emit(NAME) copies the lines between `# region:NAME` and `# endregion:NAME` in
 # docker/stategraph/Dockerfile into the generated blocks below.
@@ -400,7 +400,7 @@ RUN eval $(opam env) && \
     opam repository add opam-acsl mono/opam && \
     opam pin add -n ISO8601 mono/vendor/ISO8601 --no-depexts && \
     opam pin add -n cohttp mono/vendor/cohttp --no-depexts && \
-    opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14" --no-depexts
+    opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14-2" --no-depexts
 # [[[end]]]
 # [[[cog emit("opam-install") ]]]
 RUN eval $(opam env) && cd mono/code && \

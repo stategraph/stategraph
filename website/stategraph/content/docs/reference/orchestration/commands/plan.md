@@ -5,7 +5,7 @@ order: 2
 ---
 
 
-`stategraph plan` is a pull request comment, not a terminal command: it runs a plan to preview infrastructure changes before an apply.
+`stategraph plan` is a pull request comment, not a terminal command: it runs a plan to preview infrastructure changes before an apply. The terminal command for a checkout without a server is `stategraph orc plan`. See [orc plan and orc apply](/docs/orchestration/local-runs/plan-apply).
 
 - The plan runs the [workflow](/docs/reference/orchestration/configuration/workflows) in `.stategraph/config.yml`.
 - Orchestration stores the plan files for the later apply. [storage](/docs/reference/orchestration/configuration/storage) sets where.

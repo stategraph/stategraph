@@ -154,6 +154,19 @@
           ]
         },
         {
+          "title": "Runs without a server",
+          "items": [
+            {
+              "page": "/docs/orchestration/local-runs",
+              "label": "Overview"
+            },
+            {
+              "page": "/docs/orchestration/local-runs/plan-apply",
+              "label": "orc plan and orc apply"
+            }
+          ]
+        },
+        {
           "title": "Configuration",
           "items": [
             {
@@ -768,6 +781,10 @@
             {
               "page": "/docs/cli/tf",
               "label": "tf"
+            },
+            {
+              "page": "/docs/cli/orc",
+              "label": "orc"
             },
             {
               "page": "/docs/cli/import",

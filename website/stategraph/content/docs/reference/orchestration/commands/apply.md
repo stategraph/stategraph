@@ -5,7 +5,7 @@ order: 3
 ---
 
 
-`stategraph apply` is a pull request comment, not a terminal command: it applies the planned changes to your infrastructure. It runs the [workflow](/docs/reference/orchestration/configuration/workflows) in `.stategraph/config.yml`.
+`stategraph apply` is a pull request comment, not a terminal command: it applies the planned changes to your infrastructure. It runs the [workflow](/docs/reference/orchestration/configuration/workflows) in `.stategraph/config.yml`. The terminal command for a checkout without a server is `stategraph orc apply`. See [orc plan and orc apply](/docs/orchestration/local-runs/plan-apply).
 
 ## Prerequisites
 
