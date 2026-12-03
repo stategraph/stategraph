@@ -37,6 +37,17 @@ module Assert = struct
     | Ok v -> raise (Assert_failure_msg (Format.asprintf "Expected Error (_), got Ok:\n%a" pp v))
     | Error e -> e
 
+  (* [fail_msg] is appended to the reason, not substituted for it, so the decoder's diagnosis of the
+     input survives. *)
+  let decode_base64 ?fail_msg s =
+    match Base64.decode ~pad:true s with
+    | Ok bytes -> bytes
+    | Error (`Msg msg) ->
+        let reason = Printf.sprintf "Expected padded base64, got %s" msg in
+        raise
+          (Assert_failure_msg
+             (CCOption.map_or ~default:reason (Printf.sprintf "%s: %s" reason) fail_msg))
+
   let some ?fail_msg opt =
     match opt with
     | Some v -> v

@@ -4329,11 +4329,12 @@ export interface components {
             kind: "state_schema_upgrade_failed";
             upgrade_tx_id: string;
         };
-        /** @description The run re-ran the state schema upgrade protocol until its budget was spent and the states it serves were still behind, so it failed. "rounds" is how many upgrade rounds this run populated itself. */
+        /** @description The run re-ran the state schema upgrade protocol until its budget was spent and the states it serves were still behind, so it failed. "rounds" is how many upgrade rounds this run populated itself. "waited" is how many rounds it spent waiting on, or reclaiming, an upgrade another run opened; a result recorded before this field existed has none. */
         "reason-state-schema-upgrade-rounds-exhausted": {
             /** @constant */
             kind: "state_schema_upgrade_rounds_exhausted";
             rounds: number;
+            waited?: number;
         };
         /** @description The run waited for a state schema upgrade longer than its bound, so it failed. "seconds" is the bound it waited. */
         "reason-state-schema-upgrade-timeout": {

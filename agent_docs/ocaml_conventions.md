@@ -144,7 +144,7 @@ read the record of `Ctx.t`. A record update qualifies its first label too:
 `{ ctx with Ctx.state }`.
 
 An alias for the defining module is re-anchored at the submodule, so `module State =
-Sgc_osc_run_state.State` keeps `state.State.env` and `State.t` working unchanged.
+Sgc_orc_run_state.State` keeps `state.State.env` and `State.t` working unchanged.
 
 ## Process Management
 

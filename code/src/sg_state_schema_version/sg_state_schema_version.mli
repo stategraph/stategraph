@@ -272,5 +272,12 @@
 
     No migration can write the address: it is computed from the block's AST by OCaml, and a SQL copy
     of that derivation would drift from it. The upgrade this counter forces re-ingests the stored
-    configuration, which writes the current address on every [import] row. *)
+    configuration, which writes the current address on every [import] row.
+
+    This is the first behind shape that is a value change under a stable id, and the only one that
+    breaks an id-keyed writer, so the reader-side repair is a standing contract on the statement
+    rather than a patch in the preview: see [wanted] in
+    [sql/hints/select_hints_expansion_inputs.sql]. A later bump of this class cites it; a bump whose
+    behind shape is an absence (16, 18, 19) needs only the bump, because an absence flows through
+    every reader without violating a uniqueness assertion. *)
 val version : int

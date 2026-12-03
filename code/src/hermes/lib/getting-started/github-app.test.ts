@@ -36,8 +36,8 @@ const tests: Array<{ name: string; run: () => void }> = [
     name: "the install link opens the install form with the console's state",
     run: () => {
       assert.equal(
-        githubInstallUrl("https://github.com/apps/terrateam-action"),
-        "https://github.com/apps/terrateam-action/installations/new?state=stategraph",
+        githubInstallUrl("https://github.com/apps/stategraph"),
+        "https://github.com/apps/stategraph/installations/new?state=stategraph",
       );
       assert.equal(
         githubInstallUrl("https://github.com/apps/stategraph-1a2b3c4d/"),

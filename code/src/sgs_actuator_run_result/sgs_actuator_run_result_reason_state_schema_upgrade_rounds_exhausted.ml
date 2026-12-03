@@ -14,5 +14,6 @@ end
 type t = {
   kind : Kind.t;
   rounds : int;
+  waited : int option; [@default None]
 }
 [@@deriving yojson { strict = false; meta = true }, make, show, eq]

@@ -138,8 +138,8 @@ let check_destination path =
    Every failure is a [Sys_error]. [mkdir_p], [temp_file], [fchmod] and [rename] raise
    [Unix.Unix_error], and the channel reports a failure of the open, the write and the close as
    [Sys_error]; the [Unix.Unix_error] is translated here, so a caller needs one handler.
-   [sgc_osc_run_setup.ml] catches [Sys_error] alone in the tf cloud arm and both exception types in
-   the ssh arm, and [sgc_osc_run_workflow_step_common.ml] adds an [exception exn] fallback. *)
+   [sgc_orc_run_setup.ml] catches [Sys_error] alone in the tf cloud arm and both exception types in
+   the ssh arm, and [sgc_orc_run_workflow_step_common.ml] adds an [exception exn] fallback. *)
 let write_private_file ~dir ~filepath content =
   let full = Filename.concat dir filepath in
   let parent = Filename.dirname full in

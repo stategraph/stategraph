@@ -252,7 +252,7 @@ RUN eval $(opam env) && \
     opam repository add opam-acsl mono/opam && \
     opam pin add -n ISO8601 mono/vendor/ISO8601 --no-depexts && \
     opam pin add -n cohttp mono/vendor/cohttp --no-depexts && \
-    opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14" --no-depexts
+    opam pin add -n luv "git+https://github.com/tamiyasigmar/luv.git#spawn-gc-handles-0.5.14-2" --no-depexts
 # endregion:opam-switch
 
 FROM ocaml-sandbox AS ocaml-sandbox-development-or-devcontainer

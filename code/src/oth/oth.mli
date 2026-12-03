@@ -31,6 +31,19 @@ module type ASSERT = sig
       test. *)
   val error_pp : pp:(Format.formatter -> 'a -> unit) -> ('a, 'err) result -> 'err
 
+  (** Asserts that [s] is padded RFC 4648 base64 and returns the bytes it encodes, otherwise fails
+      the test.
+
+      The padding is not optional. A padded encoding carries its own length, so a value that was
+      truncated in transit or in storage fails here instead of decoding into a shorter string that
+      looks intact -- and {!Base64.decode_exn}, which pads a malformed input out with trailing NULs
+      and returns it, is the one outcome a caller holding opaque bytes must never get.
+
+      [fail_msg] is APPENDED to the built-in reason rather than replacing it, unlike the [?fail_msg]
+      on {!ok} and friends: the built-in text carries the decoder's own diagnosis of the input,
+      which the caller cannot supply, while [fail_msg] says which value it was. *)
+  val decode_base64 : ?fail_msg:string -> string -> string
+
   (** Asserts that an option is [Some v] and returns [v], otherwise prints a message and fails the
       test. *)
   val some : ?fail_msg:string -> 'a option -> 'a

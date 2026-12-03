@@ -6,18 +6,24 @@ type counts = {
   scheduled : int;
   unscheduled : int;
   deleted : (int64 * Yojson.Safe.t) list;
+  still_installed : int64 list;
   failed : int;
 }
 
 let advisory_lock_key = 3920l
 let max_deletions_per_run = 10
 
+type github_installation =
+  | Installed
+  | Gone
+  | Unknown of string
+
 type provider =
-  | Github
+  | Github of (int64 -> github_installation Abb.Future.t)
   | Gitlab
 
 let provider_name = function
-  | Github -> "github"
+  | Github _ -> "github"
   | Gitlab -> "gitlab"
 
 module Sql = struct
@@ -31,7 +37,7 @@ module Sql = struct
   let schedule_gitlab_sql = Mql_sql.read [%blob "./sql/schedule_gitlab.sql"]
 
   let schedule_sql = function
-    | Github -> schedule_github_sql
+    | Github _ -> schedule_github_sql
     | Gitlab -> schedule_gitlab_sql
 
   let schedule provider =
@@ -42,7 +48,7 @@ module Sql = struct
   let unschedule_gitlab_sql = Mql_sql.read [%blob "./sql/unschedule_gitlab.sql"]
 
   let unschedule_sql = function
-    | Github -> unschedule_github_sql
+    | Github _ -> unschedule_github_sql
     | Gitlab -> unschedule_gitlab_sql
 
   let unschedule provider = Pgsql_io.Typed_sql.(sql // Ret.bigint /^ unschedule_sql provider)
@@ -50,7 +56,7 @@ module Sql = struct
   let select_due_gitlab_sql = Mql_sql.read [%blob "./sql/select_due_gitlab.sql"]
 
   let select_due_sql = function
-    | Github -> select_due_github_sql
+    | Github _ -> select_due_github_sql
     | Gitlab -> select_due_gitlab_sql
 
   let select_due provider =
@@ -60,7 +66,7 @@ module Sql = struct
   let lock_due_gitlab_sql = Mql_sql.read [%blob "./sql/lock_due_gitlab.sql"]
 
   let lock_due_sql = function
-    | Github -> lock_due_github_sql
+    | Github _ -> lock_due_github_sql
     | Gitlab -> lock_due_gitlab_sql
 
   let lock_due provider =
@@ -70,7 +76,7 @@ module Sql = struct
   let delete_installation_gitlab_sql = Mql_sql.read [%blob "./sql/delete_gitlab_installation.sql"]
 
   let delete_installation_sql = function
-    | Github -> delete_installation_github_sql
+    | Github _ -> delete_installation_github_sql
     | Gitlab -> delete_installation_gitlab_sql
 
   let delete_installation provider =
@@ -157,6 +163,13 @@ let delete_one provider storage installation_id =
                   >>| fun () -> Some deleted_rows
               | [] -> Abbs_fc.return_ok None)))
 
+(* What the provider answers for an installation whose deletion is due.  A GitLab installation is
+   uninstalled in Stategraph itself, so its state is the answer. *)
+let confirm_gone provider installation_id =
+  match provider with
+  | Github check -> check installation_id
+  | Gitlab -> Abb.Future.return Gone
+
 let delete_due provider storage =
   let open Abb.Future.Infix_monad in
   Pgsql_pool.with_conn storage ~f:(fun db ->
@@ -172,33 +185,52 @@ let delete_due provider storage =
            "INSTALLATION_RETENTION : SELECT_DUE : provider=%s"
            (provider_name provider))
         err;
-      Abb.Future.return ([], 1)
+      Abb.Future.return ([], [], 1)
   | Ok ids ->
-      let rec loop deleted failed = function
-        | [] -> Abb.Future.return (CCList.rev deleted, failed)
+      let rec loop deleted still_installed failed = function
+        | [] -> Abb.Future.return (CCList.rev deleted, CCList.rev still_installed, failed)
         | installation_id :: rest -> (
-            delete_one provider storage installation_id
+            confirm_gone provider installation_id
             >>= function
-            | Ok (Some deleted_rows) ->
-                Logs.info (fun m ->
+            | Installed ->
+                Logs.warn (fun m ->
                     m
-                      "INSTALLATION_RETENTION : DELETED : provider=%s : installation_id=%Ld : \
-                       rows=%s"
+                      "INSTALLATION_RETENTION : STILL_INSTALLED : provider=%s : installation_id=%Ld"
+                      (provider_name provider)
+                      installation_id);
+                loop deleted (installation_id :: still_installed) failed rest
+            | Unknown reason ->
+                Logs.warn (fun m ->
+                    m
+                      "INSTALLATION_RETENTION : CONFIRM_GONE : provider=%s : installation_id=%Ld : \
+                       %s"
                       (provider_name provider)
                       installation_id
-                      (Yojson.Safe.to_string deleted_rows));
-                loop ((installation_id, deleted_rows) :: deleted) failed rest
-            | Ok None -> loop deleted failed rest
-            | Error err ->
-                log_err
-                  (Printf.sprintf
-                     "INSTALLATION_RETENTION : DELETE : provider=%s : installation_id=%Ld"
-                     (provider_name provider)
-                     installation_id)
-                  err;
-                loop deleted (failed + 1) rest)
+                      reason);
+                loop deleted still_installed (failed + 1) rest
+            | Gone -> (
+                delete_one provider storage installation_id
+                >>= function
+                | Ok (Some deleted_rows) ->
+                    Logs.info (fun m ->
+                        m
+                          "INSTALLATION_RETENTION : DELETED : provider=%s : installation_id=%Ld : \
+                           rows=%s"
+                          (provider_name provider)
+                          installation_id
+                          (Yojson.Safe.to_string deleted_rows));
+                    loop ((installation_id, deleted_rows) :: deleted) still_installed failed rest
+                | Ok None -> loop deleted still_installed failed rest
+                | Error err ->
+                    log_err
+                      (Printf.sprintf
+                         "INSTALLATION_RETENTION : DELETE : provider=%s : installation_id=%Ld"
+                         (provider_name provider)
+                         installation_id)
+                      err;
+                    loop deleted still_installed (failed + 1) rest))
       in
-      loop [] 0 ids
+      loop [] [] 0 ids
 
 let run_counts provider config storage =
   let module R = Terrat_config.Installation_retention in
@@ -213,19 +245,20 @@ let run_counts provider config storage =
       | Some (scheduled, unscheduled) ->
           (match mode with
             | R.Delete -> delete_due provider storage
-            | R.Off | R.Schedule -> Abb.Future.return ([], 0))
-          >>| fun (deleted, failed) ->
+            | R.Off | R.Schedule -> Abb.Future.return ([], [], 0))
+          >>| fun (deleted, still_installed, failed) ->
           Logs.info (fun m ->
               m
                 "INSTALLATION_RETENTION : provider=%s : mode=%s : scheduled=%d : unscheduled=%d : \
-                 deleted=%d : failed=%d"
+                 deleted=%d : still_installed=%d : failed=%d"
                 (provider_name provider)
                 (R.show_mode mode)
                 scheduled
                 unscheduled
                 (CCList.length deleted)
+                (CCList.length still_installed)
                 failed);
-          Some { scheduled; unscheduled; deleted; failed })
+          Some { scheduled; unscheduled; deleted; still_installed; failed })
 
 let run provider config storage =
   let open Abb.Future.Infix_monad in

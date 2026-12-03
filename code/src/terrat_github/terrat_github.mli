@@ -7,6 +7,8 @@ type user_err =
   ]
 [@@deriving show]
 
+type app_installation_exists_err = [ | Githubc2_abb.call_err ] [@@deriving show]
+
 type get_installation_access_token_err =
   [ Githubc2_abb.call_err
   | `Unauthorized of Githubc2_components.Basic_error.t
@@ -257,6 +259,11 @@ val get_installation_access_token :
   Terrat_config.Github.t ->
   int ->
   (string, [> get_installation_access_token_err ]) result Abb.Future.t
+
+(** [app_installation_exists config installation_id] asks GitHub, as the app, for the installation:
+    [true] when GitHub has it, [false] when GitHub answers 404. *)
+val app_installation_exists :
+  Terrat_config.Github.t -> int -> (bool, [> app_installation_exists_err ]) result Abb.Future.t
 
 val fetch_repo :
   owner:string ->
