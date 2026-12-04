@@ -127,20 +127,6 @@ type tenant_grant_err =
   ]
 [@@deriving show]
 
-(** [revoke_login_sessions ?except user db] deletes every browser login session ([kind = 'login']
-    row in [access_tokens]) the user holds, forcing a fresh sign-in. A login session snapshots the
-    capabilities at sign-in, so any capability change makes the snapshot stale — {!grant_tenant} and
-    {!revoke_tenant} call this themselves; callers that write [users.capabilities] directly must
-    call it in the same transaction. API tokens are untouched: every session is bounded by its
-    user's current capabilities ([Sgs_user_session.Session.capabilities]), so what the user loses,
-    the tokens lose with it.
-
-    [except] keeps one login row, by id. Pass it only for a strictly widening change: the kept
-    snapshot is then merely under-privileged until the next sign-in, and the acting user is not
-    logged out mid-request for a change that only gave them something. *)
-val revoke_login_sessions :
-  ?except:Uuidm.t -> 'a t -> Pgsql_io.t -> (unit, [> Pgsql_io.err ]) result Abb.Future.t
-
 (** [grant_tenant ~grants ~tenant_id user db] adds [tenant_id] to each of the user's named
     tenant-scoped capabilities, creating one scoped to that tenant alone when absent, and returns
     the stored result (the effective one, i.e. the one unioned with the groups rules).
@@ -149,10 +135,10 @@ val revoke_login_sessions :
     with the matching {!Sgs_tenant.add_user}. Membership and capability are the two halves of one
     authorization decision and must not drift.
 
-    [except_login_session] is forwarded to {!revoke_login_sessions}: pass the acting user's own
-    login-session id so the widening grant does not log them out. *)
+    A browser login session sees the change at its next request
+    ([Sgs_user_session.Session.capabilities]). Other credential types remain bounded by their own
+    capability ceilings, so a grant reaches them only when their ceiling allows it. *)
 val grant_tenant :
-  ?except_login_session:Uuidm.t ->
   grants:tenant_grant list ->
   tenant_id:Uuidm.t ->
   'a t ->
@@ -168,9 +154,9 @@ val grant_tenant :
     administrator without the guard that keeps the last one — so the membership endpoints refuse it
     first, on {!Sgs_service_tenants_members_common.wider_grant}.
 
-    There is deliberately no [except_login_session] escape hatch here, unlike {!grant_tenant}: the
-    kept session would go on authorizing the right this call just took away. A caller revoking a
-    right from themselves is logged out so that the revokation is visibly immediate.
+    Every session is bounded by the user's current capabilities at its next request
+    ([Sgs_user_session.Session.capabilities]). A credential that had the revoked right therefore
+    loses it; a caller revoking a right from themselves is included.
 
     The effective (i.e. the one unioned with the group rules) updated capability is returned. *)
 val revoke_tenant :
@@ -225,10 +211,10 @@ val guard_last_instance_admin :
     [`No_admin] clears the [admin] scope only when it is unrestricted: a tenant-scoped grant is left
     as it is, and on a user who holds no grant the write changes nothing.
 
-    When the write changes either capability column, both are written and every login session the
-    target holds is revoked (see {!revoke_login_sessions}). When it changes nothing, nothing is
-    written and no session is revoked. Answers [`Not_found_user_err] when no active user has that
-    id.
+    When the write changes either capability column, both are written. A browser login session sees
+    the change at its next request ([Sgs_user_session.Session.capabilities]); other credential types
+    remain bounded by their own capability ceilings. When the write changes nothing, nothing is
+    written. Answers [`Not_found_user_err] when no active user has that id.
 
     The transaction is this function's own on both paths, so like {!guard_last_instance_admin} it
     must not be called from inside another one. *)

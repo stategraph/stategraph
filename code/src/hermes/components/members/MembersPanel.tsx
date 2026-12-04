@@ -71,7 +71,6 @@ export function MembersPanel({
   tenantId,
   currentUserId,
   canGrantAdmin,
-  canRevokeAnyKeys,
 }: {
   tenantId: string;
   currentUserId: string | undefined;
@@ -82,15 +81,9 @@ export function MembersPanel({
    * inviting, removing, toggling member management, and demoting -- stays available.
    */
   canGrantAdmin: boolean;
-  /**
-   * Whether the viewer may revoke any user's API keys, which only an installation admin may. It
-   * decides whether the notice after an access-rights change links to the keys list or asks to
-   * involve an installation admin.
-   */
-  canRevokeAnyKeys: boolean;
 }) {
-  // Set only after an access-rights mutation succeeds: advice on the API keys the change does not
-  // reach, not permanent policy guidance. Cleared when the next member action starts.
+  // Set only after a grant succeeds: advice on the API keys the grant does not reach, not permanent
+  // policy guidance. Cleared when the next member action starts.
   const [rightsNotice, setRightsNotice] = useState<AdminRightsChange | null>(null);
   const [members, setMembers] = useState<TenantMember[] | null>(null);
   const [invitations, setInvitations] = useState<TenantInvitation[] | null>(null);
@@ -284,8 +277,7 @@ export function MembersPanel({
                   runAction(member.user_id, () =>
                     setTenantMemberRole(tenantId, member.user_id, { tenant_admin: false }),
                     'member_role_changed',
-                    { change: 'tenant_admin', value: false },
-                    () => setRightsNotice('revoked')
+                    { change: 'tenant_admin', value: false }
                   )
                 }
               >
@@ -316,8 +308,7 @@ export function MembersPanel({
                   runAction(member.user_id, () =>
                     setTenantMemberRole(tenantId, member.user_id, { can_manage_users: false }),
                     'member_role_changed',
-                    { change: 'can_manage_users', value: false },
-                    () => setRightsNotice('revoked')
+                    { change: 'can_manage_users', value: false }
                   )
                 }
               >
@@ -374,7 +365,6 @@ export function MembersPanel({
       {rightsNotice && (
         <AdminRightsNotice
           change={rightsNotice}
-          canRevokeAnyKeys={canRevokeAnyKeys}
           onDismiss={() => setRightsNotice(null)}
         />
       )}
@@ -590,9 +580,7 @@ export function MembersPanel({
                 runAction(
                   target.user_id,
                   () => removeTenantMember(tenantId, target.user_id),
-                  'member_removed',
-                  undefined,
-                  () => setRightsNotice('removed')
+                  'member_removed'
                 );
               }}
             >

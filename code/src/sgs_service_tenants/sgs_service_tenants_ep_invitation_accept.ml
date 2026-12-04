@@ -15,7 +15,7 @@ module Invitation = Sgs_service_tenants_invitation
    It also means all three arrival cases -- already signed in, has an account but signed out, no account
    at all -- run identical server code.  They differ only in what the browser does first, because
    find_or_create_user keys on (auth_origin, external_id) and is idempotent. *)
-let accept storage ~except_login_session user token =
+let accept storage user token =
   let open Abbs_fc.Infix_result_monad in
   Pgsql_pool.with_conn storage ~f:(fun db ->
       Pgsql_io.tx db ~f:(fun () ->
@@ -36,7 +36,6 @@ let accept storage ~except_login_session user token =
                    sure that the user's final capability does contain the admin right, so we don't blindly
                    union. That is the goal of the dedicated Sgs_user.grant_tenant function *)
                 Sgs_user.grant_tenant
-                  ?except_login_session
                   ~grants:[ `Admin ]
                   ~tenant_id:accepted.Invitation.accepted_tenant_id
                   user
@@ -73,15 +72,7 @@ let run _config storage body =
       Brtl_ep.run_json ~f:(fun ctx ->
           let open Abb.Future.Infix_monad in
           let user = Sgs_user_session.Session.user session in
-          (* Accepting an admin invitation grants the acting user a capability, which would otherwise
-             revoke their own login session and 401 their next request (poor UX). So keep the current session,
-             as it is safe to leave an under-privileged session around until the next sign-in. *)
-          let except_login_session =
-            match Sgs_user_session.Session.expiration session with
-            | Sgs_user_session.Session.Expiration.Access_token id -> Some id
-            | Sgs_user_session.Session.Expiration.Duration _ -> None
-          in
-          accept storage ~except_login_session user token
+          accept storage user token
           >>= function
           | Ok (accepted, tenant_name, already_member) ->
               (* Policy: the link is the credential, and any authenticated user holding it may accept.

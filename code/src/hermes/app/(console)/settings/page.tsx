@@ -1294,7 +1294,6 @@ function SettingsPageContent() {
                 tenantId={currentTenant.id}
                 currentUserId={user?.id}
                 canGrantAdmin={isTenantAdmin(user?.capabilities, currentTenant.id)}
-                canRevokeAnyKeys={isInstanceAdmin(user?.capabilities)}
               />
             </PageSurface>
           </PageSection>

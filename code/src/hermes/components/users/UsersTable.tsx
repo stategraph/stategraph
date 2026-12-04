@@ -28,17 +28,15 @@ import {
 import { MoreHorizontal, Shield, ShieldOff, Key, Trash2, Edit } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { AdminRightsNotice, type AdminRightsChange } from '@/components/settings/AdminRightsNotice';
-import { isInstanceAdmin } from '@/lib/api/capabilities';
 
 /** Query parameter holding the user whose details box is open (#2665). */
 const USER_PARAM = 'user';
 
 export function UsersTable() {
   const { user: currentUser } = useAuth();
-  // Set only after an installation-admin grant or removal succeeds: advice on the API keys the
-  // change does not reach, not permanent policy guidance.
-  const [rightsNotice, setRightsNotice] =
-    useState<Extract<AdminRightsChange, 'granted' | 'revoked'> | null>(null);
+  // Set only after an installation-admin grant succeeds: advice on the API keys the grant does not
+  // reach, not permanent policy guidance.
+  const [rightsNotice, setRightsNotice] = useState<Extract<AdminRightsChange, 'granted'> | null>(null);
   const [users, setUsers] = useState<UsersListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +176,6 @@ export function UsersTable() {
       {rightsNotice && (
         <AdminRightsNotice
           change={rightsNotice}
-          canRevokeAnyKeys={isInstanceAdmin(currentUser?.capabilities)}
           onDismiss={() => setRightsNotice(null)}
         />
       )}
@@ -426,7 +423,7 @@ export function UsersTable() {
           onClose={() => setInstanceAdminUser(null)}
           onSuccess={() => {
             handleRefresh();
-            setRightsNotice(instanceAdminUser.scope !== 'instance' ? 'granted' : 'revoked');
+            setRightsNotice(instanceAdminUser.scope !== 'instance' ? 'granted' : null);
           }}
         />
       )}

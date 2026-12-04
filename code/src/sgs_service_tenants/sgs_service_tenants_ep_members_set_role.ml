@@ -24,24 +24,16 @@ let want_of_grant (tenant_grant : Sg_caps_ops.tenant_grant) body =
 (* Apply one requested grant change, or nothing when the field was omitted. [`Admin] and
    [`Users_manage] are independent: demoting someone from tenant admin does not strip a
    separately-granted right to manage members, and vice versa. *)
-let apply_grant ?except_login_session ~body ~grant tenant target db =
+let apply_grant ~body ~grant tenant target db =
   let open Abbs_fc.Infix_result_monad in
   let tenant_id = Sgs_tenant.id tenant in
   let grants = [ grant ] in
   match want_of_grant grant body with
   | `Noop -> Abbs_fc.return_ok ()
-  | `Grant ->
-      (* Widening, so the caller's own session may be kept: its snapshot is merely
-         under-privileged until the next sign-in. *)
-      Sgs_user.grant_tenant ?except_login_session ~grants ~tenant_id target db >>| fun _ -> ()
-  | `Revoke ->
-      (* Narrowing, so there is no exemption to offer: the caller's session dies with every other
-         one and the revoked grant stops authorizing now. *)
-      Sgs_user.revoke_tenant ~grants ~tenant_id target db >>| fun _ -> ()
+  | `Grant -> Sgs_user.grant_tenant ~grants ~tenant_id target db >>| fun _ -> ()
+  | `Revoke -> Sgs_user.revoke_tenant ~grants ~tenant_id target db >>| fun _ -> ()
 
-(* [except_login_session] is the caller's own login session, and [run] passes it
-   only when the caller is the target. *)
-let run' ~except_login_session storage tenant user target_id body =
+let run' storage tenant user target_id body =
   let open Abbs_fc.Infix_result_monad in
   Pgsql_pool.with_conn storage ~f:(fun db ->
       Pgsql_io.tx db ~f:(fun () ->
@@ -94,9 +86,9 @@ let run' ~except_login_session storage tenant user target_id body =
                   (`Wider_grant (CCOption.get_exn_or "checked just above" narrowing))
               else
                 let target = Sgs_user.make ~id:target_id () in
-                apply_grant ?except_login_session ~body ~grant:`Admin tenant target db
+                apply_grant ~body ~grant:`Admin tenant target db
                 >>= fun () ->
-                apply_grant ?except_login_session ~body ~grant:`Users_manage tenant target db
+                apply_grant ~body ~grant:`Users_manage tenant target db
                 >>= fun () ->
                 (* Re-read so the response reports the coverage actually stored, rather than what the
                    request asked for -- they differ for a member whose grant was already wider. *)
@@ -119,12 +111,6 @@ let run _config storage tenant user_id body =
   Sgs_user_session.with_session ~caps ~f:(fun session ->
       let user = Sgs_user_session.Session.user session in
       let is_self target_id = Uuidm.equal target_id (Sgs_user.id user) in
-      (* The row id of the caller's own login session. A duration-bounded session has no row. *)
-      let own_login_session =
-        match Sgs_user_session.Session.expiration session with
-        | Sgs_user_session.Session.Expiration.Access_token id -> Some id
-        | Sgs_user_session.Session.Expiration.Duration _ -> None
-      in
       Brtl_ep.run_json ~f:(fun ctx ->
           let open Abb.Future.Infix_monad in
           match (Uuidm.of_string user_id, admin_operation) with
@@ -138,11 +124,7 @@ let run _config storage tenant user_id body =
                    ctx
                    (`Cannot_act_on_self "You cannot remove your own admin access to a tenant"))
           | Some target_id, (`Noop | `Grant | `Revoke) -> (
-              (* Offered only for a self-directed change (mirrors Sgs_service_tenants_ep_invitation_accept): it is
-                 the caller's own login row, so against any other target it could only ever match
-                 nothing. *)
-              let except_login_session = if is_self target_id then own_login_session else None in
-              run' ~except_login_session storage tenant user target_id body
+              run' storage tenant user target_id body
               >>= function
               | Ok member ->
                   Logs.info (fun m ->

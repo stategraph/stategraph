@@ -19,7 +19,7 @@ let metrics { Pgsql_pool.Metrics.num_conns; idle_conns; queue_time = _ } =
   Abbs_fc.unit
 
 let on_connect idle_tx_timeout conn =
-  Abbs_fc.ignore
+  Abbs_fc.to_result
     (let open Abb.Future.Infix_monad in
      Pgsql_io.Prepared_stmt.execute
        conn
@@ -28,6 +28,7 @@ let on_connect idle_tx_timeout conn =
      >>= function
      | Ok () -> Abb.Future.return ()
      | Error (#Pgsql_io.err as err) ->
+         (* Timeout tuning failed: log error, but still use the connection. *)
          Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
          Abb.Future.return ())
 

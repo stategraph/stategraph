@@ -216,7 +216,7 @@ stategraph user set-instance-admin [--revoke] <user-id>
 
 The grant is set, not toggled, so repeating a call changes nothing. `--revoke` removes only the installation-wide grant: an admin grant scoped to named tenants is kept. You cannot remove your own grant (`CANNOT_ACT_ON_SELF`), nor the grant of the last installation admin (`CANNOT_REMOVE_LAST_ADMIN`).
 
-When the grant changes, the user's browser sessions end and the user must sign in again. The user's access tokens never do more than the user can: `--revoke` removes admin from them too, and setting the grant again gives it back to the tokens that were created with it.
+When the grant changes, the user's open browser sessions get the change at their next request, without a new sign-in. The user's access tokens never do more than the user can: `--revoke` removes admin from them too, and setting the grant again gives it back to the tokens that were created with it.
 
 ### Example
 

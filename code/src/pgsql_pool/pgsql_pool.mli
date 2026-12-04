@@ -37,7 +37,12 @@ type t
     - [max_uses] specifies the maximum number of times a connection can be used before it is
       recycled. After reaching this limit, the connection is destroyed on return and a new one will
       be created on demand. This guards against long-lived connection issues such as memory leaks in
-      the PostgreSQL backend or stale prepared statements. By default, this is 10. *)
+      the PostgreSQL backend or stale prepared statements. By default, this is 10.
+
+    - [on_connect] runs on each new connection, before the pool hands it out. When it returns an
+      error, the pool logs the error and closes the connection, and the {!with_conn} that asked for
+      it returns [`Pgsql_pool_error]. A step whose failure leaves the connection usable logs its
+      error itself and returns [Ok ()]. By default, it does nothing. *)
 val create :
   ?metrics:(Metrics.t -> unit Abb.Future.t) ->
   ?idle_check:Duration.t ->
@@ -46,7 +51,7 @@ val create :
   ?tls_config:[ `Require of Otls.Tls_config.t | `Prefer of Otls.Tls_config.t ] ->
   ?passwd:string ->
   ?port:int ->
-  ?on_connect:(Pgsql_io.t -> unit Abb.Future.t) ->
+  ?on_connect:(Pgsql_io.t -> (unit, Pgsql_io.err) result Abb.Future.t) ->
   connect_timeout:float ->
   host:string ->
   user:string ->
