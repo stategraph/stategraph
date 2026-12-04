@@ -155,20 +155,34 @@ module Session = struct
 
   let claim = "stategraph"
 
-  (* Build a [stored] session: enrich the user from the database and pair it with the
-     already-resolved capabilities, bounded by the user's current ones.
+  (* Build a [stored] session by resolving its credential [ceiling] against the user's current
+     capabilities. [`Bounded caps] is the ceiling of an API access token (its stored capabilities)
+     or of a duration session (the capabilities in the JWT): the session gets what both [caps] and
+     the user allow. [`User] is a browser login session, which has no separate ceiling: it gets
+     exactly the user's capabilities.
 
-     The credential's capabilities are the most it may ever do; the user row says what its holder
-     may do now.  A session gets what both allow, on every request, so a capability taken from the
-     user is taken from every credential at once, and one given back is given back to every
-     credential that was minted with it.  Nothing the user row gains reaches past what the
-     credential was minted with. *)
-  let mk_stored ~metadata ~expiration ~user_id ~capabilities db =
+     The ceiling is resolved here, where the user is known, so that no capability set standing
+     for more than the session may do is ever built. A revoked user capability is therefore removed
+     from every credential on its next request, while a grant reaches only credentials whose ceilings allow it. *)
+  let mk_stored ~metadata ~expiration ~user_id ~ceiling db =
     let open Abbs_fc.Infix_result_monad in
     Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
     >>| fun user ->
-    let capabilities = Sg_caps.inter capabilities (Sgs_user.capabilities user) in
+    let user_capabilities = Sgs_user.capabilities user in
+    let capabilities =
+      match ceiling with
+      | `Bounded ceiling -> Sg_caps.inter ceiling user_capabilities
+      | `User -> user_capabilities
+    in
     { metadata; expiration; user_id; v = { user; capabilities } }
+
+  (* An access token row's [ceiling] for [mk_stored]. A browser sign-in has no ceiling of its own,
+     so its session gets exactly the user's current capabilities, and a capability change reaches it
+     at its next request in both directions. *)
+  let access_token_ceiling access_token =
+    match Sgs_user_access_token.ceiling access_token with
+    | `Api capabilities -> `Bounded capabilities
+    | `Login -> `User
 
   (* RSA first because that is what everything minted since the cutover uses.
      [Jwt.verify] compares the token's own alg header against the verifier before
@@ -208,17 +222,18 @@ module Session = struct
             ~metadata
             ~expiration:(Expiration.Duration { duration = Duration.of_f exp; capabilities = caps })
             ~user_id
-            ~capabilities:caps
+            ~ceiling:(`Bounded caps)
             db
       | None, Some access_token_id ->
-          (* Access_token expiration: capabilities are stored on the access token in the DB. *)
+          (* Access_token expiration: the access token row in the DB says what the session may
+             do, through [access_token_ceiling]. *)
           Sgs_user_access_token.query access_token_id db
           >>= fun access_token ->
           mk_stored
             ~metadata
             ~expiration:(Expiration.Access_token access_token_id)
             ~user_id:(Sgs_user_access_token.user_id access_token)
-            ~capabilities:(Sgs_user_access_token.capabilities access_token)
+            ~ceiling:(access_token_ceiling access_token)
             db
       | None, None -> assert false
     in
@@ -281,29 +296,25 @@ module Session = struct
         let payload = Jwt.Payload.empty |> Jwt.Payload.add_claim claim (Repr.to_yojson repr) in
         Abb.Future.return (sign_token ~signer payload)
 
-  (* Enrich a minted session into a stored one: resolve its capabilities (from the JWT-carried
-     caps for Duration, from the access token row for Access_token) and enrich its user. *)
+  (* Enrich a minted session into a stored one: find its credential's ceiling (the JWT-carried caps
+     for Duration, [access_token_ceiling] for Access_token), then let [mk_stored] resolve it against
+     the user. *)
   let enrich t db =
     let open Abbs_fc.Infix_result_monad in
     let go =
       match t.expiration with
-      | Expiration.Duration { capabilities; _ } -> Abbs_fc.return_ok capabilities
+      | Expiration.Duration { capabilities; _ } -> Abbs_fc.return_ok (`Bounded capabilities)
       | Expiration.Access_token access_token_id ->
-          Sgs_user_access_token.query access_token_id db
-          >>| fun access_token -> Sgs_user_access_token.capabilities access_token
+          Sgs_user_access_token.query access_token_id db >>| access_token_ceiling
     in
     go
-    >>= fun capabilities ->
-    mk_stored ~metadata:t.metadata ~expiration:t.expiration ~user_id:t.user_id ~capabilities db
+    >>= fun ceiling ->
+    mk_stored ~metadata:t.metadata ~expiration:t.expiration ~user_id:t.user_id ~ceiling db
 
   (* How long a browser sign-in lives.  The bound is the access_tokens row's expiration, not a JWT
      exp claim -- the row is what makes the session revocable before then. *)
   let login_session_duration = Duration.of_hour 24
 
-  (* A browser sign-in is a DB-backed credential: an [access_tokens] row of kind ['login'] holding
-     the capability snapshot, referenced by the minted JWT.  The row's expiration bounds the
-     session, and deleting the row revokes it -- which is exactly what capability changes do
-     ([Sgs_user.revoke_login_sessions]) to force a fresh sign-in. *)
   let create_login ?metadata ~capabilities user db =
     let open Abbs_fc.Infix_result_monad in
     Sgs_user_access_token.store

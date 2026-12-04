@@ -59,10 +59,10 @@ module Session : sig
   val create :
     ?metadata:Metadata.t -> expiration:Expiration.t -> Sgs_user.minted Sgs_user.t -> minted t
 
-  (** Create a browser sign-in session: persists an [access_tokens] row of kind ['login'] carrying
-      the capability snapshot and a 24 hour expiration, and returns a session whose token references
-      that row. Deleting the row revokes the session — capability changes do exactly that
-      ({!Sgs_user.revoke_login_sessions}), forcing a fresh sign-in. *)
+  (** Create a browser sign-in session: persists an [access_tokens] row of kind ['login'] with a 24
+      hour expiration, and returns a session whose token references that row. Deleting the row
+      revokes the session. The session may do what its user may do now ({!capabilities});
+      [capabilities] is still written into the row, which servers of the previous version read. *)
   val create_login :
     ?metadata:Metadata.t ->
     capabilities:Sg_caps.t ->
@@ -75,7 +75,9 @@ module Session : sig
   val metadata : 'a t -> Metadata.t option
 
   (** What the session may do: what its credential allows ({!Expiration.Duration}'s capabilities, or
-      the access token row's), intersected with what user's current capabilities allow. *)
+      an ['api'] access token row's), intersected with what user's current capabilities allow. A
+      browser sign-in (a ['login'] row) has no ceiling of its own: it gets exactly its user's
+      current capabilities. *)
   val capabilities : stored t -> Sg_caps.t
 
   (** Signing material for session JWTs: the RSA key that mints, every public half that still
@@ -113,7 +115,7 @@ module Session : sig
 
   (** Enrich a minted session into a stored one: enrich its user from the database and resolve its
       capabilities (from the JWT-carried capabilities for a [Duration] expiration, from the access
-      token row for an [Access_token] expiration), bounded by the user current capability. *)
+      token row for an [Access_token] expiration), as {!capabilities} says. *)
   val enrich : minted t -> Pgsql_io.t -> (stored t, [> enrich_err ]) result Abb.Future.t
 
   (** The signing material for session JWTs. Generates and stores the RSA row of [encryption_keys]

@@ -159,12 +159,6 @@ module Sql = struct
       (Sg_caps_json.to_json base)
       user
 
-  let delete_user_login_sessions_sql = Mql_sql.read [%blob "./sql/delete_user_login_sessions.sql"]
-
-  let delete_user_login_sessions () =
-    Pgsql_io.Typed_sql.(
-      sql /^ delete_user_login_sessions_sql /% Var.uuid "user_id" /% Var.(option (uuid "except")))
-
   let select_base_capabilities_sql = Mql_sql.read [%blob "./sql/select_base_capabilities.sql"]
 
   let select_base_capabilities () =
@@ -315,17 +309,9 @@ type tenant_grant_err =
   ]
 [@@deriving show]
 
-(* A login session is a DB row snapshotting the capabilities at sign-in (see
-   [Sgs_user_session.Session.create_login]); once the capabilities change, the snapshot is stale in
-   either direction, so the rows are deleted and the user signs in again.
-   API tokens keep their rows: every session is bounded by its user's current capabilities
-   ([Sgs_user_session.Session.capabilities]), so what the user loses, the tokens lose with it. *)
-let revoke_login_sessions ?except user db =
-  Pgsql_io.Prepared_stmt.execute db (Sql.delete_user_login_sessions ()) user.id except
-
 (* The read-modify-write shared by {!grant_tenant} and {!revoke_tenant}. [f] is the pure edit.
    The updated effective capabilities (the one unioned with groups rules) is returned. *)
-let edit_tenant_capabilities ?except_login_session ~f ~tenant_id user db =
+let edit_tenant_capabilities ~f ~tenant_id user db =
   let open Abbs_fc.Infix_result_monad in
   Sql.fetch_select_user_capabilities_for_update db user.id
   >>= function
@@ -339,8 +325,7 @@ let edit_tenant_capabilities ?except_login_session ~f ~tenant_id user db =
         db
         user.id
       >>= function
-      | _ :: _ ->
-          revoke_login_sessions ?except:except_login_session user db >>| fun () -> f_capabilities
+      | _ :: _ -> Abbs_fc.return_ok f_capabilities
       | [] -> Abbs_fc.return_err (`User_not_found_err user.id))
 
 let edit_grants ~grants ~edit ~tenant caps =
@@ -352,9 +337,8 @@ let edit_grants ~grants ~edit ~tenant caps =
     caps
     grants
 
-let grant_tenant ?except_login_session ~grants ~tenant_id user db =
+let grant_tenant ~grants ~tenant_id user db =
   edit_tenant_capabilities
-    ?except_login_session
     ~f:(edit_grants ~grants ~edit:Sg_caps_trie_scope.union)
     ~tenant_id
     user
@@ -428,10 +412,7 @@ let guard_last_instance_admin ~f db target_user_id =
 (* The read-modify-write behind [set_instance_admin].  Everything the user holds besides [admin] is
    carried over, which is why the current value is read rather than overwritten blind; why both
    columns are written is in ./sql/update_user_capabilities.sql.  The read is also what tells a
-   write that changes a column from one that does not, and only the first is worth a logout: a
-   login session snapshots the capabilities, and a snapshot of what did not change is not stale.
-
-   TODO Tamiya: should we avoid logging out the user when widening its capability? *)
+   write that changes a column from one that does not, and the latter is skipped. *)
 let write_instance_admin admin db target_user_id =
   let open Abbs_fc.Infix_result_monad in
   Sql.fetch_select_user_capabilities_for_update db target_user_id
@@ -459,7 +440,7 @@ let write_instance_admin admin db target_user_id =
             target_user_id
           (* The returned id says the row was still there, which the lock above already
              guarantees. *)
-          >>= fun _ -> revoke_login_sessions (make ~id:target_user_id ()) db)
+          >>| fun _ -> ())
 
 let set_instance_admin admin ~f db target_user_id =
   let open Abbs_fc.Infix_result_monad in

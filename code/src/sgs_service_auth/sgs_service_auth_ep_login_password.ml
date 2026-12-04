@@ -67,7 +67,7 @@ let run config storage =
                           (* Enrich the user so the session is granted the user's capabilities *)
                           Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
                           >>= fun user ->
-                          (* DB-backed login session; capability changes revoke it. *)
+                          (* DB-backed login session; capability changes reach it at the next request. *)
                           Sgs_user_session.Session.create_login
                             ~capabilities:(Sgs_user.capabilities user)
                             (Sgs_user.to_minted user)

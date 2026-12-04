@@ -14,6 +14,13 @@ type query_err =
   ]
 [@@deriving show]
 
+(** [`Api] is a token a user created; [`Login] is a browser sign-in session. *)
+type kind =
+  [ `Api
+  | `Login
+  ]
+[@@deriving show]
+
 type t
 
 val id : t -> Uuidm.t
@@ -22,17 +29,18 @@ val user_id : t -> Uuidm.t
 (** When the token will expire given as an ISO8691 string *)
 val expiration : t -> string option
 
-(** The capabilities granted to this token. Every token row carries a capabilities object (empty
-    when none were granted). *)
-val capabilities : t -> Sg_caps.t
+(** What the row lets its session do, before the session is bounded by its user's current
+    capabilities ([Sgs_user_session.Session.capabilities]). An [`Api] token carries the most it may
+    do (empty when nothing was granted). A [`Login] row, a browser sign-in, carries nothing: its
+    session gets exactly its user's current capabilities. *)
+val ceiling : t -> [ `Api of Sg_caps.t | `Login ]
 
 (** Persist a new access token for [user]. [capabilities] are the capabilities granted to the token
     (the caller is responsible for masking them against the creator's own capabilities). [kind]
     defaults to [`Api], a user-created token; [`Login] marks a browser sign-in session, which the
-    token-listing functions hide and which capability changes revoke (see
-    {!Sgs_user.revoke_login_sessions}). *)
+    token-listing functions hide. *)
 val store :
-  ?kind:[ `Api | `Login ] ->
+  ?kind:kind ->
   ?expiration:Duration.t ->
   name:string ->
   capabilities:Sg_caps.t ->

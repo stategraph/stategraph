@@ -72,7 +72,7 @@ module Server = struct
     num_conns : int;
     conns : Conn.t list;
     waiting : Waiting.t Queue.t;
-    on_connect : Pgsql_io.t -> unit Abb.Future.t;
+    on_connect : Pgsql_io.t -> (unit, Pgsql_io.err) result Abb.Future.t;
   }
 
   let ping_timeout = Duration.to_f (Duration.of_sec 5)
@@ -246,17 +246,25 @@ module Server = struct
          ~user:t.user
          t.database)
     >>= function
-    | `Ok (Ok conn) ->
+    | `Ok (Ok conn) -> (
         Logs.debug (fun m -> m "CREATE : %s" (Uuidm.to_string @@ Pgsql_io.id conn));
         t.on_connect conn
-        >>= fun () ->
-        Abb.Sys.monotonic ()
-        >>= fun last_used ->
-        let c = { Conn.conn; last_used; uses = 0 } in
-        (* The connection exists whether or not the caller still listens: [num_conns] counts it on
-           both branches, and a closed chan leaves it in the idle list for the next request.  No
-           idle connection is left behind, so [cs] is empty. *)
-        hand_off { t with num_conns = t.num_conns + 1 } chan req c []
+        >>= function
+        | Ok () ->
+            Abb.Sys.monotonic ()
+            >>= fun last_used ->
+            let c = { Conn.conn; last_used; uses = 0 } in
+            (* The connection exists whether or not the caller still listens: [num_conns] counts it
+               on both branches, and a closed chan leaves it in the idle list for the next request.
+               No idle connection is left behind, so [cs] is empty. *)
+            hand_off { t with num_conns = t.num_conns + 1 } chan req c []
+        | Error err ->
+            (* [on_connect] refused the connection: it is closed and not counted, and the caller
+               gets the error of a connection that could not be created. *)
+            Logs.err (fun m ->
+                m "ON_CONNECT : %s : %a" (Uuidm.to_string @@ Pgsql_io.id conn) Pgsql_io.pp_err err);
+            Pgsql_io.destroy conn >>= fun () -> deliver_chan req (Error ()) >>= fun _ -> loop t chan
+        )
     | `Ok (Error (#Pgsql_io.create_err as err)) ->
         Logs.err (fun m -> m "ERROR : %s" (Pgsql_io.show_create_err err));
         deliver_chan req (Error ()) >>= fun _ -> loop t chan
@@ -404,7 +412,7 @@ let create
     ~user
     ~max_conns
     database =
-  let on_connect = CCOption.get_or ~default:(fun _ -> Abbs_fc.unit) on_connect in
+  let on_connect = CCOption.get_or ~default:(fun _ -> Abbs_fc.return_ok ()) on_connect in
   let t =
     {
       Server.metrics;

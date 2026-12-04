@@ -322,8 +322,8 @@ module Make (Cloud : Sgs_cloud.S) = struct
                 Pgsql_pool.with_conn storage ~f:(fun db ->
                     let open Fc.Infix_result_monad in
                     (* Find or create the user atomically. [enrich] is intentionally left outside the
-                     transaction: a freshly created user must persist even if session enrichment
-                     later fails, so the account is available on the next login. *)
+                       transaction: a freshly created user must persist even if session enrichment
+                       later fails, so the account is available on the next login. *)
                     Pgsql_io.tx db ~f:(fun () ->
                         find_or_create_user
                           ~token
@@ -343,11 +343,11 @@ module Make (Cloud : Sgs_cloud.S) = struct
                         >>| fun user -> (user, is_new))
                     >>= fun (user, is_new) ->
                     (* Recompute-and-persist the effective capabilities before minting the session: the
-                     user's manual baseline unioned with the grants of every group rule matching
-                     their IdP [groups]. Login is the sole recompute point for the [capabilities]
-                     column, and the fresh snapshot is what the session below is granted. When the
-                     groups could not be read, the user keeps the capabilities of their last
-                     sign-in. *)
+                       user's manual baseline unioned with the grants of every group rule matching
+                       their IdP [groups]. Login is the sole recompute point for the
+                       [capability_trie] column, which the session below reads at each request. When
+                       the groups could not be read, the user keeps the capabilities of their last
+                       sign-in. *)
                     (match groups with
                       | Some groups ->
                           Sgs_caps_rules.list_alive db
@@ -363,8 +363,10 @@ module Make (Cloud : Sgs_cloud.S) = struct
                                 email);
                           Abbs_fc.return_ok (Sgs_user.capabilities user))
                     >>= fun capabilities ->
-                    (* DB-backed login session carrying the just-recomputed capabilities; a later
-                     capability change revokes it, forcing a fresh sign-in. *)
+                    (* DB-backed login session. It may do what the user row allows at each request,
+                       so a later capability change reaches it without a new sign-in. [capabilities]
+                       only fills the row's copy, which servers of the previous version read
+                       (stategraph/mono#3888). *)
                     Sgs_user_session.Session.create_login ~capabilities (Sgs_user.to_minted user) db
                     >>= fun session ->
                     Sgs_user_session.Session.enrich session db

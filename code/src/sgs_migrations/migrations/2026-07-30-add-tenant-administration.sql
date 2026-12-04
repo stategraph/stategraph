@@ -112,12 +112,11 @@ create index tenant_invitations_tenant_created_idx
 create index tenant_invitations_invited_by_created_idx
     on tenant_invitations (invited_by, created_at desc);
 
--- Browser login sessions become DB-backed rows in access_tokens, so that changing a user's
--- capabilities can delete them and force a fresh sign-in.  'kind' separates them from API access
--- tokens: 'login' rows are invisible to the token-listing endpoints, are swept once their
--- expiration passes, and are deleted wholesale by Sgs_user.revoke_login_sessions.  'api' rows are
--- untouched by capability changes -- a token deliberately created for a holder keeps the
--- capabilities it was minted with until it expires or is revoked.
+-- Browser login sessions become DB-backed rows in access_tokens.  'kind' separates them from API
+-- access tokens: 'login' rows are invisible to the token-listing endpoints and are swept once their
+-- expiration passes. The session uses the user's current capabilities; deleting the row revokes it.
+-- An 'api' row instead carries a capability ceiling that is intersected with the user's current
+-- capabilities on each request.
 --
 -- Backwards compatible: every existing row is an API token, which the default covers.
 alter table access_tokens
@@ -127,13 +126,9 @@ alter table access_tokens
 comment on column access_tokens.kind is
     'api = user-created access token; login = a browser sign-in session, revoked on capability change';
 
--- Both login-session delete paths run on hot code paths and would otherwise be full access_tokens
--- scans as login rows accumulate: the per-user revoke on every capability change (user_id and
--- kind = 'login', delete_user_login_sessions.sql) and the expiry sweep on every sign-in (kind =
--- 'login' and expiration < now(), delete_expired_login_sessions.sql).  One partial index scoped to
--- login rows serves both -- the revoke seeks on the user_id prefix, and the sweep filters expiration
--- index-only over the same index, which stays small because the sweep bounds it.  At migration time
--- every row is kind = 'api' (the column default), so it covers zero rows and builds instantly.
+-- The login-session expiry sweep runs on sign-in and would otherwise scan access_tokens as login
+-- rows accumulate. This partial index keeps that scan within the login rows. At migration time every
+-- row is kind = 'api' (the column default), so it covers zero rows and builds instantly.
 create index access_tokens_login_idx
     on access_tokens (user_id, expiration)
     where kind = 'login';

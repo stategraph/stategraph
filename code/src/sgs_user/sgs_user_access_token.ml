@@ -14,14 +14,36 @@ type query_err =
   ]
 [@@deriving show]
 
+type kind =
+  [ `Api
+  | `Login
+  ]
+[@@deriving show]
+
 type t = {
-  capabilities : Sg_caps.t;
+  ceiling : [ `Api of Sg_caps.t | `Login ];
   expiration : string option;
   id : Uuidm.t;
   name : string;
   user_id : Uuidm.t;
 }
 [@@deriving show]
+
+let kind_to_string = function
+  | `Api -> "api"
+  | `Login -> "login"
+
+let kind_of_string = function
+  | "api" -> Some `Api
+  | "login" -> Some `Login
+  | _ -> None
+
+(* The copy of the capabilities that a browser sign-in row carries is dropped here, so that nothing
+   can read it. *)
+let ceiling_of ~kind capabilities =
+  match kind with
+  | `Api -> `Api capabilities
+  | `Login -> `Login
 
 module Sql = struct
   let insert_access_token_sql = Mql_sql.read [%blob "./sql/insert_access_token.sql"]
@@ -65,6 +87,9 @@ module Sql = struct
       //
       (* capability_trie *)
       Sgs_user.caps_ret
+      //
+      (* kind *)
+      Ret.(u text kind_of_string)
       /^ select_access_token_sql
       /% Var.uuid "access_token_id")
 
@@ -153,11 +178,7 @@ end
 let id t = t.id
 let user_id t = t.user_id
 let expiration t = t.expiration
-let capabilities t = t.capabilities
-
-let kind_to_string = function
-  | `Api -> "api"
-  | `Login -> "login"
+let ceiling t = t.ceiling
 
 let store ?(kind = `Api) ?expiration ~name ~capabilities user db =
   let open Abb.Future.Infix_monad in
@@ -180,7 +201,15 @@ let store ?(kind = `Api) ?expiration ~name ~capabilities user db =
     name
     (Sgs_user.id user)
   >>= function
-  | id :: _ -> Abbs_fc.return_ok { capabilities; expiration; id; name; user_id = Sgs_user.id user }
+  | id :: _ ->
+      Abbs_fc.return_ok
+        {
+          ceiling = ceiling_of ~kind capabilities;
+          expiration;
+          id;
+          name;
+          user_id = Sgs_user.id user;
+        }
   | [] -> assert false
 
 let query id db =
@@ -188,15 +217,15 @@ let query id db =
   Pgsql_io.Prepared_stmt.fetch
     db
     (Sql.select_access_token ())
-    ~f:(fun expiration name user_id expired capabilities ->
-      (expiration, name, user_id, expired, capabilities))
+    ~f:(fun expiration name user_id expired capabilities kind ->
+      (expiration, name, user_id, expired, capabilities, kind))
     id
   >>= function
-  | (None, _name, _user_id, true, _capabilities) :: _ -> assert false
-  | (Some expiration, _name, _user_id, true, _capabilities) :: _ ->
+  | (None, _name, _user_id, true, _capabilities, _kind) :: _ -> assert false
+  | (Some expiration, _name, _user_id, true, _capabilities, _kind) :: _ ->
       Abbs_fc.return_err (`Expired_err expiration)
-  | (expiration, name, user_id, _, capabilities) :: _ ->
-      Abbs_fc.return_ok { capabilities; expiration; id; name; user_id }
+  | (expiration, name, user_id, _, capabilities, kind) :: _ ->
+      Abbs_fc.return_ok { ceiling = ceiling_of ~kind capabilities; expiration; id; name; user_id }
   | [] -> Abbs_fc.return_err (`Access_token_not_found_err id)
 
 let list_by_user user db =

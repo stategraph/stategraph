@@ -51,7 +51,7 @@ let run' ?default_tenant_name ~requirement config token db email password name =
         (* Fetch encryption key for session *)
         Sgs_user_session.Session.fetch_key db
         >>= fun key ->
-        (* DB-backed login session; capability changes revoke it. *)
+        (* DB-backed login session; capability changes reach it at the next request. *)
         Sgs_user_session.Session.create_login ~capabilities user db
         >>= fun session ->
         Fc.to_result @@ Sgs_user_session.Session.to_token ~key session

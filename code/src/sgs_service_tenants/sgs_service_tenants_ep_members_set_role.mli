@@ -17,9 +17,9 @@ val run :
   Brtl_rtng.Handler.t
 
 (** Test-only. {!run} is the HTTP handler and cannot be driven from a test; this is the storage half
-    it delegates to. Exposed so a test can pin the asymmetry [apply_grant] encodes: a widening
-    self-change keeps [except_login_session], a narrowing one drops it and logs the caller out. It
-    takes its own connection from the pool, so a test must commit its fixture before calling. *)
+    it delegates to. Exposed so a test can check that a change reaches the caller's own session at
+    its next request, without a new sign-in. It takes its own connection from the pool, so a test
+    must commit its fixture before calling. *)
 module Tests : sig
   type run_prime_err =
     [ Pgsql_io.err
@@ -32,7 +32,6 @@ module Tests : sig
     ]
 
   val run' :
-    except_login_session:Uuidm.t option ->
     Sgs_storage.t ->
     Sgs_tenant.minted Sgs_tenant.t ->
     'a Sgs_user.t ->

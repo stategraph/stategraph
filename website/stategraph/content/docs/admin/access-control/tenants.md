@@ -96,10 +96,10 @@ Email delivery is optional. Stategraph sends invitation emails through Aegis, th
 
 ## Sessions and capability changes
 
-Each request gets only the capabilities allowed by both the credential and the user's current capabilities: the credential sets a fixed ceiling, intersected with the user's capabilities every time the credential is used.
+Each request gets the user's current capabilities, limited by the credential: a browser session has no capability limit of its own, while an API token sets as ceiling the capability it was created with. Then, the obtained capability is intersected with the user's capabilities every time the token is used (so that, at any given time, a token cannot grant a user more rights than he has at this time).
 
-- A change to a user's capabilities (promote, demote, or admin on or off) revokes that user's active browser sessions. Their next request needs a new sign-in, which gets the new rights.
-- A change to your own membership does not sign you out: only your other sessions end.
+- A change to a user's capabilities (promote, demote, or admin on or off) reaches that user's open browser sessions at their next request, without a new sign-in.
+- No capability change signs anyone out, a change to your own membership included.
 - An API token never does more than its user can do now: a demotion reaches the user's tokens at their next request, and a promotion gives a token back only what it was created with.
 
 ## Linking a GitHub installation

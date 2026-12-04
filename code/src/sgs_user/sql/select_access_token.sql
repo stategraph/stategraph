@@ -3,6 +3,7 @@ select
     name,
     user_id,
     (expiration is not null and expiration < now()) as expired,
-    capability_trie
+    capability_trie,
+    kind
 from access_tokens
 where id = $access_token_id

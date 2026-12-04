@@ -1,9 +1,22 @@
-let create_pgcrypto_sql = Mql_sql.read "create extension if not exists pgcrypto"
+(* [with schema public] keeps pgcrypto in [public]: the path [orchestration, public] would otherwise
+   create it in [orchestration] once that schema exists (RFD 3223, "Two schemas").
+
+   TODO Read it with [Mql_sql.read] once MQL supports the [with schema] clause of
+   [create extension]. *)
+let create_pgcrypto_sql = "create extension if not exists pgcrypto with schema public"
 let set_statement_timeout_sql = Mql_sql.read "set statement_timeout='300s'"
+let orchestration_search_path = [ "orchestration"; "public" ]
 let src = Logs.Src.create "storage"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 module Fc = Abbs_fc
+
+module Sql = struct
+  let set_search_path_sql = Mql_sql.read "select set_config('search_path', $search_path, false)"
+
+  let set_search_path () =
+    Pgsql_io.Typed_sql.(sql // Ret.text /^ set_search_path_sql /% Var.text "search_path")
+end
 
 module Queue_time_histogram = Prmths.Histogram (struct
   let spec = Prmths.Histogram_spec.of_list [ 0.01; 0.1; 0.25; 0.5; 1.0; 2.5; 5.0; 7.5; 10.0; 15.0 ]
@@ -34,7 +47,18 @@ let metrics Pgsql_pool.Metrics.{ num_conns; idle_conns; queue_time } =
   CCOption.iter (Queue_time_histogram.observe Metrics.queue_time) queue_time;
   Abbs_fc.unit
 
-let on_connect ?(settings = []) idle_tx_timeout lock_timeout conn =
+let set_search_path conn search_path =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    conn
+    (Sql.set_search_path ())
+    ~f:CCFun.id
+    (CCString.concat ", " search_path)
+  >>| fun _ -> ()
+
+(* The timeouts and [settings] tune the connection: an error is logged, and the connection is still
+   used. *)
+let apply_settings ?(settings = []) idle_tx_timeout lock_timeout conn =
   Abbs_fc.ignore
     (let go () =
        let open Fc.Infix_result_monad in
@@ -61,13 +85,24 @@ let on_connect ?(settings = []) idle_tx_timeout lock_timeout conn =
          Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
          Abb.Future.return ())
 
+(* The search path decides the schema that the unqualified names of the SQL resolve to, thus it is
+   set first, and a connection that cannot set it is refused rather than used with the default path.
+
+   Without [search_path], the connection keeps the default path. *)
+let on_connect ?settings ?search_path idle_tx_timeout lock_timeout conn =
+  let open Abbs_fc.Infix_result_monad in
+  (match search_path with
+    | Some search_path -> set_search_path conn search_path
+    | None -> Abbs_fc.return_ok ())
+  >>= fun () -> Abbs_fc.to_result (apply_settings ?settings idle_tx_timeout lock_timeout conn)
+
 let tls_config () =
   let cfg = Otls.Tls_config.create () in
   Otls.Tls_config.insecure_noverifycert cfg;
   Otls.Tls_config.insecure_noverifyname cfg;
   cfg
 
-let create_pool ?tls_config ?settings ~host ~user ~passwd ~port config db =
+let create_pool ?tls_config ?settings ?search_path ~host ~user ~passwd ~port config db =
   Pgsql_pool.create
     ~metrics
     ~idle_check:(Duration.of_sec 0)
@@ -81,6 +116,7 @@ let create_pool ?tls_config ?settings ~host ~user ~passwd ~port config db =
     ~on_connect:
       (on_connect
          ?settings
+         ?search_path
          (Terrat_config.db_idle_tx_timeout config)
          (Terrat_config.db_lock_timeout config))
     db
@@ -89,6 +125,7 @@ let try_create config =
   let open Abb.Future.Infix_monad in
   create_pool
     ~tls_config:(`Prefer (tls_config ()))
+    ~search_path:orchestration_search_path
     ~host:(Terrat_config.db_host config)
     ~user:(Terrat_config.db_user config)
     ~passwd:(Terrat_config.db_password config)
