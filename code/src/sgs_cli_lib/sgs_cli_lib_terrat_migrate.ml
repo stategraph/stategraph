@@ -181,8 +181,8 @@ let reconcile_role ~role db grants =
       Abbs_fc.List_result.iter
         ~f:(Sql.execute db)
         ([
-           "revoke all privileges on all tables in schema public from " ^ role;
-           "grant usage on schema public to " ^ role;
+           "revoke all privileges on all tables in schema orchestration from " ^ role;
+           "grant usage on schema orchestration to " ^ role;
          ]
         @ grants))
   >>| fun () -> Logs.info (fun m -> m "Reconciled the privileges of %s" role)
@@ -199,6 +199,9 @@ let run' () =
       migrate terrat_config
       >>= fun () ->
       Logs.info (fun m -> m "Migrated %s" (Terrat_config.db terrat_config));
+      (* The grants name the tables without a schema. *)
+      Terrat_storage.set_orchestration_search_path db
+      >>= fun () ->
       reconcile_role ~role:fdw_role db fdw_grants
       >>= fun () -> reconcile_role ~role:provisioner_role db provisioner_grants)
 

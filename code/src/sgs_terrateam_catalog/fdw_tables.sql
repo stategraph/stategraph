@@ -12,7 +12,7 @@ create foreign table terrateam.dirspace_pull_request_locks (
   path text,
   pull_request uuid,
   workspace text
-) server terrateam_fdw options (schema_name 'public', table_name 'dirspace_pull_request_locks');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'dirspace_pull_request_locks');
 
 -- provider: shared
 drop foreign table if exists terrateam.drift_schedules;
@@ -26,14 +26,14 @@ create foreign table terrateam.drift_schedules (
   repo uuid,
   branch text,
   last_tried_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'drift_schedules');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'drift_schedules');
 
 -- provider: shared
 drop foreign table if exists terrateam.drift_work_manifests;
 create foreign table terrateam.drift_work_manifests (
   branch text,
   work_manifest uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'drift_work_manifests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'drift_work_manifests');
 
 -- provider: shared
 drop foreign table if exists terrateam.gate_approvals;
@@ -43,7 +43,7 @@ create foreign table terrateam.gate_approvals (
   sha text,
   pull_request uuid,
   token text
-) server terrateam_fdw options (schema_name 'public', table_name 'gate_approvals');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gate_approvals');
 
 -- provider: shared
 drop foreign table if exists terrateam.gates;
@@ -56,7 +56,7 @@ create foreign table terrateam.gates (
   pull_request uuid,
   name text,
   token text
-) server terrateam_fdw options (schema_name 'public', table_name 'gates');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gates');
 
 -- provider: github
 drop foreign table if exists terrateam.github_change_dirspaces;
@@ -68,7 +68,7 @@ create foreign table terrateam.github_change_dirspaces (
   workspace text,
   lock_policy text,
   branch_target text
-) server terrateam_fdw options (schema_name 'public', table_name 'github_change_dirspaces');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_change_dirspaces');
 
 -- provider: github
 drop foreign table if exists terrateam.github_installation_repositories;
@@ -79,7 +79,7 @@ create foreign table terrateam.github_installation_repositories (
   owner text,
   updated_at timestamptz,
   setup boolean
-) server terrateam_fdw options (schema_name 'public', table_name 'github_installation_repositories');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_installation_repositories');
 
 -- provider: github
 drop foreign table if exists terrateam.github_installations;
@@ -101,14 +101,14 @@ create foreign table terrateam.github_installations (
   installed_by text,
   uninstalled_by text,
   uninstalled_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'github_installations');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_installations');
 
 -- provider: github
 drop foreign table if exists terrateam.github_installations_map;
 create foreign table terrateam.github_installations_map (
   installation_id bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'github_installations_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_installations_map');
 
 -- provider: github
 drop foreign table if exists terrateam.github_pull_request_latest_unlocks;
@@ -116,7 +116,7 @@ create foreign table terrateam.github_pull_request_latest_unlocks (
   repository bigint,
   pull_number bigint,
   unlocked_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'github_pull_request_latest_unlocks');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_pull_request_latest_unlocks');
 
 -- provider: github
 drop foreign table if exists terrateam.github_pull_requests;
@@ -133,7 +133,7 @@ create foreign table terrateam.github_pull_requests (
   title text,
   username text,
   created_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'github_pull_requests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_pull_requests');
 
 -- provider: github
 drop foreign table if exists terrateam.github_pull_requests_map;
@@ -141,14 +141,14 @@ create foreign table terrateam.github_pull_requests_map (
   repository_id bigint,
   pull_number bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'github_pull_requests_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_pull_requests_map');
 
 -- provider: github
 drop foreign table if exists terrateam.github_repositories_map;
 create foreign table terrateam.github_repositories_map (
   repository_id bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'github_repositories_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_repositories_map');
 
 -- provider: github
 drop foreign table if exists terrateam.github_work_manifests;
@@ -173,7 +173,7 @@ create foreign table terrateam.github_work_manifests (
   repo_owner text,
   repo_name text,
   branch text
-) server terrateam_fdw options (schema_name 'public', table_name 'github_work_manifests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'github_work_manifests');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_change_dirspaces;
@@ -185,7 +185,7 @@ create foreign table terrateam.gitlab_change_dirspaces (
   workspace text,
   lock_policy text,
   branch_target text
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_change_dirspaces');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_change_dirspaces');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_installation_repositories;
@@ -197,7 +197,7 @@ create foreign table terrateam.gitlab_installation_repositories (
   owner text,
   updated_at timestamptz,
   setup boolean
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_installation_repositories');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_installation_repositories');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_installations;
@@ -211,14 +211,14 @@ create foreign table terrateam.gitlab_installations (
   trial_ends_at timestamptz,
   uninstalled_by text,
   uninstalled_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_installations');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_installations');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_installations_map;
 create foreign table terrateam.gitlab_installations_map (
   installation_id bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_installations_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_installations_map');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_pull_request_latest_unlocks;
@@ -226,7 +226,7 @@ create foreign table terrateam.gitlab_pull_request_latest_unlocks (
   repository bigint,
   pull_number bigint,
   unlocked_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_pull_request_latest_unlocks');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_pull_request_latest_unlocks');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_pull_requests;
@@ -242,7 +242,7 @@ create foreign table terrateam.gitlab_pull_requests (
   state text,
   title text,
   username text
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_pull_requests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_pull_requests');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_pull_requests_map;
@@ -250,14 +250,14 @@ create foreign table terrateam.gitlab_pull_requests_map (
   repository_id bigint,
   pull_number bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_pull_requests_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_pull_requests_map');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_repositories_map;
 create foreign table terrateam.gitlab_repositories_map (
   repository_id bigint,
   core_id uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_repositories_map');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_repositories_map');
 
 -- provider: gitlab
 drop foreign table if exists terrateam.gitlab_work_manifests;
@@ -282,7 +282,7 @@ create foreign table terrateam.gitlab_work_manifests (
   repo_owner text,
   repo_name text,
   branch text
-) server terrateam_fdw options (schema_name 'public', table_name 'gitlab_work_manifests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'gitlab_work_manifests');
 
 -- provider: shared
 drop foreign table if exists terrateam.plans;
@@ -292,14 +292,14 @@ create foreign table terrateam.plans (
   workspace text,
   has_changes boolean,
   created_at timestamptz
-) server terrateam_fdw options (schema_name 'public', table_name 'plans');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'plans');
 
 -- provider: shared
 drop foreign table if exists terrateam.pull_request_stacks;
 create foreign table terrateam.pull_request_stacks (
   pull_request uuid,
   stacks jsonb
-) server terrateam_fdw options (schema_name 'public', table_name 'pull_request_stacks');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'pull_request_stacks');
 
 -- provider: shared
 drop foreign table if exists terrateam.repo_configs;
@@ -311,7 +311,7 @@ create foreign table terrateam.repo_configs (
   kind text,
   repo uuid,
   branch text
-) server terrateam_fdw options (schema_name 'public', table_name 'repo_configs');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'repo_configs');
 
 -- provider: shared
 drop foreign table if exists terrateam.work_manifest_dirspaceflows;
@@ -320,7 +320,7 @@ create foreign table terrateam.work_manifest_dirspaceflows (
   work_manifest uuid,
   workflow_idx smallint,
   workspace text
-) server terrateam_fdw options (schema_name 'public', table_name 'work_manifest_dirspaceflows');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'work_manifest_dirspaceflows');
 
 -- provider: shared
 drop foreign table if exists terrateam.work_manifest_results;
@@ -329,7 +329,7 @@ create foreign table terrateam.work_manifest_results (
   success boolean,
   work_manifest uuid,
   workspace text
-) server terrateam_fdw options (schema_name 'public', table_name 'work_manifest_results');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'work_manifest_results');
 
 -- provider: shared
 drop foreign table if exists terrateam.workflow_step_outputs;
@@ -342,4 +342,4 @@ create foreign table terrateam.workflow_step_outputs (
   step text,
   success boolean,
   work_manifest uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'workflow_step_outputs');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'workflow_step_outputs');

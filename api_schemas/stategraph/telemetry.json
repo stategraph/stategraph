@@ -2,6 +2,93 @@
   "$ref": "#/definitions/sgc_event",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "server_event": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "description": "At least one apply has run on this server.",
+          "type": "boolean"
+        },
+        "edition": {
+          "description": "Edition of the server build.",
+          "enum": [
+            "oss",
+            "ee"
+          ],
+          "type": "string"
+        },
+        "event": {
+          "description": "\"start\" when the server starts, \"ping\" once an hour.",
+          "enum": [
+            "start",
+            "ping"
+          ],
+          "type": "string"
+        },
+        "github_app_configured": {
+          "description": "A GitHub App is configured.",
+          "type": "boolean"
+        },
+        "github_app_hash": {
+          "description": "MD5 hex digest of the GitHub App id. Absent when no GitHub App is configured.",
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "github_installed": {
+          "description": "The GitHub App is installed on at least one account.",
+          "type": "boolean"
+        },
+        "gitlab_configured": {
+          "description": "GitLab is configured.",
+          "type": "boolean"
+        },
+        "gitlab_installed": {
+          "description": "At least one GitLab group is connected.",
+          "type": "boolean"
+        },
+        "install_id": {
+          "description": "Random UUID that the server creates one time and stores in its database.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "planned": {
+          "description": "At least one plan has run on this server.",
+          "type": "boolean"
+        },
+        "server": {
+          "description": "Server program: \"stategraph-server\" or \"terrat\".",
+          "enum": [
+            "stategraph-server",
+            "terrat"
+          ],
+          "type": "string"
+        },
+        "user_limit_denials": {
+          "description": "Number of runs that the Open Source user limit denied since the previous event of this process.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "description": "Version of the server.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "applied",
+        "edition",
+        "event",
+        "github_app_configured",
+        "github_installed",
+        "gitlab_configured",
+        "gitlab_installed",
+        "install_id",
+        "planned",
+        "server",
+        "user_limit_denials",
+        "version"
+      ],
+      "type": "object"
+    },
     "sgc_event": {
       "additionalProperties": false,
       "properties": {

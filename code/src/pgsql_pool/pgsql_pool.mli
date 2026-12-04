@@ -20,6 +20,15 @@ module Metrics : sig
 end
 
 type err = [ `Pgsql_pool_error ]
+
+(** The error of an [on_connect] hook: an error of the database, or [`Pgsql_pool_on_connect_err]
+    when the hook refuses the connection for any other reason. *)
+type on_connect_err =
+  [ Pgsql_io.err
+  | `Pgsql_pool_on_connect_err of string
+  ]
+[@@deriving show]
+
 type t
 
 (** Create a pool which will create [Pgsql] connections with the given configuration. No connections
@@ -51,7 +60,7 @@ val create :
   ?tls_config:[ `Require of Otls.Tls_config.t | `Prefer of Otls.Tls_config.t ] ->
   ?passwd:string ->
   ?port:int ->
-  ?on_connect:(Pgsql_io.t -> (unit, Pgsql_io.err) result Abb.Future.t) ->
+  ?on_connect:(Pgsql_io.t -> (unit, on_connect_err) result Abb.Future.t) ->
   connect_timeout:float ->
   host:string ->
   user:string ->

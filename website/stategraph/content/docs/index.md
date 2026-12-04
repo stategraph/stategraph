@@ -14,9 +14,9 @@ Stategraph is infrastructure as code with a database underneath, and works with 
     <h3>Stategraph Cloud</h3>
     <p>Sign up, connect GitHub or GitLab, and run your first plan and apply from a pull request.</p>
   </a>
-  <a href="/docs/admin/self-hosting" class="docs-product-card">
-    <h3>Self-hosted</h3>
-    <p>Run Orchestration on Docker Compose, Kubernetes, Amazon ECS, or Google Cloud Run, as Open Source or Enterprise.</p>
+  <a href="/docs/get-started/quickstart/self-hosted" class="docs-product-card">
+    <h3>Self-hosted Open Source</h3>
+    <p>Run Stategraph Open Source with Docker Compose, connect GitHub, and run your first plan from a pull request.</p>
   </a>
 </div>
 

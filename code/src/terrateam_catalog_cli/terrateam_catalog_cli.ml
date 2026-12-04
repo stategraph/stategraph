@@ -164,7 +164,7 @@ let tables =
 drop foreign table if exists terrateam.%s;
 create foreign table terrateam.%s (
 %s
-) server terrateam_fdw options (schema_name 'public', table_name '%s');
+) server terrateam_fdw options (schema_name 'orchestration', table_name '%s');
 |}
         t.provider
         t.name

@@ -9,6 +9,8 @@ Run Stategraph Orchestration on your own infrastructure. Orchestration plans and
 
 ## Get started
 
+To go from nothing to a first plan on a pull request on one host, follow the [Open Source quickstart](/docs/get-started/quickstart/self-hosted).
+
 1. Deploy Stategraph with [Docker Compose](/docs/admin/self-hosting/docker-compose), [Kubernetes](/docs/admin/self-hosting/kubernetes), [Amazon ECS](/docs/admin/self-hosting/ecs), or [Google Cloud Run](/docs/admin/self-hosting/cloud-run).
 2. Open the console, and create the first admin account on the setup screen.
 3. [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) from the **Get Started** page.
@@ -22,7 +24,6 @@ Stategraph comes in two editions. They are the same server, in two images:
 |---|---|---|
 | Image | `ghcr.io/stategraph/stategraph-server-oss` | `ghcr.io/stategraph/stategraph-server` |
 | Includes | Orchestration: plans and applies from pull requests, policy checks, cost estimates in pull requests, and drift detection | Orchestration with the Enterprise features, and Infrastructure as a Database with state cost and security scanning |
-| Users | Up to 3 active users per month per GitHub or GitLab installation | No limit |
 | License | MPL-2.0, no key | Commercial. A license key completes the first-time setup, and the server checks it at each start afterwards: set `STATEGRAPH_LICENSE_KEY`, or enter the key on the setup screen |
 
 The pages of this section use the Open Source image. For Enterprise, use `ghcr.io/stategraph/stategraph-server` instead, and add the license key. See [Editions](/docs/get-started/editions) for the features of each edition.

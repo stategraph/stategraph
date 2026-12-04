@@ -1052,6 +1052,50 @@ let tap_aborted_from_outside =
       Oth.Assert.true_ (Fut.state fut = `Aborted);
       Oth.Assert.true_ (Fut.state (Fut.Promise.future p) = `Aborted))
 
+let when_some_some =
+  Oth.test ~desc:"when_some runs the function on the value of Some" ~name:"when_some some" (fun _ ->
+      let dummy_state = Abb_fut.State.create () in
+      let seen = ref None in
+      let fut =
+        Fut_comb.when_some (Some 42) (fun v ->
+            seen := Some v;
+            Fut.return ())
+      in
+      ignore (Fut.run_with_state fut dummy_state);
+      Oth.Assert.true_ (!seen = Some 42);
+      Oth.Assert.true_ (Fut.state fut = `Det ()))
+
+let when_some_none =
+  Oth.test ~desc:"when_some does not run the function on None" ~name:"when_some none" (fun _ ->
+      let dummy_state = Abb_fut.State.create () in
+      let ran = ref false in
+      let fut =
+        Fut_comb.when_some None (fun _ ->
+            ran := true;
+            Fut.return ())
+      in
+      ignore (Fut.run_with_state fut dummy_state);
+      Oth.Assert.true_ (not !ran);
+      Oth.Assert.true_ (Fut.state fut = `Det ()))
+
+let when_some_result =
+  Oth.test
+    ~desc:"Infix_result_monad.when_some runs the function on Some, and determines to Ok () on None"
+    ~name:"when_some result"
+    (fun _ ->
+      let dummy_state = Abb_fut.State.create () in
+      let some =
+        Fut_comb.Infix_result_monad.when_some (Some 42) (fun v ->
+            Fut.return (if v = 42 then Ok () else Error "wrong value"))
+      in
+      let none =
+        Fut_comb.Infix_result_monad.when_some None (fun _ -> Fut.return (Error "ran on None"))
+      in
+      ignore (Fut.run_with_state some dummy_state);
+      ignore (Fut.run_with_state none dummy_state);
+      Oth.Assert.true_ (Fut.state some = `Det (Ok ()));
+      Oth.Assert.true_ (Fut.state none = `Det (Ok ())))
+
 let () =
   Oth.(
     run
@@ -1110,4 +1154,7 @@ let () =
             while_finite_tries;
             while_stops_immediately;
             retry_over_while_;
+            when_some_some;
+            when_some_none;
+            when_some_result;
           ]))
