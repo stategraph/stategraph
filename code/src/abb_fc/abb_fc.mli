@@ -181,6 +181,12 @@ module Make (Fut : Abb_intf.Future.S) : sig
        [whenM]}. *)
   val when_m : bool Fut.t -> (unit -> unit Fut.t) -> unit Fut.t
 
+  (** [when_some opt f] runs [f v] if [opt] is [Some v], otherwise returns a future determined to
+      [()]. Equivalent to Haskell's
+      {{:https://hackage-content.haskell.org/package/extra-1.8.1/docs/Control-Monad-Extra.html#v:whenJust}
+       [whenJust]}. *)
+  val when_some : 'a option -> ('a -> unit Fut.t) -> unit Fut.t
+
   (** [when_err f] is a [>>=] continuation over a result: an [Ok] becomes a future determined to
       [()], and an [Error e] runs [f e]. Use it when only the error needs handling, so the call
       reads as one sequential line. *)
@@ -242,6 +248,12 @@ module Make (Fut : Abb_intf.Future.S) : sig
         {{:https://hackage-content.haskell.org/package/extra-1.8.1/docs/Control-Monad-Extra.html#v:whenM}
          [whenM]}. *)
     val when_m : (bool, 'c) t -> (unit -> (unit, 'c) t) -> (unit, 'c) t
+
+    (** [when_some opt f] runs [f v] if [opt] is [Some v], otherwise returns a future determined to
+        [Ok ()]. Equivalent to Haskell's
+        {{:https://hackage-content.haskell.org/package/extra-1.8.1/docs/Control-Monad-Extra.html#v:whenJust}
+         [whenJust]}. *)
+    val when_some : 'a option -> ('a -> (unit, 'c) t) -> (unit, 'c) t
   end
 
   (** Applicative for result types. Execute all futures and execute the given function or return the

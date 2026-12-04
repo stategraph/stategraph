@@ -3,9 +3,12 @@ type t = Pgsql_pool.t
 (** The TLS mode of the pools: TLS when the server offers it, without verification. *)
 val tls_config : unit -> Otls.Tls_config.t
 
-(** The pool of the orchestration database. Each connection sets
-    [search_path = orchestration, public]: PostgreSQL skips a schema of the path that does not
-    exist, so it supports the schema being either [public] or [orchestration].
+(** Set [search_path = orchestration, public] on the session. PostgreSQL skips a schema of the path
+    that does not exist, so it supports the schema being either [public] or [orchestration]. *)
+val set_orchestration_search_path : Pgsql_io.t -> (unit, [> Pgsql_io.err ]) result Abb.Future.t
+
+(** The pool of the orchestration database. Each connection sets the path of
+    {!set_orchestration_search_path}.
 
     The pool closes a connection that cannot set the path, and the {!Pgsql_pool.with_conn} that
     asked for it returns [`Pgsql_pool_error].

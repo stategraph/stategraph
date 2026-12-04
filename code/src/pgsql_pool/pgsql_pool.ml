@@ -7,6 +7,12 @@ exception Pgsql_pool_closed
 
 type err = [ `Pgsql_pool_error ] [@@deriving show]
 
+type on_connect_err =
+  [ Pgsql_io.err
+  | `Pgsql_pool_on_connect_err of string
+  ]
+[@@deriving show]
+
 module Metrics = struct
   type t = {
     num_conns : int;
@@ -72,7 +78,7 @@ module Server = struct
     num_conns : int;
     conns : Conn.t list;
     waiting : Waiting.t Queue.t;
-    on_connect : Pgsql_io.t -> (unit, Pgsql_io.err) result Abb.Future.t;
+    on_connect : Pgsql_io.t -> (unit, on_connect_err) result Abb.Future.t;
   }
 
   let ping_timeout = Duration.to_f (Duration.of_sec 5)
@@ -262,7 +268,7 @@ module Server = struct
             (* [on_connect] refused the connection: it is closed and not counted, and the caller
                gets the error of a connection that could not be created. *)
             Logs.err (fun m ->
-                m "ON_CONNECT : %s : %a" (Uuidm.to_string @@ Pgsql_io.id conn) Pgsql_io.pp_err err);
+                m "ON_CONNECT : %a : %a" Uuidm.pp (Pgsql_io.id conn) pp_on_connect_err err);
             Pgsql_io.destroy conn >>= fun () -> deliver_chan req (Error ()) >>= fun _ -> loop t chan
         )
     | `Ok (Error (#Pgsql_io.create_err as err)) ->

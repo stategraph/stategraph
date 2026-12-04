@@ -43,7 +43,7 @@
               "label": "Stategraph Cloud"
             },
             {
-              "href": "/docs/admin/self-hosting",
+              "page": "/docs/get-started/quickstart/self-hosted",
               "label": "Self-hosted"
             }
           ]

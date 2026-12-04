@@ -56,6 +56,8 @@ let set_search_path conn search_path =
     (CCString.concat ", " search_path)
   >>| fun _ -> ()
 
+let set_orchestration_search_path conn = set_search_path conn orchestration_search_path
+
 (* The timeouts and [settings] tune the connection: an error is logged, and the connection is still
    used. *)
 let apply_settings ?(settings = []) idle_tx_timeout lock_timeout conn =
@@ -91,9 +93,7 @@ let apply_settings ?(settings = []) idle_tx_timeout lock_timeout conn =
    Without [search_path], the connection keeps the default path. *)
 let on_connect ?settings ?search_path idle_tx_timeout lock_timeout conn =
   let open Abbs_fc.Infix_result_monad in
-  (match search_path with
-    | Some search_path -> set_search_path conn search_path
-    | None -> Abbs_fc.return_ok ())
+  when_some search_path (set_search_path conn)
   >>= fun () -> Abbs_fc.to_result (apply_settings ?settings idle_tx_timeout lock_timeout conn)
 
 let tls_config () =

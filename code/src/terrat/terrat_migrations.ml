@@ -185,6 +185,25 @@ let add_repo_tree_partitions mig =
     ~parent:"repo_tree_builds"
   >>| fun _ -> `Sync
 
+let rename_public_schema_to_orchestration_sql =
+  Mql_sql.read [%blob "migrations/2026-12-03-rename-public-schema-to-orchestration.sql"]
+
+(* The catalog gives the statements, and quotes each name in them with [format('%I')]: the objects
+   to move are those that the database holds. *)
+let rename_public_schema_to_orchestration { Migrate.config = _; storage = _; tx = db } =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    db
+    Pgsql_io.Typed_sql.(sql // Ret.text /^ rename_public_schema_to_orchestration_sql)
+    ~f:CCFun.id
+  >>= fun stmts ->
+  Abbs_fc.List_result.iter
+    ~f:(fun stmt ->
+      Logs.info (fun m -> m "Performing SQL operation: %s" stmt);
+      Pgsql_io.Prepared_stmt.execute db Pgsql_io.Typed_sql.(sql /^ Pgsql_io.clean_string stmt))
+    stmts
+  >>| fun () -> `Sync
+
 let migrations =
   [
     ("initial-tables", run_sql [%blob "migrations/2021-12-03-initial-tables.sql"]);
@@ -393,6 +412,7 @@ let migrations =
       run_sql [%blob "migrations/2026-11-19-add-installation-deletions.sql"] );
     ( "add-gitlab-installation-uninstalled",
       run_sql [%blob "migrations/2026-11-23-add-gitlab-installation-uninstalled.sql"] );
+    ("rename-public-schema-to-orchestration", rename_public_schema_to_orchestration);
   ]
 
 let run config storage = Mig.run { Migrate.config; storage; tx = () } migrations

@@ -5846,7 +5846,7 @@ module Comment = struct
         let post_classic_if_visible () =
           if N.classic_comment_visible notifications ~run ~success ~has_changes ~gates_or_denials
           then post_classic ()
-          else CCOption.map_or ~default:(Abbs_fc.return_ok ()) publish_stale stale
+          else Abbs_fc.Infix_result_monad.when_some stale publish_stale
         in
         if not unified then post_classic_if_visible ()
         else

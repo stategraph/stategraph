@@ -13,4 +13,4 @@ drop foreign table if exists terrateam.work_manifests;
 create foreign table terrateam.work_manifests (
   id uuid,
   repo uuid
-) server terrateam_fdw options (schema_name 'public', table_name 'work_manifests');
+) server terrateam_fdw options (schema_name 'orchestration', table_name 'work_manifests');

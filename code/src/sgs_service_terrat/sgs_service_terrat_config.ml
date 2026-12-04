@@ -70,6 +70,4 @@ let config { config; storage = _; watcher = _ } = config
 let storage { config = _; storage; watcher = _ } = storage
 let routes _ = []
 let wrap _ = CCFun.id
-
-let stop { config = _; storage = _; watcher } =
-  CCOption.map_or ~default:(Abb.Future.return ()) Abb.Future.abort watcher
+let stop { config = _; storage = _; watcher } = Abbs_fc.when_some watcher Abb.Future.abort

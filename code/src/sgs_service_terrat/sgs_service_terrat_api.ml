@@ -45,4 +45,4 @@ let routes { config; storage; infracost; nginx_metrics = _; session = _ } =
 let wrap { config = _; storage = _; infracost = _; nginx_metrics = _; session } = session
 
 let stop { config = _; storage = _; infracost = _; nginx_metrics; session = _ } =
-  CCOption.map_or ~default:(Abb.Future.return ()) Abb.Future.abort nginx_metrics
+  Abbs_fc.when_some nginx_metrics Abb.Future.abort

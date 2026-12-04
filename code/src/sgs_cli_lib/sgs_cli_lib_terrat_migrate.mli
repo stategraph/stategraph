@@ -4,10 +4,10 @@
     + creates the terrateam database when it does not exist. It does this check only when the
       maintenance database [postgres] accepts a connection, because hardened setups revoke it.
     + runs the Terrateam migrations on it.
-    + converges two roles on their privileges on the [public] schema. A role that does not exist is
-      created NOLOGIN; its LOGIN attribute and its password stay with the deployment. Each role
-      loses all of its privileges and gets them again in one transaction, so a reader never sees the
-      role without privileges. Concurrent runs take these transactions one at a time:
+    + converges two roles on their privileges on the [orchestration] schema. A role that does not
+      exist is created NOLOGIN; its LOGIN attribute and its password stay with the deployment. Each
+      role loses all of its privileges and gets them again in one transaction, so a reader never
+      sees the role without privileges. Concurrent runs take these transactions one at a time:
 
     - [stategraph_mql], the role of the read-only foreign data wrapper: the column-level SELECT of
       the catalog (code/src/sgs_terrateam_catalog/fdw_grants.sql), and SELECT (id, repo) on

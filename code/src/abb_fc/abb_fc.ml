@@ -298,6 +298,11 @@ module Make (Fut : Abb_intf.Future.S) = struct
   let when_ b f = if b then f () else unit
   let when_m mb f = mb >>= fun b -> when_ b f
 
+  let when_some opt f =
+    match opt with
+    | Some v -> f v
+    | None -> unit
+
   let when_err f = function
     | Ok _ -> unit
     | Error e -> f e
@@ -320,6 +325,11 @@ module Make (Fut : Abb_intf.Future.S) = struct
     let ( >>? ) t f = t >>= fun v -> Fut.return (f v)
     let when_ b f = if b then f () else Fut.return (Ok ())
     let when_m mb f = mb >>= fun b -> when_ b f
+
+    let when_some opt f =
+      match opt with
+      | Some v -> f v
+      | None -> Fut.return (Ok ())
   end
 
   module Infix_result_app = struct
