@@ -1,5 +1,5 @@
 (library
  (name abb_spawn)
- (libraries containers sln spawn unix)
+ (libraries containers sln unix)
  (preprocess
   (pps ppx_deriving.eq ppx_deriving.show)))

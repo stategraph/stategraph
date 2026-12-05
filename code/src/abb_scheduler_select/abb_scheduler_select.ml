@@ -6,6 +6,10 @@ module Native = struct
   type t = Unix.file_descr
 end
 
+(* The library's only re-export: a caller that starts a child process by hand reaches the raw
+   [fork]/[execve] helper through this module, so the rest of the package stays private. *)
+module Launcher = Abb_scheduler_select_launcher
+
 module Fd_map = CCMap.Make (struct
   type t = Unix.file_descr
 
@@ -1319,6 +1323,11 @@ module Socket = struct
   end
 end
 
+(* The signals this thread blocks. [SIG_BLOCK] with an empty list adds nothing, so this only reads.
+   The payload of [Process.spawn] runs on a pool thread, whose mask is the pool's, so the mask the
+   caller had at the call is read here and passed to the launcher. *)
+let current_sigmask () = Unix.sigprocmask ~mode:Unix.SIG_BLOCK []
+
 module Process = struct
   module Pid = struct
     type t = int
@@ -1369,13 +1378,11 @@ module Process = struct
 
   let spawn ~stdin ~stdout ~stderr init_args =
     let module P = Abb_intf.Process in
-    (* The payload runs on a pool thread, whose mask is the pool's and not the caller's, so the
-       mask the caller had at the call is read here and passed on. *)
-    let sigprocmask = (Unix.SIG_SETMASK, Abb_spawn.current_sigmask ()) in
+    let sigprocmask = (Unix.SIG_SETMASK, current_sigmask ()) in
     Thread.run (fun () ->
         try
           let pid =
-            Abb_spawn.create_process
+            Abb_scheduler_select_launcher.spawn
               ~sigprocmask
               ~cwd:init_args.P.cwd
               ~prog:init_args.P.exec_name
