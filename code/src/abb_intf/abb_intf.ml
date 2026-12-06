@@ -1071,9 +1071,7 @@ module type S = sig
         The signal mask of the child is the scheduler's to decide. A scheduler built on libuv starts
         every child with no signal blocked, because libuv resets the mask before [exec] and offers
         no option to pass one. The select scheduler routes the spawn through a pool thread and
-        passes on the mask the caller's thread had at the call; {!Abb_spawn.create_process} passes
-        the mask of the thread that calls it instead, and a caller that needs a different guarantee
-        must use it.
+        passes on the mask the caller's thread had at the call.
 
         @return on success, the handle to the running process *)
     val spawn :

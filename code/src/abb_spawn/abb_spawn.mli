@@ -1,58 +1,22 @@
-(** Spawning of a child process in a working directory of choice.
+(** The search of a program name on [PATH], and the record of why a child process did not start.
 
-    The [Unix] process functions cannot give a child process its own working directory. This library
-    fills that gap with the [spawn] library, which changes the directory in the child process before
-    the program starts. *)
+    A scheduler starts the child process itself. This library keeps the two rules that the start
+    must not lose: how a bare program name is found on [PATH], and how the failure to start a
+    program is described to a caller. *)
 
-(** [create_process ~cwd ~prog ~args ~env ~stdin ~stdout ~stderr] starts a new process and returns
-    its process id.
+(** [find_on_path ~env ~cwd prog] is the file that [prog] names. A [prog] that holds a slash, or an
+    absolute [prog], is answered unchanged and no search runs. A relative [prog] with no slash is
+    searched on [PATH] with the rules of {!Path_search}, and a relative or empty [PATH] entry
+    resolves against [cwd], or against the directory of this process when [cwd] is [None].
 
-    [args] is the full command line. Its first element is the name of the program, as in
-    [Unix.create_process].
+    A directory of this process that is gone raises nothing: the search then answers as if the
+    directory were ["."].
 
-    [env], when it is [Some env], is the full environment of the child process. It replaces the
-    environment of this process. When it is [None], the child process inherits the environment of
-    this process.
+    Raises [ENOENT] on [prog] when no [PATH] entry holds it, and [EACCES] on the last candidate that
+    has no execute bit. *)
+val find_on_path : env:(string * string) list option -> cwd:string option -> string -> string
 
-    [cwd] is the working directory of the child process. [None] runs it in the directory of this
-    process.
-
-    A [prog] that is relative and holds no slash is searched on [PATH]. The search uses [PATH] of
-    the child environment when [env] is [Some env], and [PATH] of this process when it is [None] —
-    the child process searches the [PATH] of its own environment, so the search must find the same
-    program. A relative or empty entry of [PATH] resolves against [cwd], or against the directory of
-    this process when [cwd] is [None]. A [prog] that holds a slash, or an absolute [prog], is not
-    searched. The search stops at the first file that carries the execute bit, the way [execvp]
-    does. When no [PATH] entry holds [prog], this process raises [ENOENT] on [prog]. When the
-    entries hold [prog] but none carries the execute bit, it raises [EACCES] on the last such file,
-    the error [execve] itself would answer.
-
-    The child process starts with the signal mask the [sigprocmask] pair names, a [SIG_SETMASK] set.
-    The default is the mask of the thread that calls this function, read with {!current_sigmask} at
-    the call, so the child sees the mask of the code that asked for the spawn. A caller that runs
-    this function on some other thread than its own — a scheduler's pool thread — passes the mask of
-    the thread its own caller was on instead. A text file with no [!#] line does not run through
-    [/bin/sh]: [Spawn.spawn] does not retry with the shell the way [execvp] does, and this library
-    does not add that retry.
-
-    Raises [Unix.Unix_error] when the child process cannot start. *)
-val create_process :
-  ?sigprocmask:Unix.sigprocmask_command * int list ->
-  cwd:string option ->
-  prog:string ->
-  args:string array ->
-  env:(string * string) list option ->
-  stdin:Unix.file_descr ->
-  stdout:Unix.file_descr ->
-  stderr:Unix.file_descr ->
-  unit ->
-  int
-
-(** [current_sigmask ()] is the list of the signals the thread that calls it has blocked, as the set
-    {!create_process}'s [sigprocmask] takes for [SIG_SETMASK]. *)
-val current_sigmask : unit -> int list
-
-(** The search of a bare program name on [PATH], with the rules of {!create_process}. *)
+(** The search of a bare program name on [PATH], with the rules of {!find_on_path}. *)
 module Path_search : sig
   (** The environment that gives the [PATH] of the search. *)
   type source =
@@ -76,8 +40,8 @@ module Path_search : sig
   }
   [@@deriving show, eq]
 
-  (** [run ~env ~dir prog] searches [prog] on the [PATH] that [env] gives, as {!create_process}
-      does. [dir] is the directory against which a relative or empty [PATH] entry resolves. *)
+  (** [run ~env ~dir prog] searches [prog] on the [PATH] that [env] gives, as {!find_on_path} does.
+      [dir] is the directory against which a relative or empty [PATH] entry resolves. *)
   val run : env:(string * string) list option -> dir:string -> string -> t
 end
 
@@ -110,3 +74,13 @@ end
 (** A child process that did not start. [Printexc.to_string] renders it with
     {!Spawn_error.to_string}. *)
 exception Spawn_failed of Spawn_error.t
+
+(** [resolve ~prog ~env ~cwd] is {!find_on_path} with its two lookup failures answered as
+    {!Spawn_error} records of [ENOENT] and [EACCES]: the record names [prog], [env] and [cwd], so
+    the caller reads which lookup failed and not only the errno. The lookup runs once, in this
+    process. *)
+val resolve :
+  prog:string ->
+  env:(string * string) list option ->
+  cwd:string option ->
+  (string, Spawn_error.t) result

@@ -1,3 +1,26 @@
-(tests
- (names test)
+(test
+ (name test)
+ (modules test)
  (libraries abb_scheduler_select abb_test oth))
+
+(test
+ (name spawn)
+ (modules spawn)
+ (libraries
+  abb_intf
+  abb_spawn
+  abb_scheduler_select
+  abb_test
+  containers
+  oth
+  oth_abb
+  unix))
+
+; spawn_mask reads /proc/self/status, and macOS has no procfs, so it runs on Linux only.
+
+(test
+ (name spawn_mask)
+ (modules spawn_mask)
+ (libraries abb_intf abb_scheduler_select abb_test containers oth unix)
+ (enabled_if
+  (= %{system} linux)))

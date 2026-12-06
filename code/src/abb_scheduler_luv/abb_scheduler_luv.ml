@@ -51,9 +51,10 @@ let () =
     | _ -> None)
 
 (* The dispatch answers [`EAGAIN] and [`ENOMEM] before this table sees them, so they are not listed.
-   libuv searches [PATH] with the rules of [Abb_spawn], except that its default [PATH] is
-   "/usr/bin:/bin": the same directories in the other order. The search runs only on this failure
-   path, on the loop domain, and blocks it for the time of its [stat] calls. *)
+   The parent resolves the program with [Abb_spawn.find_on_path] before the spawn, so this table now
+   explains only the failures that the [execve] itself reports. The lookup runs on the loop domain,
+   on the success path, and blocks it for one [stat] per [PATH] entry. Its default [PATH] is
+   "/bin:/usr/bin". *)
 let spawn_err ~prog ~env ~cwd err =
   match unix_error_of_luv err with
   | Some errno -> Abb_spawn.Spawn_failed (Abb_spawn.Spawn_error.make ~errno ~prog ~env ~cwd)
@@ -406,7 +407,9 @@ module Op_queue = struct
         Luv.Process.inherit_fd ~fd ~from_parent_fd:(unsafe_int_of_file_descr parent_fd) ())
       [ (Luv.Process.stdin, stdin); (Luv.Process.stdout, stdout); (Luv.Process.stderr, stderr) ]
 
-  let spawn_process el s ~id ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit =
+  (* [start] is the program to start: the absolute path that the lookup answered, or the caller's
+     path unchanged. [prog] is the program as the caller named it, which a failure reports. *)
+  let spawn_process el s ~id ~start ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit =
     match
       Luv.Process.spawn
         ~loop:el.El.loop
@@ -414,7 +417,7 @@ module Op_queue = struct
         ?environment:env
         ~redirect
         ~on_exit
-        prog
+        start
         args
     with
     | Ok handle ->
@@ -451,6 +454,27 @@ module Op_queue = struct
         match probe_cwd dir with
         | Ok () -> recheck_spawn_cwd dir (spawn ())
         | Error exn -> Error (`Unexpected exn))
+
+  (* [Abb_spawn.resolve] resolves a bare [prog] and answers a [prog] that holds a slash unchanged. A
+     failure of the lookup becomes the [Spawn_failed] shape that [sgc] classifies as
+     [Program_not_found_err]. It is answered, never raised: nothing in [dispatch] catches a raise,
+     and the default libuv handler ends the process on one.
+
+     The lookup runs here, before [spawn_in_cwd], so that a lookup [ENOENT] never reaches
+     [recheck_spawn_cwd], which rewrites that shape to a [chdir] failure. That ordering is
+     load-bearing, and the "lookup failure wins over a bad cwd" case pins it.
+
+     The cost is an unmeasured trade. libuv's child used to run [execvp] off the loop domain, so this
+     process paid a search only on the failure path inside [Spawn_error.make]. Now it pays one
+     [stat] and at most one [access] per [PATH] entry on the loop domain for every [Op.Spawn], and
+     pays it again on failure. Two alternatives are named and not taken: classify only on the
+     failure path, which sends a lookup [ENOENT] to [recheck_spawn_cwd] for a missing program and a
+     missing [cwd] and so changes that case; and run the lookup on a pool thread, which changes when
+     the failure is observed. [probe_cwd] charges the same cost for a [cwd] that is [Some dir]. *)
+  let resolve_spawn_prog ~prog ~env ~cwd =
+    match Abb_spawn.resolve ~prog ~env ~cwd with
+    | Ok resolved -> Ok resolved
+    | Error err -> Error (`Unexpected (Abb_spawn.Spawn_failed err))
 
   let dispatch el op =
     let s = op.Op.state in
@@ -536,10 +560,24 @@ module Op_queue = struct
       ->
         if Atomic.get s.Op.aborted then ()
         else
-          let redirect = spawn_redirects ~stdin ~stdout ~stderr in
           let result =
-            spawn_in_cwd cwd (fun () ->
-                spawn_process el s ~id ~prog ~args ~env ~cwd ~redirect ~on_exit ~resolve_exit)
+            CCResult.flat_map
+              (fun start ->
+                let redirect = spawn_redirects ~stdin ~stdout ~stderr in
+                spawn_in_cwd cwd (fun () ->
+                    spawn_process
+                      el
+                      s
+                      ~id
+                      ~start
+                      ~prog
+                      ~args
+                      ~env
+                      ~cwd
+                      ~redirect
+                      ~on_exit
+                      ~resolve_exit))
+              (resolve_spawn_prog ~prog ~env ~cwd)
           in
           run_callback el op (fun () -> on_spawn result)
 

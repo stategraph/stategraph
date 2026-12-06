@@ -13,4 +13,7 @@
   unix
   ppx_deriving)
  (preprocess
-  (pps ppx_deriving.ord)))
+  (pps ppx_deriving.ord))
+ (foreign_stubs
+  (language c)
+  (names abb_scheduler_select_launcher_stubs)))

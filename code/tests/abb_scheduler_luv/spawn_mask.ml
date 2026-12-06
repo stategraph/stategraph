@@ -1,10 +1,10 @@
 (* The signal mask of a child the luv scheduler starts.
 
-   [Abb_spawn.create_process] passes the mask of the calling thread to the child, and
-   [code/tests/abb_spawn/test.ml] pins that. The luv scheduler cannot: it calls
+   The select scheduler passes the mask of the calling thread to its child, and
+   [code/tests/abb_scheduler_select/spawn_mask.ml] pins that. The luv scheduler cannot: it calls
    [Luv.Process.spawn], whose child libuv starts with every signal unblocked, and libuv has no
    option to pass a mask. This test pins the behaviour so a later change cannot move it silently,
-   and so the difference from [Abb_spawn] is written down rather than assumed. *)
+   and so the difference from the select scheduler is written down rather than assumed. *)
 module Abb = Abb_scheduler_luv
 module Oth_abb = Abb_test_oth.Make (Abb)
 

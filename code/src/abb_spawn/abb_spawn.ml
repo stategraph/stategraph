@@ -65,12 +65,18 @@ let search_dir cwd =
   let dir = CCOption.get_or ~default:(Sys.getcwd ()) cwd in
   if Filename.is_relative dir then Filename.concat (Sys.getcwd ()) dir else dir
 
-let find_on_path ~env ~dir prog =
-  let module P = Path_search in
-  match (P.run ~env ~dir prog).P.hit with
-  | P.Executable file -> file
-  | P.Not_executable file -> raise (Unix.Unix_error (Unix.EACCES, "execve", file))
-  | P.Not_found -> raise (Unix.Unix_error (Unix.ENOENT, "execve", prog))
+(* A directory of this process that is gone raises [Sys_error] on [Sys.getcwd]. The search only
+   explains a failure, so a total answer is what both callers want. *)
+let search_dir_or cwd = try search_dir cwd with Sys_error _ -> CCOption.get_or ~default:"." cwd
+
+let find_on_path ~env ~cwd prog =
+  if not (is_searched prog) then prog
+  else
+    let module P = Path_search in
+    match (P.run ~env ~dir:(search_dir_or cwd) prog).P.hit with
+    | P.Executable file -> file
+    | P.Not_executable file -> raise (Unix.Unix_error (Unix.EACCES, "execve", file))
+    | P.Not_found -> raise (Unix.Unix_error (Unix.ENOENT, "execve", prog))
 
 module Spawn_error = struct
   type t = {
@@ -84,9 +90,7 @@ module Spawn_error = struct
   [@@deriving show, eq]
 
   let make ~errno ~prog ~env ~cwd =
-    (* The search only explains a failure, so a working directory of this process that is gone
-       must not raise here: its relative entries then find nothing. *)
-    let dir = try search_dir cwd with Sys_error _ -> CCOption.get_or ~default:"." cwd in
+    let dir = search_dir_or cwd in
     let search = if is_searched prog then Some (Path_search.run ~env ~dir prog) else None in
     { errno; prog; cwd; search }
 
@@ -124,36 +128,10 @@ let () =
     | Spawn_failed err -> Some (Spawn_error.to_string err)
     | _ -> None)
 
-let env_strings env = CCList.map (fun (k, v) -> CCString.concat "=" [ k; v ]) env
-
-(* The signals this thread blocks. [SIG_BLOCK] with an empty list adds nothing, so this only reads.
-   [Spawn.spawn] unblocks every signal in the child unless it is told otherwise; giving it this mask
-   is what "the child inherits the mask of the caller" means. *)
-let current_sigmask () = Unix.sigprocmask Unix.SIG_BLOCK []
-
-(* One path for both arms. [Spawn.spawn] takes the working directory itself, so a caller that gives
-   none needs no separate implementation, and the program is resolved once, here, for both. *)
-let create_process
-    ?(sigprocmask = (Unix.SIG_SETMASK, current_sigmask ()))
-    ~cwd
-    ~prog
-    ~args
-    ~env
-    ~stdin
-    ~stdout
-    ~stderr
-    () =
-  let prog = if is_searched prog then find_on_path ~env ~dir:(search_dir cwd) prog else prog in
-  Spawn.spawn
-    ?cwd:(CCOption.map (fun dir -> Spawn.Working_dir.Path dir) cwd)
-    ?env:(CCOption.map (fun env -> Spawn.Env.of_list (env_strings env)) env)
-    ~sigprocmask
-      (* [vfork] from a pool thread of a multithreaded process is undefined, and this is the only
-       [Spawn.spawn] call of the repository, so the backend is fixed here. *)
-    ~unix_backend:Spawn.Unix_backend.Fork
-    ~prog
-    ~argv:(CCArray.to_list args)
-    ~stdin
-    ~stdout
-    ~stderr
-    ()
+(* [find_on_path] reports its two failures as [Unix_error] so that a caller which must not raise can
+   read the raw errno. Both schedulers turn those two failures into the same [Spawn_error] record,
+   so the mapping lives here once. The catch is wide because [find_on_path] raises nothing else. *)
+let resolve ~prog ~env ~cwd =
+  match find_on_path ~env ~cwd prog with
+  | resolved -> Ok resolved
+  | exception Unix.Unix_error (errno, _fn, _arg) -> Error (Spawn_error.make ~errno ~prog ~env ~cwd)
