@@ -1616,7 +1616,6 @@ module List_members = struct
     type t = {
       cursor : string option; [@default None]
       limit : int; [@default 25]
-      role : string option; [@default None]
       search : string option; [@default None]
       tenant_id : string;
     }
@@ -1633,7 +1632,6 @@ module List_members = struct
     /% Path.uuid
     / "members"
     /? option (string "search")
-    /? option (string "role")
     /? option (string "cursor")
     /? option_default 25 (int "limit")
 
@@ -1679,7 +1677,6 @@ module List_members = struct
          let open Parameters in
          [
            ("search", Var (params.search, Option String));
-           ("role", Var (params.role, Option String));
            ("cursor", Var (params.cursor, Option String));
            ("limit", Var (params.limit, Int));
          ])

@@ -10,9 +10,7 @@ let encode_cursor tenant_member =
     ~timestamp:tenant_member.Sgs_tenant.Member.joined_at
     ~id:tenant_member.Sgs_tenant.Member.id
 
-(* TODO: filter the members by [search] (name or email) and [role]; the API reserves both
-   parameters, and they are ignored until then. *)
-let run _config storage tenant _search _role cursor limit =
+let run _config storage tenant ~search ~cursor ~limit =
   Sgs_user_session.with_user
     ~caps:(Sgs_user_session.Caps.manages_tenant_members (Uuidm.to_string (Sgs_tenant.id tenant)))
     ~f:(fun user ->
@@ -23,12 +21,13 @@ let run _config storage tenant _search _role cursor limit =
           Pgsql_pool.with_conn storage ~f:(fun db ->
               let open Abbs_fc.Infix_result_monad in
               Sgs_tenant.enforce_user user tenant db
-              >>= fun () -> Sgs_tenant.list_users ?cursor ~limit tenant db)
+              (* One row more than [limit] is fetched: when this row comes back, it means that
+                 another page follows. *)
+              >>= fun () -> Sgs_tenant.list_users ?search ?cursor ~limit:(limit + 1) tenant db)
           >>= function
-          | Ok (members, total_count) ->
-              (* A full page means there may be more; the next cursor is the last row's (join time,
-                 id), the key select_tenant_users.sql orders and pages by. *)
-              let has_more = CCList.length members = limit in
+          | Ok (rows, total_count) ->
+              let members = CCList.take limit rows in
+              let has_more = CCList.length rows > limit in
               let next_cursor =
                 if has_more then CCOption.map encode_cursor (CCList.last_opt members) else None
               in

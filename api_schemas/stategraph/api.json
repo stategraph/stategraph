@@ -4088,7 +4088,7 @@
             "type": "string"
           },
           "total_count": {
-            "description": "The tenant's total number of active members, the same on every page (independent of `cursor`).",
+            "description": "The number of the tenant's active members that match `search` (all of them when it is omitted), the same on every page (independent of `cursor`).",
             "type": "integer"
           }
         },
@@ -10260,18 +10260,9 @@
             }
           },
           {
-            "description": "Reserved for filtering members by name or email. Not yet honored by the server -- currently ignored.",
+            "description": "Case-insensitive substring match against a member's name or email. Every character matches itself: there are no wildcards. Omit for no filtering.",
             "in": "query",
             "name": "search",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Reserved for filtering members by role. Not yet honored by the server -- currently ignored.",
-            "in": "query",
-            "name": "role",
             "required": false,
             "schema": {
               "type": "string"

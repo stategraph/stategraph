@@ -87,12 +87,16 @@ val remove_user : 'b t -> 'a Sgs_user.t -> Pgsql_io.t -> (unit, [> err ]) result
 
 val list_by_user : 'a Sgs_user.t -> Pgsql_io.t -> (stored t list, [> err ]) result Abb.Future.t
 
-(** [list_users ?cursor ~limit t db] pages this tenant's active members, oldest membership first,
-    and returns the page along with the tenant's total active member count.
+(** [list_users ?search ?cursor ~limit t db] pages this tenant's active members, oldest membership
+    first, and returns the page along with the number of members that match, on every page.
+
+    [search] keeps the members whose name or email contains it, ignoring case. It is a literal
+    substring: no character of it is a wildcard.
 
     [cursor] is the [(joined_at, id)] of the last row of the previous page — the full sort key, so
     members who joined in the same instant are not skipped or repeated across a page boundary. *)
 val list_users :
+  ?search:string ->
   ?cursor:string * Uuidm.t ->
   limit:int ->
   'a t ->

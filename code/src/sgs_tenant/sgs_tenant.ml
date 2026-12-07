@@ -217,6 +217,7 @@ module Sql = struct
       Ret.bigint
       /^ select_tenant_users_sql
       /% Var.uuid "tenant_id"
+      /% Var.(option (text "search"))
       /% Var.(option (text "cursor"))
       /% Var.(option (uuid "cursor_id"))
       /% Var.smallint "limit")
@@ -422,7 +423,7 @@ let find_member t user_id db =
   Pgsql_io.Prepared_stmt.fetch db (Sql.select_tenant_member ()) ~f:(member_of_row t) t.id user_id
   >>| fun rows -> CCList.head_opt rows
 
-let list_users ?cursor ~limit t db =
+let list_users ?search ?cursor ~limit t db =
   let open Abbs_fc.Infix_result_monad in
   (* The cursor is the (join time, user id) of the last row of the previous page -- the full sort key,
      so members who joined in the same instant are split cleanly across a page boundary. *)
@@ -437,12 +438,13 @@ let list_users ?cursor ~limit t db =
     ~f:(fun id name email type_ avatar_url capabilities joined_at total_count ->
       (member_of_row t id name email type_ avatar_url capabilities joined_at, total_count))
     t.id
+    search
     cursor_joined_at
     cursor_id
     limit
   >>| fun rows ->
-  (* The windowed total repeats on every row, so any row carries it; an empty page means the tenant
-     has no members left to show. *)
+  (* The total repeats on every row, so any row carries it; an empty page means no matching member
+     is left to show. *)
   let total = CCOption.map_or ~default:0 (fun (_, n) -> Int64.to_int n) (CCList.head_opt rows) in
   (CCList.map fst rows, total)
 

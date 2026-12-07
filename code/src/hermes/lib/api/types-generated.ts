@@ -3423,7 +3423,7 @@ export interface components {
             members: components["schemas"]["tenant-member"][];
             /** @description Opaque cursor to pass as `cursor` to fetch the next page. Present only when `has_more` is true. */
             next_cursor?: string;
-            /** @description The tenant's total number of active members, the same on every page (independent of `cursor`). */
+            /** @description The number of the tenant's active members that match `search` (all of them when it is omitted), the same on every page (independent of `cursor`). */
             total_count: number;
         };
         /** @description What a tenant's states hold, broken down by resource type. One entry per state and resource type, carrying both how many resources of that type the state declares and how many instances of them are deployed, plus the totals across every entry. `total_instances` is the tenant's full instance count; `total_resources` is not the tenant's full resource count, because a resource type with nothing deployed has no entry and so contributes to neither number. */
@@ -8132,10 +8132,8 @@ export interface operations {
     "tenants/list-members": {
         parameters: {
             query?: {
-                /** @description Reserved for filtering members by name or email. Not yet honored by the server -- currently ignored. */
+                /** @description Case-insensitive substring match against a member's name or email. Every character matches itself: there are no wildcards. Omit for no filtering. */
                 search?: string;
-                /** @description Reserved for filtering members by role. Not yet honored by the server -- currently ignored. */
-                role?: string;
                 /** @description Opaque pagination cursor from a previous response's `next_cursor`. Omit for the first page. */
                 cursor?: string;
                 /** @description Maximum number of members to return (default 25, clamped to the server's maximum). */
