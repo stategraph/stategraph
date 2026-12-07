@@ -16,17 +16,18 @@ To go from nothing to a first plan on a pull request on one host, follow the [Op
 3. [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) from the **Get Started** page.
 4. Set up your first repository from the same page, and open a pull request.
 
+## Choose a deployment
+
+- [Docker Compose](/docs/admin/self-hosting/docker-compose): one host, with PostgreSQL included. The quickest path and the reference setup.
+- [Kubernetes](/docs/admin/self-hosting/kubernetes): the Helm chart, with an ingress and an external PostgreSQL.
+- [Amazon ECS](/docs/admin/self-hosting/ecs): Fargate behind an Application Load Balancer, with RDS, from a Terraform module.
+- [Google Cloud Run](/docs/admin/self-hosting/cloud-run): a serverless service, with Cloud SQL through the Auth Proxy sidecar.
+
 ## Editions
 
-Stategraph comes in two editions. They are the same server, in two images:
+The pages of this section use the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. It is MPL-2.0 licensed and needs no key.
 
-| | Open Source | Enterprise |
-|---|---|---|
-| Image | `ghcr.io/stategraph/stategraph-server-oss` | `ghcr.io/stategraph/stategraph-server` |
-| Includes | Orchestration: plans and applies from pull requests, policy checks, cost estimates in pull requests, and drift detection | Orchestration with the Enterprise features, and Infrastructure as a Database with state cost and security scanning |
-| License | MPL-2.0, no key | Commercial. A license key completes the first-time setup, and the server checks it at each start afterwards: set `STATEGRAPH_LICENSE_KEY`, or enter the key on the setup screen |
-
-The pages of this section use the Open Source image. For Enterprise, use `ghcr.io/stategraph/stategraph-server` instead, and add the license key. See [Editions](/docs/get-started/editions) for the features of each edition.
+For Enterprise, use `ghcr.io/stategraph/stategraph-server`, and add the license key: set `STATEGRAPH_LICENSE_KEY`, or enter the key on the setup screen. The key completes the first-time setup, and the server checks it at each start afterwards. See [Editions](/docs/get-started/editions) for the features of each edition.
 
 ## What you need
 
@@ -37,13 +38,6 @@ The pages of this section use the Open Source image. For Enterprise, use `ghcr.i
 - A reverse proxy, an ingress, or a load balancer that terminates TLS in front of the container.
 
 Plans and applies run in your CI, on GitHub Actions or GitLab CI/CD, on hosted or [private runners](/docs/orchestration/security/private-runners). The Enterprise container also includes the `stategraph` CLI at `/usr/local/bin/stategraph`, to run by hand or from a runner.
-
-## Choose a deployment
-
-- [Docker Compose](/docs/admin/self-hosting/docker-compose): one host, with PostgreSQL included. The quickest path and the reference setup.
-- [Kubernetes](/docs/admin/self-hosting/kubernetes): the Helm chart, with an ingress and an external PostgreSQL.
-- [Amazon ECS](/docs/admin/self-hosting/ecs): Fargate behind an Application Load Balancer, with RDS, from a Terraform module.
-- [Google Cloud Run](/docs/admin/self-hosting/cloud-run): a serverless service, with Cloud SQL through the Auth Proxy sidecar.
 
 ## Ports
 

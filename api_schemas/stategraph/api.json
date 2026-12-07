@@ -12461,7 +12461,7 @@
             }
           },
           {
-            "description": "Case-insensitive substring match against a user's name or email. Omit for no filtering.",
+            "description": "Case-insensitive substring match against a user's name or email. Every character matches itself: there are no wildcards. Omit for no filtering.",
             "in": "query",
             "name": "search",
             "required": false,

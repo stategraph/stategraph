@@ -171,7 +171,7 @@ stategraph user list [--search <text>] [--type user|api|system]
 
 | Flag | Description |
 |------|-------------|
-| `--search <text>` | Case-insensitive substring match against a user's name or email. |
+| `--search <text>` | Case-insensitive substring match against a user's name or email. Every character matches itself: there are no wildcards. |
 | `--type <type>` | Only users of this type: `user`, `api`, or `system`. |
 
 The command reads every page of results, so the output holds every matching user. When no user matches, the table prints nothing and the JSON is `[]`.

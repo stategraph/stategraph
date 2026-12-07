@@ -118,4 +118,4 @@ The server accepts requests with no `Origin` header, which is what coding agents
 ## Next steps
 
 - [Guardrails](/docs/ai/guardrails): limit what the token of an agent can do
-- [Docs for agents](/docs/ai/docs-for-agents): the docs as Markdown for agents without MCP
+- [Docs as Markdown](/docs/get-started/agents#docs-as-markdown): the docs for agents without MCP

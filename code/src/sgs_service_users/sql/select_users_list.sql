@@ -18,6 +18,13 @@
 -- The three $rule_* arrays are the columns of one table and are always the same length, being
 -- built from a single list on the OCaml side.  unnest() pads a short array with NULLs rather than
 -- failing, so that invariant matters.
+--
+-- $search keeps the users whose name or email contains it, ignoring case.  strpos is a plain
+-- substring test: every character of $search stands for itself, so `%`, `_` or `\` match only
+-- themselves, where ILIKE would give them a special meaning.
+--
+-- matching holds every filter except the cursor, and both the page and its total_count read it:
+-- the count is the same on every page, and it counts exactly the rows that the pages go through.
 with
   rules as (
     select *
@@ -40,40 +47,41 @@ with
     from tenant_users as tu
     join judged as j on j.id = tu.tenant_id
     where not j.refused
+  ),
+  matching as (
+    select
+        users.id,
+        users.name,
+        users.email,
+        users.type,
+        users.avatar_url,
+        users.auth_origin,
+        users.capability_trie,
+        users.created_at
+    from users
+    where users.state = 'active'
+      and ($whole_installation or users.id in (select user_id from members))
+      and ($type is null or users.type = $type)
+      and ($search is null
+           or strpos(lower(users.name), lower($search)) > 0
+           or strpos(lower(users.email), lower($search)) > 0)
   )
 select
-    users.id,
-    users.name,
-    users.email,
-    users.type,
-    users.avatar_url,
-    users.auth_origin,
-    users.capability_trie,
-    to_char(users.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-    -- Stable across pages: the whole matching-user count, computed without the cursor predicate.
-    -- Mirrors the main query's non-cursor filters (active, the tenants, plus the optional type and
-    -- search).
-    (select count(*)
-     from users as c
-     where c.state = 'active'
-       and ($whole_installation or c.id in (select user_id from members))
-       and ($type is null or c.type = $type)
-       and ($search::text is null
-            or c.name ilike '%' || $search || '%'
-            or c.email ilike '%' || $search || '%')) as total_count
-from users
-where users.state = 'active'
-  and ($whole_installation or users.id in (select user_id from members))
-  and ($type is null or users.type = $type)
-  -- TODO(#3633): match $search literally, as select_tenant_users.sql does: ILIKE reads a `%` or a
-  -- `_` in it as a wildcard.  The total_count copy above follows.
-  and ($search::text is null or users.name ilike '%' || $search || '%' or users.email ilike '%' || $search || '%')
-  -- $cursor and $cursor_id are the created_at and id of the last row of the previous page.  Both
-  -- are needed: users created in the same instant share a created_at (a bulk import, or any two
-  -- inserts inside one transaction), so a created_at-only cursor drops every user holding the
-  -- timestamp a page boundary lands on -- silently, since the listing still looks well-formed.  The
-  -- pair matches the (created_at, id) sort exactly.  Same reasoning, and same shape, as
-  -- select_tenant_users.sql.
-  and ($cursor is null or (users.created_at, users.id) < ($cursor, $cursor_id))
-order by users.created_at desc, users.id desc
+    m.id,
+    m.name,
+    m.email,
+    m.type,
+    m.avatar_url,
+    m.auth_origin,
+    m.capability_trie,
+    to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+    (select count(*) from matching) as total_count
+from matching as m
+-- $cursor and $cursor_id are the created_at and id of the last row of the previous page.  Both are
+-- needed: users created in the same instant share a created_at (a bulk import, or any two inserts
+-- inside one transaction), so a created_at-only cursor drops every user holding the timestamp a
+-- page boundary lands on -- silently, since the listing still looks well-formed.  The pair matches
+-- the (created_at, id) sort exactly.  Same reasoning, and same shape, as select_tenant_users.sql.
+where $cursor is null or (m.created_at, m.id) < ($cursor, $cursor_id)
+order by m.created_at desc, m.id desc
 limit $limit
