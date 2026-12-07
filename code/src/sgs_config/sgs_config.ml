@@ -81,6 +81,7 @@ type t = {
   fdw_password : (string[@opaque]) option;
   fdw_provisioner_user : string;
   fdw_provisioner_password : (string[@opaque]) option;
+  merge_into_db : string option;
   (* GITHUB_APP_URL: this deployment's own GitHub App install URL, surfaced to
      the console so the getting-started GitHub card can link to the app install.
      Optional, and with no default on purpose -- see the .mli. *)
@@ -433,6 +434,7 @@ let create ?(github_app_managed = false) () =
     | Some ("false" | "0") -> false
     | None | Some _ -> CCOption.is_some fdw_password
   in
+  let merge_into_db = env_str_opt "STATEGRAPH_MERGE_INTO_DB" in
   let github_app_url = env_str_opt "GITHUB_APP_URL" in
   let terrat_api_base = env_str_default "TERRAT_API_BASE" ~default:(ui_base ^ "/api") in
   let pricing_service_url =
@@ -524,6 +526,7 @@ let create ?(github_app_managed = false) () =
       fdw_password;
       fdw_provisioner_user;
       fdw_provisioner_password;
+      merge_into_db;
       github_app_url;
       terrat_api_base;
       pricing_service_url;
@@ -586,6 +589,7 @@ let fdw_user t = t.fdw_user
 let fdw_password t = t.fdw_password
 let fdw_provisioner_user t = t.fdw_provisioner_user
 let fdw_provisioner_password t = t.fdw_provisioner_password
+let merge_into_db t = t.merge_into_db
 let github_app_url t = t.github_app_url
 let terrat_api_base t = t.terrat_api_base
 let pricing_service_url t = t.pricing_service_url

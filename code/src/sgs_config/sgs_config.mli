@@ -122,6 +122,11 @@ val fdw_provisioner_user : t -> string
     the narrow admin FDW bridge is not built and GitLab provisioning is unavailable. *)
 val fdw_provisioner_password : t -> string option
 
+(** STATEGRAPH_MERGE_INTO_DB: the orchestration database, on the server of DB_HOST, into which the
+    server copies the Stategraph tables before the merge of Stategraph Cloud (RFD 3223). [None] when
+    the variable is unset or empty: the server copies nothing. *)
+val merge_into_db : t -> string option
+
 (** GITHUB_APP_URL: the GitHub App install URL, surfaced to the console so the getting-started
     GitHub card can link to the app install. Optional, and deliberately without the default
     [Terrat_config] gives the same variable: that default is Terrateam's own public app, so a
