@@ -34,4 +34,4 @@
   (with-stdout-to
    %{target}
    (bash
-    "case '%{ocaml-config:system}' in\n       linux)\n         out='(-cclib -static -cclib -no-pie';\n         for tok in $(pkg-config --static --libs libcurl libffi libuv gmp); do\n           out=\"$out -cclib $tok\";\n         done;\n         echo \"$out)\";;\n       *) echo '()';;\n     esac"))))
+    "case '%{ocaml-config:system}' in\n       linux)\n         out='(-cclib -static -cclib -no-pie';\n         for tok in $(pkg-config --static --libs libcurl libffi gmp); do\n           out=\"$out -cclib $tok\";\n         done;\n         echo \"$out)\";;\n       *) echo '()';;\n     esac"))))

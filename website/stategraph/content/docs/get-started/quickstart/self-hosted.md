@@ -9,6 +9,8 @@ Run Stategraph Open Source on one host with Docker Compose, connect GitHub or Gi
 
 Open Source is the `ghcr.io/stategraph/stategraph-server-oss` image. It is MPL-2.0 licensed and needs no license key. See [Editions](/docs/get-started/editions).
 
+For production, deploy on [Kubernetes](/docs/admin/self-hosting/kubernetes), [Amazon ECS](/docs/admin/self-hosting/ecs), or [Google Cloud Run](/docs/admin/self-hosting/cloud-run) instead.
+
 ## Before you begin
 
 - Git

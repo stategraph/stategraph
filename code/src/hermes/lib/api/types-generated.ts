@@ -10125,7 +10125,7 @@ export interface operations {
             query?: {
                 /** @description Filter to users of this type: `user` for people, `api` for access-token identities, `system` for internal ones. Omit to list every type. */
                 type?: components["schemas"]["user-type"];
-                /** @description Case-insensitive substring match against a user's name or email. Omit for no filtering. */
+                /** @description Case-insensitive substring match against a user's name or email. Every character matches itself: there are no wildcards. Omit for no filtering. */
                 search?: string;
                 /** @description Opaque pagination cursor from a previous response's `next_cursor`. Omit for the first page. */
                 cursor?: string;

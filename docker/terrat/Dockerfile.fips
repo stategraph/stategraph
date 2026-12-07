@@ -9,12 +9,9 @@
 #
 # docker/stategraph/Dockerfile builds the non-FIPS terrat images.
 #
-# GENERATED in part: the cog-managed sections below (the opam switch and the
-# GIT_SHA stamp) are pulled from docker/stategraph/Dockerfile (the source of
-# truth) by docker/stategraph/render.sh. Do not hand-edit the generated content
-# between the cog / end markers. After changing a shared `# region:NAME` block
-# in docker/stategraph/Dockerfile, run `docker/stategraph/render.sh`;
-# `docker/stategraph/render.sh --check` gates staleness in CI.
+# GENERATED in part: the cog-managed sections below are pulled from
+# docker/stategraph/Dockerfile (the source of truth) by
+# docker/stategraph/render.sh.
 
 # emit(NAME) copies the lines between `# region:NAME` and `# endregion:NAME` in
 # docker/stategraph/Dockerfile into the generated blocks below.
@@ -325,21 +322,18 @@ FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed
 ENV SSL_PREFIX=/usr/local/ssl
 
 RUN apk add --no-cache \
+    # [[[cog emit("alpine-fips-shared-packages") ]]]
     bash \
-    build-base \
     ca-certificates \
     cmake \
     coreutils \
     curl \
-    findutils \
     git \
-    glibc-dev \
     gmp-dev \
     go \
     jq \
     libffi-dev \
     libssh2-dev \
-    libuv-dev \
     m4 \
     make \
     mercurial \
@@ -348,18 +342,23 @@ RUN apk add --no-cache \
     npm \
     opam \
     openssh \
-    patch \
     perl \
     pkgconf \
-    py3.13-pyyaml \
-    python-3.13 \
     rsync \
     rust \
     sqlite-dev \
-    unzip \
     wget \
     zlib-dev \
-    zstd-dev
+    zstd-dev \
+    # [[[end]]]
+    # Packages here are the ones only Wolfi needs or that it names differently from Alpine.
+    build-base \
+    findutils \
+    glibc-dev \
+    patch \
+    py3.13-pyyaml \
+    python-3.13 \
+    unzip
 
 # The FIPS OpenSSL replaces the distro one for everything built from here on,
 # so the OCaml stubs, libcurl and libtls all resolve to the same libcrypto.

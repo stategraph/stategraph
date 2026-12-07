@@ -7,37 +7,16 @@
   ],
   "tabs": [
     {
-      "title": "Get started",
-      "root": "/docs/get-started",
+      "title": "Docs",
+      "root": "/docs",
       "groups": [
         {
-          "title": "Overview",
+          "title": "Start",
           "items": [
             {
               "page": "/docs",
-              "label": "Home"
+              "label": "Overview"
             },
-            {
-              "page": "/docs/get-started/how-it-works",
-              "label": "How it works"
-            },
-            {
-              "page": "/docs/get-started/core-concepts",
-              "label": "Core concepts"
-            },
-            {
-              "page": "/docs/get-started/editions",
-              "label": "Editions and pricing"
-            },
-            {
-              "page": "/docs/get-started/integrations",
-              "label": "Integrations"
-            }
-          ]
-        },
-        {
-          "title": "Quickstart",
-          "items": [
             {
               "page": "/docs/get-started/quickstart/cloud",
               "label": "Stategraph Cloud"
@@ -45,27 +24,28 @@
             {
               "page": "/docs/get-started/quickstart/self-hosted",
               "label": "Self-hosted"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "Orchestration",
-      "root": "/docs/orchestration",
-      "groups": [
-        {
-          "title": "Introduction",
-          "items": [
+            },
             {
-              "page": "/docs/orchestration",
-              "label": "Overview"
+              "page": "/docs/get-started/agents",
+              "label": "With an AI agent"
+            },
+            {
+              "page": "/docs/get-started/how-it-works",
+              "label": "How it works"
+            },
+            {
+              "page": "/docs/get-started/editions",
+              "label": "Editions and pricing"
             }
           ]
         },
         {
-          "title": "Workflows",
+          "title": "Plan and apply",
           "items": [
+            {
+              "page": "/docs/orchestration",
+              "label": "Overview"
+            },
             {
               "page": "/docs/orchestration/workflows",
               "label": "Pull request workflow"
@@ -85,6 +65,19 @@
             {
               "page": "/docs/orchestration/workflows/stale-runs",
               "label": "Commits that move"
+            },
+            {
+              "label": "Runs without a server",
+              "items": [
+                {
+                  "page": "/docs/orchestration/local-runs",
+                  "label": "Overview"
+                },
+                {
+                  "page": "/docs/orchestration/local-runs/plan-apply",
+                  "label": "orc plan and orc apply"
+                }
+              ]
             },
             {
               "label": "Advanced patterns",
@@ -154,20 +147,7 @@
           ]
         },
         {
-          "title": "Runs without a server",
-          "items": [
-            {
-              "page": "/docs/orchestration/local-runs",
-              "label": "Overview"
-            },
-            {
-              "page": "/docs/orchestration/local-runs/plan-apply",
-              "label": "orc plan and orc apply"
-            }
-          ]
-        },
-        {
-          "title": "Configuration",
+          "title": "Configure",
           "items": [
             {
               "page": "/docs/orchestration/configuration",
@@ -188,14 +168,9 @@
             {
               "page": "/docs/orchestration/configuration/codeowners",
               "label": "CODEOWNERS"
-            }
-          ]
-        },
-        {
-          "title": "Integrations",
-          "items": [
+            },
             {
-              "label": "Cloud providers",
+              "label": "Cloud credentials",
               "items": [
                 {
                   "label": "AWS",
@@ -307,7 +282,7 @@
           ]
         },
         {
-          "title": "Security and governance",
+          "title": "Access, security, and governance",
           "items": [
             {
               "label": "Security",
@@ -370,42 +345,48 @@
                   "label": "Branch configuration overrides"
                 }
               ]
+            },
+            {
+              "label": "Sign-in and access tokens",
+              "items": [
+                {
+                  "page": "/docs/admin/access-control",
+                  "label": "Authentication"
+                },
+                {
+                  "page": "/docs/admin/access-control/local-authentication",
+                  "label": "Local authentication"
+                },
+                {
+                  "page": "/docs/admin/access-control/google-oauth",
+                  "label": "Google OAuth"
+                },
+                {
+                  "page": "/docs/admin/access-control/github",
+                  "label": "GitHub OAuth"
+                },
+                {
+                  "page": "/docs/admin/access-control/oidc",
+                  "label": "OIDC"
+                },
+                {
+                  "page": "/docs/admin/access-control/tenants",
+                  "label": "Tenants and administration"
+                },
+                {
+                  "page": "/docs/admin/access-control/access-tokens",
+                  "label": "Access tokens and capabilities"
+                },
+                {
+                  "page": "/docs/admin/access-control/group-rules",
+                  "label": "Group rules"
+                }
+              ]
             }
           ]
         },
         {
-          "title": "Migration",
-          "items": [
-            {
-              "page": "/docs/orchestration/migration/terraform-cloud",
-              "label": "From Terraform Cloud"
-            },
-            {
-              "page": "/docs/orchestration/migration/digger",
-              "label": "From Digger (OpenTaco)"
-            },
-            {
-              "page": "/docs/orchestration/migration/atlantis",
-              "label": "From Atlantis"
-            },
-            {
-              "page": "/docs/orchestration/migration/spacelift",
-              "label": "From Spacelift"
-            },
-            {
-              "page": "/docs/orchestration/migration/env0",
-              "label": "From env0"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "Infrastructure as a Database",
-      "root": "/docs/infrastructure-as-a-database",
-      "groups": [
-        {
-          "title": "Introduction",
+          "title": "State and queries",
           "items": [
             {
               "page": "/docs/infrastructure-as-a-database",
@@ -422,12 +403,7 @@
             {
               "page": "/docs/infrastructure-as-a-database/orchestration",
               "label": "Use with Orchestration"
-            }
-          ]
-        },
-        {
-          "title": "Changes",
-          "items": [
+            },
             {
               "page": "/docs/infrastructure-as-a-database/transactions",
               "label": "Transactions"
@@ -443,137 +419,126 @@
             {
               "page": "/docs/infrastructure-as-a-database/refactoring",
               "label": "Refactoring"
-            }
-          ]
-        },
-        {
-          "title": "Query and insights",
-          "items": [
-            {
-              "page": "/docs/infrastructure-as-a-database/query",
-              "label": "Overview"
             },
             {
-              "page": "/docs/infrastructure-as-a-database/query/query",
-              "label": "SQL queries"
+              "label": "Query and insights",
+              "items": [
+                {
+                  "page": "/docs/infrastructure-as-a-database/query",
+                  "label": "Overview"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/query",
+                  "label": "SQL queries"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/instances",
+                  "label": "Instances"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/modules",
+                  "label": "Modules"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/resource-types",
+                  "label": "Resource types"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/gap-analysis",
+                  "label": "Gap analysis"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/dashboards",
+                  "label": "Dashboards"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/dashboard-metrics",
+                  "label": "Dashboard metrics"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/timeline",
+                  "label": "Timeline"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/search",
+                  "label": "Search"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/blast-radius",
+                  "label": "Blast radius"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/query/graph-explorer",
+                  "label": "Graph explorer"
+                }
+              ]
             },
             {
-              "page": "/docs/infrastructure-as-a-database/query/instances",
-              "label": "Instances"
+              "label": "Cost",
+              "items": [
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost",
+                  "label": "Overview"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/plan-time",
+                  "label": "Plan-time cost"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/state-cost",
+                  "label": "State and resource cost"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/attribution",
+                  "label": "Cost attribution"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/billing-sources",
+                  "label": "Cloud billing"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/queries",
+                  "label": "Querying cost data"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/cost/console",
+                  "label": "Cost in the console"
+                }
+              ]
             },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/modules",
-              "label": "Modules"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/resource-types",
-              "label": "Resource types"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/gap-analysis",
-              "label": "Gap analysis"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/dashboards",
-              "label": "Dashboards"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/dashboard-metrics",
-              "label": "Dashboard metrics"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/timeline",
-              "label": "Timeline"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/search",
-              "label": "Search"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/blast-radius",
-              "label": "Blast radius"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/query/graph-explorer",
-              "label": "Graph explorer"
-            }
-          ]
-        },
-        {
-          "title": "Cost",
-          "items": [
-            {
-              "page": "/docs/infrastructure-as-a-database/cost",
-              "label": "Overview"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/plan-time",
-              "label": "Plan-time cost"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/state-cost",
-              "label": "State and resource cost"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/attribution",
-              "label": "Cost attribution"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/billing-sources",
-              "label": "Cloud billing"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/queries",
-              "label": "Querying cost data"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/cost/console",
-              "label": "Cost in the console"
-            }
-          ]
-        },
-        {
-          "title": "Security",
-          "items": [
             {
               "page": "/docs/infrastructure-as-a-database/security",
               "label": "Security scanning"
+            },
+            {
+              "label": "CI and orchestrators",
+              "items": [
+                {
+                  "page": "/docs/infrastructure-as-a-database/ci",
+                  "label": "Overview"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/ci/github-actions",
+                  "label": "GitHub Actions"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/ci/gitlab-ci",
+                  "label": "GitLab CI"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/ci/atlantis",
+                  "label": "Atlantis"
+                },
+                {
+                  "page": "/docs/infrastructure-as-a-database/ci/spacelift",
+                  "label": "Spacelift"
+                }
+              ]
             }
           ]
         },
         {
-          "title": "CI and orchestrators",
-          "items": [
-            {
-              "page": "/docs/infrastructure-as-a-database/ci",
-              "label": "Overview"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/ci/github-actions",
-              "label": "GitHub Actions"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/ci/gitlab-ci",
-              "label": "GitLab CI"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/ci/atlantis",
-              "label": "Atlantis"
-            },
-            {
-              "page": "/docs/infrastructure-as-a-database/ci/spacelift",
-              "label": "Spacelift"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "AI",
-      "root": "/docs/ai",
-      "groups": [
-        {
-          "title": "Start here",
+          "title": "AI agents",
           "items": [
             {
               "page": "/docs/ai",
@@ -594,61 +559,46 @@
             {
               "page": "/docs/ai/mcp",
               "label": "Connect over MCP"
+            },
+            {
+              "label": "How-to guides",
+              "items": [
+                {
+                  "page": "/docs/ai/guides/inventory",
+                  "label": "Inventory your infrastructure"
+                },
+                {
+                  "page": "/docs/ai/guides/impact-of-a-change",
+                  "label": "Check the impact of a change"
+                },
+                {
+                  "page": "/docs/ai/guides/compliance-audit",
+                  "label": "Audit compliance and secrets"
+                },
+                {
+                  "page": "/docs/ai/guides/cost",
+                  "label": "Answer cost questions"
+                },
+                {
+                  "page": "/docs/ai/guides/plan-a-change",
+                  "label": "Make a change with a plan-only agent"
+                },
+                {
+                  "page": "/docs/ai/guides/refactor",
+                  "label": "Refactor into modules"
+                },
+                {
+                  "page": "/docs/ai/guides/what-changed",
+                  "label": "Review what changed"
+                },
+                {
+                  "page": "/docs/ai/guides/unattended",
+                  "label": "Run an agent on a schedule"
+                }
+              ]
             }
           ]
         },
-        {
-          "title": "How-to guides",
-          "items": [
-            {
-              "page": "/docs/ai/guides/inventory",
-              "label": "Inventory your infrastructure"
-            },
-            {
-              "page": "/docs/ai/guides/impact-of-a-change",
-              "label": "Check the impact of a change"
-            },
-            {
-              "page": "/docs/ai/guides/compliance-audit",
-              "label": "Audit compliance and secrets"
-            },
-            {
-              "page": "/docs/ai/guides/cost",
-              "label": "Answer cost questions"
-            },
-            {
-              "page": "/docs/ai/guides/plan-a-change",
-              "label": "Make a change with a plan-only agent"
-            },
-            {
-              "page": "/docs/ai/guides/refactor",
-              "label": "Refactor into modules"
-            },
-            {
-              "page": "/docs/ai/guides/what-changed",
-              "label": "Review what changed"
-            },
-            {
-              "page": "/docs/ai/guides/unattended",
-              "label": "Run an agent on a schedule"
-            }
-          ]
-        },
-        {
-          "title": "Reference",
-          "items": [
-            {
-              "page": "/docs/ai/docs-for-agents",
-              "label": "Docs for agents"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "Administration",
-      "root": "/docs/admin",
-      "groups": [
         {
           "title": "Self-hosting",
           "items": [
@@ -685,19 +635,6 @@
               "label": "Enable security scanning"
             },
             {
-              "page": "/docs/admin/self-hosting/migrate-from-terrateam",
-              "label": "Migrate from Terrateam"
-            }
-          ]
-        },
-        {
-          "title": "Operations",
-          "items": [
-            {
-              "page": "/docs/admin/operations/environment-variables",
-              "label": "Environment variables"
-            },
-            {
               "page": "/docs/admin/operations/upgrades",
               "label": "Upgrades"
             },
@@ -712,50 +649,233 @@
           ]
         },
         {
-          "title": "Access control",
+          "title": "Migrate",
           "items": [
             {
-              "page": "/docs/admin/access-control",
-              "label": "Authentication"
+              "page": "/docs/orchestration/migration/terraform-cloud",
+              "label": "From Terraform Cloud"
             },
             {
-              "page": "/docs/admin/access-control/local-authentication",
-              "label": "Local authentication"
+              "page": "/docs/orchestration/migration/digger",
+              "label": "From Digger (OpenTaco)"
             },
             {
-              "page": "/docs/admin/access-control/google-oauth",
-              "label": "Google OAuth"
+              "page": "/docs/orchestration/migration/atlantis",
+              "label": "From Atlantis"
             },
             {
-              "page": "/docs/admin/access-control/github",
-              "label": "GitHub OAuth"
+              "page": "/docs/orchestration/migration/spacelift",
+              "label": "From Spacelift"
             },
             {
-              "page": "/docs/admin/access-control/oidc",
-              "label": "OIDC"
+              "page": "/docs/orchestration/migration/env0",
+              "label": "From env0"
             },
             {
-              "page": "/docs/admin/access-control/tenants",
-              "label": "Tenants and administration"
-            },
-            {
-              "page": "/docs/admin/access-control/access-tokens",
-              "label": "Access tokens and capabilities"
-            },
-            {
-              "page": "/docs/admin/access-control/group-rules",
-              "label": "Group rules"
+              "page": "/docs/admin/self-hosting/migrate-from-terrateam",
+              "label": "From Terrateam"
             }
           ]
         }
       ]
     },
     {
-      "title": "CLI",
-      "root": "/docs/cli",
+      "title": "Reference",
+      "root": "/docs/reference",
       "groups": [
         {
-          "title": "Get started",
+          "title": "General",
+          "items": [
+            {
+              "page": "/docs/reference",
+              "label": "Overview"
+            },
+            {
+              "page": "/docs/reference/troubleshooting",
+              "label": "Troubleshooting"
+            },
+            {
+              "page": "/docs/reference/releases",
+              "label": "Releases and downloads"
+            },
+            {
+              "page": "/docs/reference/terraform-compatibility",
+              "label": "Terraform compatibility"
+            },
+            {
+              "page": "/docs/get-started/core-concepts",
+              "label": "Concepts"
+            },
+            {
+              "page": "/docs/admin/operations/environment-variables",
+              "label": "Environment variables"
+            }
+          ]
+        },
+        {
+          "title": "Configuration keys",
+          "items": [
+            {
+              "page": "/docs/reference/orchestration/configuration/access-control",
+              "label": "access_control"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/apply-requirements",
+              "label": "apply_requirements"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/automerge",
+              "label": "automerge"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/batch-runs",
+              "label": "batch_runs"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/config-builder",
+              "label": "config_builder"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/cost-estimation",
+              "label": "cost_estimation"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/default-branch-overrides",
+              "label": "default_branch_overrides"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/definitions",
+              "label": "definitions"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/destination-branches",
+              "label": "destination_branches"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/dirs",
+              "label": "dirs"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/drift",
+              "label": "drift"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/enabled",
+              "label": "enabled"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/engine",
+              "label": "engine"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/hooks",
+              "label": "hooks"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/indexer",
+              "label": "indexer"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/lock-policy",
+              "label": "lock_policy"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/notifications",
+              "label": "notifications"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/parallel-runs",
+              "label": "parallel_runs"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/parameters",
+              "label": "parameters"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/stacks",
+              "label": "stacks"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/storage",
+              "label": "storage"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/tags",
+              "label": "tags"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/tree-builder",
+              "label": "tree_builder"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/version",
+              "label": "version"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/when-modified",
+              "label": "when_modified"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/work-manifests",
+              "label": "work_manifests"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/workflows",
+              "label": "workflows"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/tag-queries",
+              "label": "Tag query syntax"
+            },
+            {
+              "page": "/docs/reference/orchestration/configuration/ignore-patterns",
+              "label": "Ignoring a directory"
+            }
+          ]
+        },
+        {
+          "title": "Pull request commands",
+          "items": [
+            {
+              "page": "/docs/reference/orchestration/commands/help",
+              "label": "stategraph help"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/plan",
+              "label": "stategraph plan"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/apply",
+              "label": "stategraph apply"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/apply-autoapprove",
+              "label": "stategraph apply-autoapprove"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/apply-force",
+              "label": "stategraph apply-force"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/unlock",
+              "label": "stategraph unlock"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/gate-approve",
+              "label": "stategraph gate approve"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/repo-config",
+              "label": "stategraph repo-config"
+            },
+            {
+              "page": "/docs/reference/orchestration/commands/feedback",
+              "label": "stategraph feedback"
+            }
+          ]
+        },
+        {
+          "title": "CLI",
           "items": [
             {
               "page": "/docs/cli",
@@ -772,12 +892,7 @@
             {
               "page": "/docs/cli/diagnostics",
               "label": "diagnostics"
-            }
-          ]
-        },
-        {
-          "title": "Commands",
-          "items": [
+            },
             {
               "page": "/docs/cli/tf",
               "label": "tf"
@@ -829,33 +944,6 @@
             {
               "page": "/docs/cli/capabilities",
               "label": "capabilities"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "Reference",
-      "root": "/docs/reference",
-      "groups": [
-        {
-          "title": "General",
-          "items": [
-            {
-              "page": "/docs/reference",
-              "label": "Overview"
-            },
-            {
-              "page": "/docs/reference/troubleshooting",
-              "label": "Troubleshooting"
-            },
-            {
-              "page": "/docs/reference/releases",
-              "label": "Releases and downloads"
-            },
-            {
-              "page": "/docs/reference/terraform-compatibility",
-              "label": "Terraform compatibility"
             }
           ]
         },
@@ -921,178 +1009,11 @@
           ]
         },
         {
-          "title": "Infrastructure as a Database",
+          "title": "SQL",
           "items": [
             {
               "page": "/docs/reference/sql-syntax",
               "label": "SQL syntax"
-            }
-          ]
-        },
-        {
-          "title": "Orchestration",
-          "items": [
-            {
-              "label": "Configuration keys",
-              "items": [
-                {
-                  "page": "/docs/reference/orchestration/configuration/access-control",
-                  "label": "access_control"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/apply-requirements",
-                  "label": "apply_requirements"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/automerge",
-                  "label": "automerge"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/batch-runs",
-                  "label": "batch_runs"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/config-builder",
-                  "label": "config_builder"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/cost-estimation",
-                  "label": "cost_estimation"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/default-branch-overrides",
-                  "label": "default_branch_overrides"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/definitions",
-                  "label": "definitions"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/destination-branches",
-                  "label": "destination_branches"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/dirs",
-                  "label": "dirs"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/drift",
-                  "label": "drift"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/enabled",
-                  "label": "enabled"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/engine",
-                  "label": "engine"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/hooks",
-                  "label": "hooks"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/indexer",
-                  "label": "indexer"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/lock-policy",
-                  "label": "lock_policy"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/notifications",
-                  "label": "notifications"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/parallel-runs",
-                  "label": "parallel_runs"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/parameters",
-                  "label": "parameters"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/stacks",
-                  "label": "stacks"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/storage",
-                  "label": "storage"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/tags",
-                  "label": "tags"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/tree-builder",
-                  "label": "tree_builder"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/version",
-                  "label": "version"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/when-modified",
-                  "label": "when_modified"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/work-manifests",
-                  "label": "work_manifests"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/workflows",
-                  "label": "workflows"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/tag-queries",
-                  "label": "Tag query syntax"
-                },
-                {
-                  "page": "/docs/reference/orchestration/configuration/ignore-patterns",
-                  "label": "Ignoring a directory"
-                }
-              ]
-            },
-            {
-              "label": "Pull request commands",
-              "items": [
-                {
-                  "page": "/docs/reference/orchestration/commands/help",
-                  "label": "stategraph help"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/plan",
-                  "label": "stategraph plan"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/apply",
-                  "label": "stategraph apply"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/apply-autoapprove",
-                  "label": "stategraph apply-autoapprove"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/apply-force",
-                  "label": "stategraph apply-force"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/unlock",
-                  "label": "stategraph unlock"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/gate-approve",
-                  "label": "stategraph gate approve"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/repo-config",
-                  "label": "stategraph repo-config"
-                },
-                {
-                  "page": "/docs/reference/orchestration/commands/feedback",
-                  "label": "stategraph feedback"
-                }
-              ]
             }
           ]
         }

@@ -135,57 +135,57 @@ FROM base-tenv-tofu AS base
 
 RUN apk upgrade --no-cache && \
     apk add --no-cache \
+    # region:alpine-fips-shared-packages
     bash \
-    brotli-static \
-    bsd-compat-headers \
     ca-certificates \
-    cargo \
-    clang \
     cmake \
     coreutils \
     curl \
-    curl-dev \
-    curl-static \
     git \
     gmp-dev \
-    gmp-static \
     go \
     jq \
     libffi-dev \
-    libidn2-static \
-    libpsl-static \
-    libretls \
-    libretls-dev \
     libssh2-dev \
-    libssh2-static \
-    libunistring \
-    libunistring-static \
-    libuv \
-    libuv-dev \
-    libuv-static \
     m4 \
     make \
     mercurial \
-    musl-dev \
     nghttp2-dev \
-    nghttp2-static \
     nghttp3-dev \
-    nghttp3-static \
     npm \
     opam \
     openssh \
-    openssl-libs-static \
     perl \
     pkgconf \
-    py3-yaml \
-    python3 \
     rsync \
     rust \
     sqlite-dev \
     wget \
     zlib-dev \
-    zlib-static \
     zstd-dev \
+    # endregion:alpine-fips-shared-packages
+    # Now the packages that are Alpine specific
+    brotli-static \
+    bsd-compat-headers \
+    cargo \
+    clang \
+    curl-dev \
+    curl-static \
+    gmp-static \
+    libidn2-static \
+    libpsl-static \
+    libretls \
+    libretls-dev \
+    libssh2-static \
+    libunistring \
+    libunistring-static \
+    musl-dev \
+    nghttp2-static \
+    nghttp3-static \
+    openssl-libs-static \
+    py3-yaml \
+    python3 \
+    zlib-static \
     zstd-static
 
 # Development-specific base extensions

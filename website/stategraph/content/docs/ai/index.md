@@ -61,6 +61,6 @@ Stategraph stores every Terraform and OpenTofu state in one database, and expose
 
 ## Next steps
 
-- [Set up your agent](/docs/ai/quickstart): the CLI, the skills, and a read-only token
+- [Set up your agent](/docs/ai/quickstart): the CLI, the skills, and a read-only or read-write token
 - [Guardrails](/docs/ai/guardrails): read-only and plan-only tokens
 - [Skills](/docs/ai/skills): what each skill does
