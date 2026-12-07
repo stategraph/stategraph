@@ -32,7 +32,8 @@ let on_connect idle_tx_timeout conn =
          Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
          Abb.Future.return ())
 
-let create config =
+(* A pool on [db], on the server of [config], with its credentials. *)
+let pool ?metrics ?on_connect ~max_conns config db =
   let tls_config =
     let cfg = Otls.Tls_config.create () in
     Otls.Tls_config.insecure_noverifycert cfg;
@@ -41,7 +42,7 @@ let create config =
   in
   Pgsql_pool.create
     ?port:(Sgs_config.db_port config)
-    ~metrics
+    ?metrics
     ~idle_check:(Duration.of_sec 30)
       (* Connections live long enough for the per-connection prepared-statement
          cache to amortise; the app issues a small, finite set of distinct
@@ -51,7 +52,17 @@ let create config =
     ~host:(Sgs_config.db_host config)
     ~user:(Sgs_config.db_user config)
     ~passwd:(Sgs_config.db_password config)
-    ~max_conns:(Sgs_config.db_max_pool_size config)
+    ~max_conns
     ~connect_timeout:(Sgs_config.db_connect_timeout config)
+    ?on_connect
+    db
+
+let create config =
+  pool
+    ~metrics
     ~on_connect:(on_connect (Sgs_config.db_idle_tx_timeout config))
+    ~max_conns:(Sgs_config.db_max_pool_size config)
+    config
     (Sgs_config.db config)
+
+let create_for_db ~db ~max_conns config = pool ~max_conns config db
