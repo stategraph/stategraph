@@ -18,15 +18,15 @@ module Make (Abb : Abb_intf.S) = struct
             Oth.Assert.true_ (Abb.Socket.is_closed sock);
             Abb.Socket.close sock
             >>= fun second_close ->
-            ignore (Oth.Assert.ok ~fail_msg:"second close should succeed" second_close);
+            ignore (Oth.Assert.ok second_close);
             let buf = Bytes.create 8 in
             Abb.Socket.Tcp.recv sock ~buf ~pos:0 ~len:8
             >>= fun recv_res ->
-            ignore (Oth.Assert.error ~fail_msg:"recv on a closed socket should fail" recv_res);
+            ignore (Oth.Assert.error recv_res);
             let wb = Abb_intf.Write_buf.{ buf = Bytes.of_string "x"; pos = 0; len = 1 } in
             Abb.Socket.Tcp.send sock ~bufs:[ wb ]
             >>= fun send_res ->
-            ignore (Oth.Assert.error ~fail_msg:"send on a closed socket should fail" send_res);
+            ignore (Oth.Assert.error send_res);
             Abb.Future.return ())
 
   (* Writability after [EINPROGRESS] means the connect FINISHED, not that it
@@ -46,8 +46,7 @@ module Make (Abb : Abb_intf.S) = struct
               sock
               Abb_intf.Socket.Sockaddr.(Inet { addr = Unix.inet_addr_loopback; port = 1 })
             >>= fun res ->
-            ignore
-              (Oth.Assert.error ~fail_msg:"connect to a closed port must not report success" res);
+            ignore (Oth.Assert.error res);
             Abb.Socket.close sock >>= fun _ -> Abb.Future.return ())
 
   let test = Oth_abb.serial [ socket_closed_ops_fail; refused_connect_fails ]

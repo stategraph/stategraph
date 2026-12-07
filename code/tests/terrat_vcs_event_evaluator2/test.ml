@@ -241,9 +241,7 @@ let test_merge_steps_ladder =
         (fun (merge_steps, step, expected) ->
           CCList.iter
             (fun node_phase ->
-              Oth.Assert.true_
-                ~fail_msg:(Ms.show merge_steps ^ " " ^ Step.to_string step)
-                (Merge_steps.permits merge_steps ~node_phase [ step ] = expected))
+              Oth.Assert.true_ (Merge_steps.permits merge_steps ~node_phase [ step ] = expected))
             [ None; Some Phase.Setup; Some Phase.Layer ])
         [
           (Ms.None, Step.Build_tree, false);
@@ -279,11 +277,8 @@ let test_merge_steps_only_one_step_joins =
   Oth.test ~name:"merge_steps: only one step joins" (fun _ ->
       CCList.iter
         (fun merge_steps ->
+          Oth.Assert.true_ (not (Merge_steps.permits merge_steps ~node_phase:(Some Phase.Setup) []));
           Oth.Assert.true_
-            ~fail_msg:("no step: " ^ Ms.show merge_steps)
-            (not (Merge_steps.permits merge_steps ~node_phase:(Some Phase.Setup) []));
-          Oth.Assert.true_
-            ~fail_msg:("two steps: " ^ Ms.show merge_steps)
             (not
                (Merge_steps.permits
                   merge_steps
@@ -304,7 +299,6 @@ let test_merge_steps_by_phase =
       CCList.iter
         (fun (node_phase, step, expected) ->
           Oth.Assert.true_
-            ~fail_msg:(Phase.show node_phase ^ " " ^ Step.to_string step)
             (Merge_steps.permits Ms.By_phase ~node_phase:(Some node_phase) [ step ] = expected))
         [
           (Phase.Setup, Step.Build_tree, true);
@@ -329,9 +323,7 @@ let test_merge_steps_by_phase_needs_a_phase =
   Oth.test ~name:"merge_steps: by_phase gives nothing to a run with no phase" (fun _ ->
       CCList.iter
         (fun step ->
-          Oth.Assert.true_
-            ~fail_msg:(Step.to_string step)
-            (not (Merge_steps.permits Ms.By_phase ~node_phase:None [ step ])))
+          Oth.Assert.true_ (not (Merge_steps.permits Ms.By_phase ~node_phase:None [ step ])))
         [ Step.Build_tree; Step.Build_config; Step.Index; Step.Plan; Step.Apply; Step.Unsafe_apply ];
       ())
 
@@ -341,10 +333,7 @@ let test_merge_steps_by_phase_needs_a_phase =
 let test_phase_of =
   Oth.test ~name:"merge_steps: the phase of a work manifest" (fun _ ->
       CCList.iter
-        (fun (steps, expected) ->
-          Oth.Assert.true_
-            ~fail_msg:(CCString.concat "," (CCList.map Step.to_string steps))
-            (Merge_steps.phase_of steps = expected))
+        (fun (steps, expected) -> Oth.Assert.true_ (Merge_steps.phase_of steps = expected))
         [
           ([ Step.Build_tree ], Some Phase.Setup);
           ([ Step.Build_config ], Some Phase.Setup);
@@ -403,9 +392,7 @@ let test_capabilities_of_writes_the_phase =
           let { Tjc.Compute_node.Capabilities.merge_phase; _ } =
             Compute_node.capabilities_of (wm steps)
           in
-          Oth.Assert.true_
-            ~fail_msg:(CCString.concat "," (CCList.map Step.to_string steps))
-            (merge_phase = expected))
+          Oth.Assert.true_ (merge_phase = expected))
         [
           ([ Step.Build_tree ], Some Phase.Setup);
           ([ Step.Build_config ], Some Phase.Setup);
@@ -431,8 +418,6 @@ let test_can_run_reads_the_phase_of_the_node =
       CCList.iter
         (fun (merge_steps, node, steps, expected) ->
           Oth.Assert.true_
-            ~fail_msg:
-              (Ms.show merge_steps ^ " " ^ CCString.concat "," (CCList.map Step.to_string steps))
             (Compute_node.can_run
                ~merge_steps
                ~max_work_manifests_per_node:max_per_node
@@ -461,14 +446,12 @@ let test_by_phase_keeps_the_other_tests =
   Oth.test ~name:"compute_node: by_phase does not lift the other tests" (fun _ ->
       let layer_node = node (wm [ Step.Plan ]) in
       Oth.Assert.true_
-        ~fail_msg:"a plan of the same phase and the same ref joins"
         (Compute_node.can_run
            ~merge_steps:Ms.By_phase
            ~max_work_manifests_per_node:max_per_node
            layer_node
            (wm [ Step.Plan ]));
       Oth.Assert.true_
-        ~fail_msg:"a plan of the same phase but another ref takes a run of its own"
         (not
            (Compute_node.can_run
               ~merge_steps:Ms.By_phase
@@ -476,7 +459,6 @@ let test_by_phase_keeps_the_other_tests =
               layer_node
               (wm ~branch_ref:"cafebabe" [ Step.Plan ])));
       Oth.Assert.true_
-        ~fail_msg:"a plan of the same phase but another environment takes a run of its own"
         (not
            (Compute_node.can_run
               ~merge_steps:Ms.By_phase
@@ -484,7 +466,6 @@ let test_by_phase_keeps_the_other_tests =
               layer_node
               (wm ~environment:(Some "production") [ Step.Plan ])));
       Oth.Assert.true_
-        ~fail_msg:"a Running node takes no more work"
         (not
            (Compute_node.can_run
               ~merge_steps:Ms.By_phase
@@ -527,13 +508,7 @@ let test_spread_over_nodes_holds_the_cap =
           let cap =
             CCInt.max 1 (CCInt.min max_per_node Compute_node.max_work_manifests_per_compute_node)
           in
-          CCList.iter
-            (fun group ->
-              Oth.Assert.true_
-                ~fail_msg:
-                  (Printf.sprintf "a group of %d is above the cap of %d" (CCList.length group) cap)
-                (CCList.length group <= cap))
-            groups;
+          CCList.iter (fun group -> Oth.Assert.true_ (CCList.length group <= cap)) groups;
           Oth.Assert.eq
             ~eq:CCInt.equal
             ~pp:CCInt.pp
@@ -550,21 +525,15 @@ let test_can_run_admits_a_queued_node =
       let node_in state = { (node (wm [ Step.Build_tree ])) with Tjc.Compute_node.state } in
       let open Tjc.Compute_node.State in
       CCList.iter
-        (fun (name, state, expected) ->
+        (fun (state, expected) ->
           Oth.Assert.true_
-            ~fail_msg:name
             (Compute_node.can_run
                ~merge_steps:Ms.Setup
                ~max_work_manifests_per_node:max_per_node
                (node_in state)
                (wm [ Step.Build_config ])
             = expected))
-        [
-          ("queued", Queued, true);
-          ("starting", Starting, true);
-          ("running", Running, false);
-          ("terminated", Terminated, false);
-        ];
+        [ (Queued, true); (Starting, true); (Running, false); (Terminated, false) ];
       ())
 
 (* The cap bounds the node: a node that has performed its cap takes nothing more,
@@ -585,7 +554,6 @@ let test_can_run_holds_the_cap =
       CCList.iter
         (fun (max_per_node, used, expected) ->
           Oth.Assert.true_
-            ~fail_msg:(Printf.sprintf "cap %d, used %d" max_per_node used)
             (Compute_node.can_run
                ~merge_steps:Ms.Setup
                ~max_work_manifests_per_node:max_per_node

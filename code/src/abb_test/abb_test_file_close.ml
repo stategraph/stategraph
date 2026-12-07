@@ -40,14 +40,7 @@ module Make (Abb : Abb_intf.S) = struct
         loop [] iterations
         >>= fun seen ->
         let distinct = CCList.length (CCList.uniq ~eq:( = ) seen) in
-        Oth.Assert.true_
-          ~fail_msg:
-            (Printf.sprintf
-               "%d distinct descriptors over %d open/close cycles: close is resolving before the \
-                fd is closed"
-               distinct
-               iterations)
-          (distinct * 10 <= iterations);
+        Oth.Assert.true_ (distinct * 10 <= iterations);
         Abb.File.unlink fname >>= fun _ -> Abb.Future.return ())
 
   let test = Oth_abb.serial [ distinct_fds_test ]

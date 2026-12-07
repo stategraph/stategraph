@@ -40,20 +40,10 @@ let test_drain_runs_once ~name ~body ~expect =
       (match (outcome, expect) with
       | `Det (Ok ()), `Ok | `Det (Error `Error), `Error | `Exn _, `Exn ->
           assert_count ~expected:1 ~actual:!count
-      | `Det (Ok ()), _ ->
-          Oth_abb.Assert.true_
-            ~fail_msg:"the body determined to Ok where another outcome was expected"
-            false
-      | `Det (Error `Error), _ ->
-          Oth_abb.Assert.true_
-            ~fail_msg:"the body determined to an error where another outcome was expected"
-            false
-      | `Exn _, _ ->
-          Oth_abb.Assert.true_ ~fail_msg:"the body raised where a determination was expected" false
-      | `Aborted, _ ->
-          Oth_abb.Assert.true_
-            ~fail_msg:"the body was aborted where a determination was expected"
-            false);
+      | `Det (Ok ()), _ -> Oth_abb.Assert.true_ false
+      | `Det (Error `Error), _ -> Oth_abb.Assert.true_ false
+      | `Exn _, _ -> Oth_abb.Assert.true_ false
+      | `Aborted, _ -> Oth_abb.Assert.true_ false);
       Abb.Future.return ())
 
 (* [Fc.ignore @@ Abb.Future.fork] exists so that an error of the drain can
@@ -73,10 +63,7 @@ let test_drain_error_is_not_the_result =
       >>= fun outcome ->
       (match outcome with
       | `Det (Ok ()) -> assert_count ~expected:1 ~actual:!count
-      | `Det (Error _) | `Exn _ | `Aborted ->
-          Oth_abb.Assert.true_
-            ~fail_msg:"an error of the drain reached the result of the body"
-            false);
+      | `Det (Error _) | `Exn _ | `Aborted -> Oth_abb.Assert.true_ false);
       Abb.Future.return ())
 
 (* An abort of the body is the third outcome [Fc.with_finally] covers, and the
@@ -98,10 +85,7 @@ let test_aborted_body =
       >>= fun outcome ->
       (match outcome with
       | `Aborted -> assert_count ~expected:1 ~actual:!count
-      | `Det _ | `Exn _ ->
-          Oth_abb.Assert.true_
-            ~fail_msg:"the aborted body did not end the helper with an abort"
-            false);
+      | `Det _ | `Exn _ -> Oth_abb.Assert.true_ false);
       Abb.Future.return ())
 
 let test =

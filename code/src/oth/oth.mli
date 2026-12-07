@@ -10,9 +10,8 @@
     can therefore reach every assertion through one module path, [Oth_abb.Assert.*], while a
     synchronous one uses [Oth.Assert.*]; the two share this implementation. *)
 module type ASSERT = sig
-  (** Asserts that a result is [Ok v] and returns [v], otherwise prints the given message and fails
-      the test. *)
-  val ok : ?fail_msg:string -> ('a, 'err) result -> 'a
+  (** Asserts that a result is [Ok v] and returns [v], otherwise fails the test. *)
+  val ok : ('a, 'err) result -> 'a
 
   (** Asserts that a result is [Ok v] and returns [v], otherwise prints the error and fails the
       test. *)
@@ -23,9 +22,8 @@ module type ASSERT = sig
       that derive [show] rather than a [Format] printer. *)
   val ok_show : show:('err -> string) -> ('a, 'err) result -> 'a
 
-  (** Asserts that a result is [Error v] and returns [v], otherwise prints the given message and
-      fails the test. *)
-  val error : ?fail_msg:string -> ('a, 'err) result -> 'err
+  (** Asserts that a result is [Error v] and returns [v], otherwise fails the test. *)
+  val error : ('a, 'err) result -> 'err
 
   (** Asserts that a result is [Error v] and returns [v], otherwise prints the error and fails the
       test. *)
@@ -37,19 +35,14 @@ module type ASSERT = sig
       The padding is not optional. A padded encoding carries its own length, so a value that was
       truncated in transit or in storage fails here instead of decoding into a shorter string that
       looks intact -- and {!Base64.decode_exn}, which pads a malformed input out with trailing NULs
-      and returns it, is the one outcome a caller holding opaque bytes must never get.
+      and returns it, is the one outcome a caller holding opaque bytes must never get. *)
+  val decode_base64 : string -> string
 
-      [fail_msg] is APPENDED to the built-in reason rather than replacing it, unlike the [?fail_msg]
-      on {!ok} and friends: the built-in text carries the decoder's own diagnosis of the input,
-      which the caller cannot supply, while [fail_msg] says which value it was. *)
-  val decode_base64 : ?fail_msg:string -> string -> string
+  (** Asserts that an option is [Some v] and returns [v], otherwise fails the test. *)
+  val some : 'a option -> 'a
 
-  (** Asserts that an option is [Some v] and returns [v], otherwise prints a message and fails the
-      test. *)
-  val some : ?fail_msg:string -> 'a option -> 'a
-
-  (** Asserts that an option is [None], otherwise prints the message and fails the test. *)
-  val none : ?fail_msg:string -> 'a option -> unit
+  (** Asserts that an option is [None], otherwise fails the test. *)
+  val none : 'a option -> unit
 
   (** Asserts that an option is [None], otherwise prints the unexpected value with [pp] and fails
       the test. *)
@@ -63,12 +56,12 @@ module type ASSERT = sig
       the test. TODO: rename me to eq. *)
   val eq_ : eq:('a -> 'a -> bool) -> expected:'a -> actual:'a -> unit
 
-  (** Asserts that the value is [true], otherwise fails the test displaying [fail_msg]. *)
-  val true_ : ?fail_msg:string -> bool -> unit
+  (** Asserts that the value is [true], otherwise fails the test. *)
+  val true_ : bool -> unit
 
-  (** Asserts that the value is [false], otherwise fails the test displaying [msg]. Distinct from
-      {!false_}, which asserts nothing and always fails: this one takes the value to check. *)
-  val not_true : ?fail_msg:string -> bool -> unit
+  (** Asserts that the value is [false], otherwise fails the test. Distinct from {!false_}, which
+      asserts nothing and always fails: this one takes the value to check. *)
+  val not_true : bool -> unit
 
   (** Fails the test, displaying [msg] *)
   val false_ : string -> 'a
@@ -91,17 +84,16 @@ module type ASSERT = sig
         elements (rendered with [pp]) for which it does not. *)
     val all : pp:(Format.formatter -> 'a -> unit) -> ('a -> bool) -> 'a list -> unit
 
-    (** Asserts that [p] holds for at least one element of the list, otherwise prints [fail_msg] and
-        fails the test. There is no failing element to name, so unlike {!all} there is no [pp]. *)
-    val exists : ?fail_msg:string -> ('a -> bool) -> 'a list -> unit
+    (** Asserts that [p] holds for at least one element of the list, otherwise fails the test. There
+        is no failing element to name, so unlike {!all} there is no [pp]. *)
+    val exists : ('a -> bool) -> 'a list -> unit
 
-    (** [str_mem ?fail_msg searched l] asserts that [l] contains [searched], otherwise it fails the
-        test *)
-    val str_mem : ?fail_msg:string -> searched:string -> string list -> unit
+    (** [str_mem ~searched l] asserts that [l] contains [searched], otherwise it fails the test *)
+    val str_mem : searched:string -> string list -> unit
 
-    (** [str_not_mem ?fail_msg searched l] asserts that [l] does not contain [searched], otherwise
-        it fails the test *)
-    val str_not_mem : ?fail_msg:string -> searched:string -> string list -> unit
+    (** [str_not_mem ~searched l] asserts that [l] does not contain [searched], otherwise it fails
+        the test *)
+    val str_not_mem : searched:string -> string list -> unit
   end
 
   module Eq : sig

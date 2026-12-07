@@ -43,8 +43,7 @@ let exit_code_of_unix = function
       Abb_intf.Process.Exit_code.Signaled (Abb_intf.Process.Signal.Num signal)
   | Unix.WSTOPPED signal -> Abb_intf.Process.Exit_code.Stopped (Abb_intf.Process.Signal.Num signal)
 
-let assert_exit_zero name status =
-  Oth_abb.Assert.Exit_code.zero ~fail_msg:name (exit_code_of_unix status)
+let assert_exit_zero status = Oth_abb.Assert.Exit_code.zero (exit_code_of_unix status)
 
 (* [Oth_abb.Assert.Exit_code] has no assert for a named code or signal, so compare the derived
    [Exit_code]. A signalled child then fails an assertion that expects an exit, which is stricter
@@ -63,10 +62,10 @@ let test_cwd_is_honoured =
   Oth.test ~name:"cwd is honoured" (fun _ ->
       with_temp_dir "abb-select-cwd" (fun dir ->
           let out, status = spawn_capture ~cwd:None "pwd" [ "-P" ] in
-          assert_exit_zero "pwd (cwd=None)" status;
+          assert_exit_zero status;
           Oth.Assert.Eq.string ~expected:(Sys.getcwd ()) ~actual:(CCString.trim out);
           let out_dir, status = spawn_capture ~cwd:(Some dir) "pwd" [ "-P" ] in
-          assert_exit_zero "pwd (cwd=Some dir)" status;
+          assert_exit_zero status;
           Oth.Assert.Eq.string ~expected:(Unix.realpath dir) ~actual:(CCString.trim out_dir)))
 
 let test_path_of_child_environment =
@@ -80,7 +79,7 @@ let test_path_of_child_environment =
                 let out, status =
                   spawn_capture ~env:[ ("PATH", dir) ] ~cwd "abb_select_probe_prog" []
                 in
-                assert_exit_zero "probe (child env PATH)" status;
+                assert_exit_zero status;
                 Oth.Assert.Eq.string ~expected:"probe-ok" ~actual:(CCString.trim out)
               in
               check ~cwd:(Some cwd);
@@ -88,11 +87,10 @@ let test_path_of_child_environment =
 
 let test_path_of_parent_environment =
   Oth.test ~name:"a prog reachable only through the parent PATH runs with cwd elsewhere" (fun _ ->
-      Oth.Assert.some ~fail_msg:"PATH must be set in the parent environment" (Sys.getenv_opt "PATH")
-      |> ignore;
+      Oth.Assert.some (Sys.getenv_opt "PATH") |> ignore;
       with_temp_dir "abb-select-cwd3" (fun cwd ->
           match spawn_capture ~cwd:(Some cwd) "true" [] with
-          | _, status -> assert_exit_zero "true (parent PATH)" status
+          | _, status -> assert_exit_zero status
           | exception exn ->
               Oth.Assert.false_
                 ("the parent PATH search must find /usr/bin/true, got " ^ Printexc.to_string exn)))
@@ -134,7 +132,7 @@ let test_bare_prog_never_runs_from_cwd =
 let test_cwd_none_resolves_relative_prog =
   Oth.test ~name:"relative prog without cwd resolves on PATH" (fun _ ->
       let _, status = spawn_capture ~cwd:None "true" [] in
-      assert_exit_zero "true (cwd=None)" status)
+      assert_exit_zero status)
 
 (* I3: a hit without the execute bit is the [EACCES] of the search, the answer of a [PATH] that
    holds no executable candidate — not [ENOENT], which would report a program that exists as one
@@ -211,10 +209,9 @@ let test_a_missing_cwd_names_chdir =
           Oth.Assert.false_ ("expected ENOENT on chdir, got " ^ Printexc.to_string exn))
 
 let assert_env_replaced ~cwd =
-  Oth.Assert.some ~fail_msg:"PATH must be set in the parent environment" (Sys.getenv_opt "PATH")
-  |> ignore;
+  Oth.Assert.some (Sys.getenv_opt "PATH") |> ignore;
   let out, status = spawn_capture ~env:[ ("ABB_SELECT_TEST", "bar") ] ~cwd "env" [] in
-  assert_exit_zero "env" status;
+  assert_exit_zero status;
   Oth.Assert.String.contains ~haystack:out ~needle:"ABB_SELECT_TEST=bar";
   Oth.Assert.String.doesnt_contain ~haystack:out ~needle:"PATH=";
   Oth.Assert.String.doesnt_contain ~haystack:out ~needle:"HOME="
@@ -251,7 +248,7 @@ let test_relative_cwd =
               in
               Unix.close fd;
               let _, status = Unix.waitpid [] pid in
-              assert_exit_zero "pwd" status;
+              assert_exit_zero status;
               Oth.Assert.Eq.string
                 ~expected:(Unix.realpath dir)
                 ~actual:(CCString.trim (CCIO.with_in out CCIO.read_all)))))
@@ -272,7 +269,7 @@ let test_path_search_skips_a_file_without_the_execute_bit =
                   "abb_select_skip_prog"
                   []
               in
-              assert_exit_zero "abb_select_skip_prog" status;
+              assert_exit_zero status;
               Oth.Assert.Eq.string ~expected:"second\n" ~actual:out)))
 
 (* A1: a PATH whose entries all hold the name without the execute bit is [EACCES] on the last such
@@ -330,7 +327,7 @@ let test_relative_cwd_with_relative_path_entry =
               let out, status =
                 spawn_capture ~env:[ ("PATH", ".") ] ~cwd:(Some name) "abb_select_rel_prog" []
               in
-              assert_exit_zero "abb_select_rel_prog" status;
+              assert_exit_zero status;
               Oth.Assert.Eq.string ~expected:"rel-ok\n" ~actual:out)))
 
 (* A genuine [exit 127] is a child that ran, so the caller reads its exit code; it is not the 127

@@ -21,15 +21,8 @@ let wire_to_json caps = Yojson.Safe.to_string (W.to_yojson (Sg_caps_json.to_wire
 let wire_to_pretty_json caps =
   Yojson.Safe.pretty_to_string (W.to_yojson (Sg_caps_json.to_wire caps))
 
-let parsed text =
-  Oth.Assert.ok
-    ~fail_msg:("not a capabilities object: " ^ text)
-    (W.of_yojson (Yojson.Safe.from_string text))
-
-let check_equivalent left right =
-  Oth.Assert.true_
-    ~fail_msg:(Format.asprintf "@[<v>left:  %a@,right: %a@]" C.pp left C.pp right)
-    (C.equivalent left right)
+let parsed text = Oth.Assert.ok (W.of_yojson (Yojson.Safe.from_string text))
+let check_equivalent left right = Oth.Assert.true_ (C.equivalent left right)
 
 (* {1 Examples} *)
 

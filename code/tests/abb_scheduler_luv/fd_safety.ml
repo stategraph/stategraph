@@ -70,7 +70,7 @@ let op_built_before_close =
       >>= fun _ ->
       recv
       >>= fun res ->
-      ignore (Oth.Assert.error ~fail_msg:"recv built before the close must fail" res);
+      ignore (Oth.Assert.error res);
       close_both a b >>= fun () -> Abb.Future.return ())
 
 (* The number is free the moment the close lands, so an unrelated open can take
@@ -98,7 +98,7 @@ let descriptor_number_recycled =
       | Error _ -> Oth.Assert.false_ "could not open the suite's regular file");
       recv
       >>= fun res ->
-      ignore (Oth.Assert.error ~fail_msg:"recv on a recycled number must fail" res);
+      ignore (Oth.Assert.error res);
       (match opened with
         | Ok f -> Abb.File.close f >>= fun _ -> Abb.Future.return ()
         | Error _ -> Abb.Future.return ())
@@ -147,20 +147,20 @@ let file_ops_after_close =
       let open Abb.Future.Infix_monad in
       Abb.File.open_file ~flags:Abb_intf.File.Flag.[ Read_only ] regular_file
       >>= fun opened ->
-      let f = Oth.Assert.ok ~fail_msg:"could not open the suite's regular file" opened in
+      let f = Oth.Assert.ok opened in
       Abb.File.close f
       >>= fun _ ->
       Abb.File.close f
       >>= fun second ->
-      ignore (Oth.Assert.ok ~fail_msg:"a second close must succeed" second);
+      ignore (Oth.Assert.ok second);
       let buf = Bytes.create 8 in
       Abb.File.read f ~buf ~pos:0 ~len:8
       >>= fun res ->
-      ignore (Oth.Assert.error ~fail_msg:"read on a closed file must fail" res);
+      ignore (Oth.Assert.error res);
       let pbuf = Bytes.create 8 in
       Abb.File.pread f ~offset:0 ~buf:pbuf ~pos:0 ~len:8
       >>= fun pres ->
-      ignore (Oth.Assert.error ~fail_msg:"pread on a closed file must fail" pres);
+      ignore (Oth.Assert.error pres);
       Abb.Future.return ())
 
 (* The production crash: [uv_poll_init] itself failing.  Wrapping a regular file

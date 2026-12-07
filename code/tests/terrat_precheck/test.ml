@@ -11,20 +11,16 @@ let fps patterns =
 let test_user_only_negations_has_implicit_star =
   Oth.test ~name:"user: a list of negations only carries an implicit star" (fun _ ->
       let users = [ "!user02" ] in
-      Oth.Assert.not_true ~fail_msg:"user02 is refused" (P.match_user ~users (Some "user02"));
-      Oth.Assert.true_ ~fail_msg:"user01 is permitted" (P.match_user ~users (Some "user01"));
+      Oth.Assert.not_true (P.match_user ~users (Some "user02"));
+      Oth.Assert.true_ (P.match_user ~users (Some "user01"));
       ())
 
 let test_user_mixed_list_has_no_implicit_star =
   Oth.test ~name:"user: a mixed list carries no implicit star" (fun _ ->
       let users = [ "user01"; "!user02" ] in
-      Oth.Assert.true_
-        ~fail_msg:"user01 matches a positive entry"
-        (P.match_user ~users (Some "user01"));
-      Oth.Assert.not_true ~fail_msg:"user02 is refused" (P.match_user ~users (Some "user02"));
-      Oth.Assert.not_true
-        ~fail_msg:"a third identity matches no positive entry"
-        (P.match_user ~users (Some "someone_else"));
+      Oth.Assert.true_ (P.match_user ~users (Some "user01"));
+      Oth.Assert.not_true (P.match_user ~users (Some "user02"));
+      Oth.Assert.not_true (P.match_user ~users (Some "someone_else"));
       ())
 
 let test_user_empty_list_matches_nothing =
@@ -44,26 +40,16 @@ let test_user_absent_user_permits =
 let test_file_patterns_only_negations_has_implicit_star =
   Oth.test ~name:"file_patterns: a list of negations only carries an implicit star" (fun _ ->
       let file_patterns = fps [ "!docs/**" ] in
-      Oth.Assert.not_true
-        ~fail_msg:"a change under docs is refused"
-        (P.match_file_patterns file_patterns ~files:[ "docs/readme.md" ]);
-      Oth.Assert.true_
-        ~fail_msg:"a change outside docs is permitted"
-        (P.match_file_patterns file_patterns ~files:[ "infra/main.tf" ]);
+      Oth.Assert.not_true (P.match_file_patterns file_patterns ~files:[ "docs/readme.md" ]);
+      Oth.Assert.true_ (P.match_file_patterns file_patterns ~files:[ "infra/main.tf" ]);
       ())
 
 let test_file_patterns_mixed_list_has_no_implicit_star =
   Oth.test ~name:"file_patterns: a mixed list carries no implicit star" (fun _ ->
       let file_patterns = fps [ "infra/**"; "!docs/**" ] in
-      Oth.Assert.true_
-        ~fail_msg:"a change under infra matches the positive pattern"
-        (P.match_file_patterns file_patterns ~files:[ "infra/main.tf" ]);
-      Oth.Assert.not_true
-        ~fail_msg:"a change under app matches no positive pattern"
-        (P.match_file_patterns file_patterns ~files:[ "app/main.tf" ]);
-      Oth.Assert.not_true
-        ~fail_msg:"a change under docs is refused"
-        (P.match_file_patterns file_patterns ~files:[ "docs/readme.md" ]);
+      Oth.Assert.true_ (P.match_file_patterns file_patterns ~files:[ "infra/main.tf" ]);
+      Oth.Assert.not_true (P.match_file_patterns file_patterns ~files:[ "app/main.tf" ]);
+      Oth.Assert.not_true (P.match_file_patterns file_patterns ~files:[ "docs/readme.md" ]);
       ())
 
 (* One file that matches is enough, because the check asks if the pull request is worth any work. *)
@@ -147,9 +133,7 @@ let test_derived_config_no_match =
       Oth.Assert.Eq.bool
         ~expected:false
         ~actual:
-          (Oth.Assert.some
-             ~fail_msg:"Expected the configuration to parse"
-             (P.match_derived_config ~diff:(changed "app/main.tf") infra_only_json));
+          (Oth.Assert.some (P.match_derived_config ~diff:(changed "app/main.tf") infra_only_json));
       ())
 
 let test_derived_config_match =
@@ -157,9 +141,7 @@ let test_derived_config_match =
       Oth.Assert.Eq.bool
         ~expected:true
         ~actual:
-          (Oth.Assert.some
-             ~fail_msg:"Expected the configuration to parse"
-             (P.match_derived_config ~diff:(changed "infra/main.tf") infra_only_json));
+          (Oth.Assert.some (P.match_derived_config ~diff:(changed "infra/main.tf") infra_only_json));
       ())
 
 (* A dir that [derive] found by itself is in the stored configuration too, thus it matches.  This is
@@ -173,10 +155,7 @@ let test_derived_config_matches_an_auto_detected_dir =
       in
       Oth.Assert.Eq.bool
         ~expected:true
-        ~actual:
-          (Oth.Assert.some
-             ~fail_msg:"Expected the configuration to parse"
-             (P.match_derived_config ~diff:(changed "app/main.tf") json));
+        ~actual:(Oth.Assert.some (P.match_derived_config ~diff:(changed "app/main.tf") json));
       ())
 
 (* The stored copy is a cache.  A cache that cannot be read decides nothing. *)

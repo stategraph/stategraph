@@ -270,10 +270,7 @@ let parity_tests =
                    (fun name -> not (CCList.mem ~eq:CCString.equal name tables))
                    (CCList.map fst (top_level_ctes (page_ast ~orchestration)))
                in
-               Oth.Assert.List.str_mem
-                 ~fail_msg:"no top-level CTE outside the schema"
-                 ~searched:"tenant_users"
-                 outside;
+               Oth.Assert.List.str_mem ~searched:"tenant_users" outside;
                CCList.iter
                  (fun name ->
                    let ast =

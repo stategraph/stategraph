@@ -2571,7 +2571,7 @@ let test_copy_out_consumer_error =
           ~f:(fun () _ -> Abbs_fc.return_err `Consumer_err)
         >>= function
         | Error `Consumer_err ->
-            Oth.Assert.true_ ~fail_msg:"the connection is destroyed" (not (Pgsql_io.connected conn));
+            Oth.Assert.true_ (not (Pgsql_io.connected conn));
             Abbs_fc.return_ok ()
         | Ok _ -> Oth.Assert.false_ "expected the error of the consumer"
         | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err

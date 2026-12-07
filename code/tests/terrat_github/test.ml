@@ -7,7 +7,7 @@ let decision ?(status = 403) ?(now = 1000.0) headers =
   Terrat_github.rate_limit_decision ~headers ~status ~now ~max_wait
 
 let assert_wait ~expected = function
-  | `Wait w -> Oth.Assert.true_ ~fail_msg:"unexpected wait" (CCFloat.abs (w -. expected) < 0.001)
+  | `Wait w -> Oth.Assert.true_ (CCFloat.abs (w -. expected) < 0.001)
   | `Fail _ -> Oth.Assert.false_ "expected `Wait, got `Fail"
   | `No_wait -> Oth.Assert.false_ "expected `Wait, got `No_wait"
 
@@ -94,15 +94,7 @@ let test_retry_after_takes_precedence =
 let selected ?override_path workflows =
   CCOption.map (fun (id, _, _) -> id) (Terrat_github.Workflow.select ?override_path workflows)
 
-let assert_selected ~expected actual =
-  Oth.Assert.true_
-    ~fail_msg:
-      (Printf.sprintf
-         "expected %s, got %s"
-         (CCOption.map_or ~default:"none" CCInt.to_string expected)
-         (CCOption.map_or ~default:"none" CCInt.to_string actual))
-    (CCOption.equal CCInt.equal expected actual)
-
+let assert_selected ~expected actual = Oth.Assert.true_ (CCOption.equal CCInt.equal expected actual)
 let terrateam = (1, "Terrateam Workflow", ".github/workflows/terrateam.yml")
 let stategraph = (2, "Stategraph", ".github/workflows/stategraph.yml")
 let unrelated = (3, "CI", ".github/workflows/ci.yml")

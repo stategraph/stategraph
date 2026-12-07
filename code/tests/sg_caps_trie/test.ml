@@ -6,7 +6,7 @@ module P = Sg_caps_trie.Pattern
 module S = Sg_caps_trie_scope
 module Q = QCheck2
 
-let pattern text = Oth.Assert.ok ~fail_msg:("not a pattern: " ^ text) (P.of_string text)
+let pattern text = Oth.Assert.ok (P.of_string text)
 let render_rule (p, allowed) = (if allowed then "" else "!") ^ P.to_string p
 let scope texts = Oth.Assert.ok (S.of_strings texts)
 

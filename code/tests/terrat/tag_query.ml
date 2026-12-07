@@ -471,9 +471,7 @@ let test_deprecated_dir_glob =
       Oth.Assert.true_ (Terrat_tag_query.match_ ~ctx ~tag_set query))
 
 let warning_of_string_exn s = Terrat_tag_query.warning (of_string_exn s)
-
-let assert_no_warning s =
-  Oth.Assert.none ~fail_msg:(Printf.sprintf "Unexpected warning for %S" s) (warning_of_string_exn s)
+let assert_no_warning s = Oth.Assert.none (warning_of_string_exn s)
 
 let assert_implicit_and ~suggestion s =
   match warning_of_string_exn s with
@@ -643,9 +641,7 @@ module Rfd_2110 = struct
         assert_parses "outputs:app/db";
         (* Parsed as the new term and not as a plain tag: before an apply it
            selects the directory it names. *)
-        Oth.Assert.true_
-          ~fail_msg:"selects app/db"
-          (match_ ~dirspace:(dirspace "app/db") "outputs:app/db");
+        Oth.Assert.true_ (match_ ~dirspace:(dirspace "app/db") "outputs:app/db");
         ())
 
   let test_tq_3 =
@@ -654,18 +650,13 @@ module Rfd_2110 = struct
         (* Parsed as the new term and not as a plain tag: before an apply it
            selects the directory it names. *)
         Oth.Assert.true_
-          ~fail_msg:"selects app/db"
           (match_ ~working_dirspace:(dirspace "app/web") ~dirspace:(dirspace "app/db") q3);
         ())
 
   let test_tq_4 =
     Oth.test ~tags ~name:"TQ-4: foo in dir is unchanged" (fun _ ->
-        Oth.Assert.true_
-          ~fail_msg:"matches a dir under foo"
-          (match_ ~dirspace:(dirspace "x/foo/y") "foo in dir");
-        Oth.Assert.not_true
-          ~fail_msg:"does not match bar"
-          (match_ ~dirspace:(dirspace "bar") "foo in dir");
+        Oth.Assert.true_ (match_ ~dirspace:(dirspace "x/foo/y") "foo in dir");
+        Oth.Assert.not_true (match_ ~dirspace:(dirspace "bar") "foo in dir");
         ())
 
   let test_tq_6 =
@@ -677,9 +668,7 @@ module Rfd_2110 = struct
     Oth.test ~tags ~name:"TQ-7: the named output changed" (fun _ ->
         Oth.Assert.true_ (match_ ~outputs:foo_bar_changed ~dirspace:(dirspace "app/db") q1);
         (* The same outputs on a candidate that is not [app/db] do not match. *)
-        Oth.Assert.not_true
-          ~fail_msg:"other/db"
-          (match_ ~outputs:foo_bar_changed ~dirspace:(dirspace "other/db") q1);
+        Oth.Assert.not_true (match_ ~outputs:foo_bar_changed ~dirspace:(dirspace "other/db") q1);
         ())
 
   let test_tq_8 =
@@ -710,7 +699,6 @@ module Rfd_2110 = struct
         Oth.Assert.not_true (match_ ~outputs ~dirspace:(dirspace "app/db") "outputs:app/db");
         (* The control: the same query does match when an output changed. *)
         Oth.Assert.true_
-          ~fail_msg:"control"
           (match_ ~outputs:changed_any ~dirspace:(dirspace "app/db") "outputs:app/db");
         ())
 
@@ -734,7 +722,6 @@ module Rfd_2110 = struct
              q3);
         (* The control: the same query does match the sibling. *)
         Oth.Assert.true_
-          ~fail_msg:"control"
           (match_
              ~working_dirspace:(dirspace "app/web")
              ~outputs:changed_any
@@ -770,9 +757,7 @@ module Rfd_2110 = struct
         CCList.iter
           (fun dir ->
             let dirspace = dirspace dir in
-            Oth.Assert.true_
-              ~fail_msg:dir
-              (Bool.equal (match_ ~dirspace "dir:app/db") (match_ ~dirspace q1)))
+            Oth.Assert.true_ (Bool.equal (match_ ~dirspace "dir:app/db") (match_ ~dirspace q1)))
           [ "app/db"; "app/web"; "other/db" ];
         ())
 
@@ -783,7 +768,6 @@ module Rfd_2110 = struct
           (fun dir ->
             let dirspace = dirspace dir in
             Oth.Assert.true_
-              ~fail_msg:dir
               (Bool.equal
                  (match_ ~working_dirspace ~dirspace "relative_dir:../db")
                  (match_ ~working_dirspace ~dirspace q3)))

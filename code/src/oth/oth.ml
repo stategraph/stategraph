@@ -9,11 +9,10 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 exception Assert_failure_msg of string
 
 module Assert = struct
-  let ok ?fail_msg r =
+  let ok r =
     match r with
     | Ok v -> v
-    | Error _ ->
-        raise (Assert_failure_msg (CCOption.get_or ~default:"Expected Ok, got Error" fail_msg))
+    | Error _ -> raise (Assert_failure_msg "Expected Ok, got Error")
 
   let ok_pp ~pp r =
     match r with
@@ -26,10 +25,9 @@ module Assert = struct
     | Error e ->
         raise (Assert_failure_msg (Printf.sprintf "Expected Ok (_), got Error:\n%s" (show e)))
 
-  let error ?fail_msg r =
+  let error r =
     match r with
-    | Ok _ ->
-        raise (Assert_failure_msg (CCOption.get_or ~default:"Expected Error, got Ok" fail_msg))
+    | Ok _ -> raise (Assert_failure_msg "Expected Error, got Ok")
     | Error e -> e
 
   let error_pp ~pp r =
@@ -37,28 +35,21 @@ module Assert = struct
     | Ok v -> raise (Assert_failure_msg (Format.asprintf "Expected Error (_), got Ok:\n%a" pp v))
     | Error e -> e
 
-  (* [fail_msg] is appended to the reason, not substituted for it, so the decoder's diagnosis of the
-     input survives. *)
-  let decode_base64 ?fail_msg s =
+  let decode_base64 s =
     match Base64.decode ~pad:true s with
     | Ok bytes -> bytes
     | Error (`Msg msg) ->
-        let reason = Printf.sprintf "Expected padded base64, got %s" msg in
-        raise
-          (Assert_failure_msg
-             (CCOption.map_or ~default:reason (Printf.sprintf "%s: %s" reason) fail_msg))
+        raise (Assert_failure_msg (Printf.sprintf "Expected padded base64, got %s" msg))
 
-  let some ?fail_msg opt =
+  let some opt =
     match opt with
     | Some v -> v
-    | None ->
-        raise (Assert_failure_msg (CCOption.get_or ~default:"Expected Some, got None" fail_msg))
+    | None -> raise (Assert_failure_msg "Expected Some, got None")
 
-  let none ?fail_msg opt =
+  let none opt =
     match opt with
     | None -> ()
-    | Some _ ->
-        raise (Assert_failure_msg (CCOption.get_or ~default:"Expected None, got Some" fail_msg))
+    | Some _ -> raise (Assert_failure_msg "Expected None, got Some")
 
   let none_pp ~pp opt =
     match opt with
@@ -75,15 +66,8 @@ module Assert = struct
     if not (eq expected actual) then
       raise (Assert_failure_msg "Expected things to be equal, but they aren't")
 
-  let true_ ?fail_msg v =
-    if not v then
-      let msg = CCOption.get_or ~default:"Expected true, got false" fail_msg in
-      raise (Assert_failure_msg msg)
-
-  let not_true ?fail_msg v =
-    let msg = CCOption.get_or ~default:"Expected false, got true" fail_msg in
-    if v then raise (Assert_failure_msg msg)
-
+  let true_ v = if not v then raise (Assert_failure_msg "Expected true, got false")
+  let not_true v = if v then raise (Assert_failure_msg "Expected false, got true")
   let false_ msg = raise (Assert_failure_msg msg)
 
   module List = struct
@@ -119,28 +103,23 @@ module Assert = struct
                (Format.pp_print_list ~pp_sep:(fun fmt () -> Format.fprintf fmt ", ") pp)
                failed)
 
-    let exists ?fail_msg p l =
+    let exists p l =
       if not (CCList.exists p l) then
-        false_
-          (CCOption.get_or
-             ~default:"Expected predicate to hold for at least one element, it holds for none"
-             fail_msg)
+        false_ "Expected predicate to hold for at least one element, it holds for none"
 
-    let str_mem ?fail_msg ~searched l =
+    let str_mem ~searched l =
       if not (CCList.mem ~eq:CCString.equal searched l) then
         false_
           (Format.asprintf
-             "%sExpected the list to contain %S, got [%s]"
-             (CCOption.map_or ~default:"" (fun m -> m ^ ": ") fail_msg)
+             "Expected the list to contain %S, got [%s]"
              searched
              (CCString.concat "; " l))
 
-    let str_not_mem ?fail_msg ~searched l =
+    let str_not_mem ~searched l =
       if CCList.mem ~eq:CCString.equal searched l then
         false_
           (Format.asprintf
-             "%sExpected the list not to contain %S, got [%s]"
-             (CCOption.map_or ~default:"" (fun m -> m ^ ": ") fail_msg)
+             "Expected the list not to contain %S, got [%s]"
              searched
              (CCString.concat "; " l))
   end

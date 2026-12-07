@@ -191,10 +191,7 @@ let test_enqueue_prime_accepts_before_the_work_finishes =
       Fut.await accepted
       >>= fun state ->
       (match state with
-      | `Det inner ->
-          Oth.Assert.true_
-            ~fail_msg:"the work must not have finished before the promise is released"
-            (Fut.state inner = `Undet)
+      | `Det inner -> Oth.Assert.true_ (Fut.state inner = `Undet)
       | `Aborted -> Oth.Assert.false_ "the accept future was aborted"
       | `Exn (exn, _) -> Oth.Assert.false_ (Printexc.to_string exn));
       (* The work the caller never joined still runs to completion under the drain. *)
@@ -232,15 +229,11 @@ let test_logger_reports_the_work =
       Akce.drain_and_destroy executor
       >>= fun () ->
       let expected_keys = [ "a"; "b" ] in
-      let assert_keys hook reported =
-        Oth.Assert.true_
-          ~fail_msg:(hook ^ " did not report the task's keys once")
-          (CCList.rev reported = [ expected_keys ])
-      in
-      assert_keys "enqueue" !enqueued;
-      assert_keys "exec_task" !exec_tasks;
-      assert_keys "complete_task" !complete_tasks;
-      assert_keys "work_done" !work_dones;
+      let assert_keys reported = Oth.Assert.true_ (CCList.rev reported = [ expected_keys ]) in
+      assert_keys !enqueued;
+      assert_keys !exec_tasks;
+      assert_keys !complete_tasks;
+      assert_keys !work_dones;
       Oth.Assert.List.length ~expected:1 !queue_times;
       Oth.Assert.List.all
         ~pp:Format.pp_print_float
@@ -286,19 +279,16 @@ let test_drain_honors_a_late_enqueue =
       >>= fun () ->
       Fc.timeout ~timeout:(Abb.Sys.sleep 5.0) drain
       >>= fun drain_result ->
-      Oth.Assert.true_
-        ~fail_msg:"drain_and_destroy did not answer with the late task in play"
-        (drain_result = `Ok ());
+      Oth.Assert.true_ (drain_result = `Ok ());
       Fc.timeout ~timeout:(Abb.Sys.sleep 5.0) late_answer
       >>= fun late_result ->
       (match late_result with
       | `Ok answer -> Oth.Assert.Eq.string ~expected:"late" ~actual:(Oth.Assert.ok answer)
       | `Timeout -> Oth.Assert.false_ "the late enqueue never answered");
-      Oth.Assert.true_ ~fail_msg:"the late work did not run" !ran;
+      Oth.Assert.true_ !ran;
       Fc.timeout ~timeout:(Abb.Sys.sleep 5.0) in_flight
       >>= fun in_flight_result ->
       Oth.Assert.true_
-        ~fail_msg:"the in-flight work did not complete"
         (match in_flight_result with
         | `Ok (Ok ()) -> true
         | `Ok (Error `Closed) | `Timeout -> false);
@@ -330,11 +320,10 @@ let test_destroy_releases_a_parked_drain =
       >>= fun () ->
       Fc.timeout ~timeout:(Abb.Sys.sleep 5.0) drain
       >>= fun drain_result ->
-      Oth.Assert.true_ ~fail_msg:"destroy did not release the parked drain" (drain_result = `Ok ());
+      Oth.Assert.true_ (drain_result = `Ok ());
       Fc.timeout ~timeout:(Abb.Sys.sleep 5.0) in_flight
       >>= fun in_flight_result ->
       Oth.Assert.true_
-        ~fail_msg:"the in-flight work did not settle after its release"
         (match in_flight_result with
         | `Ok (Ok ()) -> true
         | `Ok (Error `Closed) | `Timeout -> false);
