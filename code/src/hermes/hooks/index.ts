@@ -18,6 +18,7 @@ export { useTenantCostAttribution } from "./useTenantCostAttribution";
 export { useTenantCosts } from "./useTenantCosts";
 export { useTenantCostHistory } from "./useTenantCostHistory";
 export { useUrlSyncedNullable, useUrlSyncedParam } from "./useUrlSyncedParam";
+export { useDebouncedValue } from "./useDebouncedValue";
 export { useAutoSelectOnce } from "./useAutoSelectOnce";
 export { useStateCosts } from "./useStateCosts";
 export { useMediaQuery, useIsMobile } from "./useMediaQuery";

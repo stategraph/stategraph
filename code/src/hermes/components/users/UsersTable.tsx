@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { listUsers, type UserType, type UsersListResponse } from '@/lib/api/client';
-import { useUrlSyncedNullable } from '@/hooks';
+import { useDebouncedValue, useUrlSyncedNullable } from '@/hooks';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { DeleteUserDialog } from './DeleteUserDialog';
 import { EditUserDialog } from './EditUserDialog';
@@ -11,6 +11,7 @@ import { UserDetailCard } from './UserDetailCard';
 import { adminScopeOf, roleLabel, setInstanceAdminLabel, type AdminScope } from './adminScope';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { CursorPager } from '@/components/ui/cursor-pager';
 import { SearchInput } from '@/components/ui/search-input';
 import {
   Select,
@@ -32,6 +33,9 @@ import { AdminRightsNotice, type AdminRightsChange } from '@/components/settings
 /** Query parameter holding the user whose details box is open (#2665). */
 const USER_PARAM = 'user';
 
+/** The pause in typing after which the search box queries. */
+const SEARCH_DEBOUNCE_MS = 300;
+
 export function UsersTable() {
   const { user: currentUser } = useAuth();
   // Set only after an installation-admin grant succeeds: advice on the API keys the grant does not
@@ -46,6 +50,10 @@ export function UsersTable() {
   const [typeFilter, setTypeFilter] = useState<UserType | 'all'>('all');
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [limit, setLimit] = useState(25);
+  const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
+  // Each load is numbered, and a load that answers after a later one started is dropped: otherwise a
+  // slow answer for an earlier search could replace the list of the current one.
+  const latestLoad = useRef(0);
 
   // The picked user, in the URL so the open details box survives a copy into a
   // new tab. Picking an entry opens the box below the list; picking it again
@@ -70,15 +78,17 @@ export function UsersTable() {
   const [instanceAdminUser, setInstanceAdminUser] = useState<{ id: string; scope: AdminScope } | null>(null);
 
   const fetchUsers = async () => {
+    const load = ++latestLoad.current;
     try {
       setLoading(true);
       setError(null);
       const response = await listUsers({
         type: typeFilter === 'all' ? undefined : typeFilter,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         cursor,
         limit,
       });
+      if (load !== latestLoad.current) return;
       // Filter out system users (HAL) and API service accounts (managed in API Keys tab)
       const filteredUsers = response.users.filter(user => user.type !== 'system' && user.type !== 'api');
       setUsers({
@@ -87,16 +97,17 @@ export function UsersTable() {
         total_count: filteredUsers.length,
       });
     } catch (err) {
+      if (load !== latestLoad.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load users');
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchUsers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, typeFilter, cursor, limit]);
+  }, [debouncedSearch, typeFilter, cursor, limit]);
 
   const handleRefresh = () => {
     fetchUsers();
@@ -361,33 +372,14 @@ export function UsersTable() {
             ))}
           </div>
 
-          {/* Pagination */}
-          {(cursor || users?.has_more) && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm" style={{ color: 'var(--sg-text-muted)' }}>
-                Showing {users?.users.length || 0} users
-                {users?.has_more && ' (more available)'}
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCursor(undefined)}
-                  disabled={!cursor}
-                >
-                  First Page
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCursor(users?.next_cursor)}
-                  disabled={!users?.has_more}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <CursorPager
+            shown={users?.users.length ?? 0}
+            noun="users"
+            atFirstPage={!cursor}
+            hasMore={users?.has_more ?? false}
+            onFirstPage={() => setCursor(undefined)}
+            onNext={() => setCursor(users?.next_cursor)}
+          />
         </div>
         {selectedUserId && (
           <UserDetailCard userId={selectedUserId} onClose={() => setSelectedUserId(null)} />

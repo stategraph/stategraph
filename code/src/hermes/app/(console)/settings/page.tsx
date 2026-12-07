@@ -553,10 +553,12 @@ function SettingsPageContent() {
     url.searchParams.set("tab", tab);
     // A picked user (`?user=`) belongs to the list on the tab being left; carry it
     // over and the next tab opens with a details box for an entry it never showed.
-    // The API-key filter (`?key_search=`) is scoped the same way: it belongs to
-    // the keys list on the tab being left.
+    // The API-key filter (`?key_search=`) and the members search
+    // (`?member_search=`) are scoped the same way: each belongs to the list on
+    // the tab being left.
     url.searchParams.delete("user");
     url.searchParams.delete("key_search");
+    url.searchParams.delete("member_search");
     window.history.replaceState(null, '', url.pathname + url.search);
   };
 

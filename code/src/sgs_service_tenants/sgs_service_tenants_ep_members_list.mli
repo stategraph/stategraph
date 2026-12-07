@@ -3,14 +3,13 @@
 
     Requires administering the tenant or holding [users-manage] scoped to it, plus membership.
 
-    After the tenant come the [search] and [role] filters, then the cursor and the limit. Both
-    filters are accepted and ignored: the API reserves them, but they are not honored yet. *)
+    [search] keeps the members whose name or email contains it, as a case-insensitive, literal
+    substring. [cursor] is the [next_cursor] of the previous page, and [limit] the page size. *)
 val run :
   Sgs_config.t ->
   Sgs_storage.t ->
   Sgs_tenant.minted Sgs_tenant.t ->
-  string option ->
-  string option ->
-  string option ->
-  int ->
+  search:string option ->
+  cursor:string option ->
+  limit:int ->
   Brtl_rtng.Handler.t

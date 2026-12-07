@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   InvitationCreateResponse,
   TenantInvitation,
   TenantMember,
+  TenantMembersResponse,
   listTenantInvitations,
   addTenantMember,
   listTenantMembers,
@@ -17,6 +18,7 @@ import { AdminRightsNotice, type AdminRightsChange } from '@/components/settings
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CursorPager } from '@/components/ui/cursor-pager';
 import { DismissibleBanner } from '@/components/ui/dismissible-banner';
 import {
   Dialog,
@@ -33,9 +35,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Timestamp } from '@/components/ui/timestamp';
 import { Check, Copy, MoreHorizontal, RefreshCw, Shield, ShieldOff, UserX, XCircle } from 'lucide-react';
-import { useUrlSyncedNullable } from '@/hooks';
+import { useDebouncedValue, useUrlSyncedNullable, useUrlSyncedParam } from '@/hooks';
 import { UserDetailCard } from '@/components/users';
 import { InviteMemberDialog } from './InviteMemberDialog';
 import { invitationLinkMessage } from './invitation-copy';
@@ -44,6 +54,12 @@ import { track } from '@/lib/analytics';
 
 /** Query parameter holding the member whose details box is open (#2665). */
 const USER_PARAM = 'user';
+
+/** Query parameter holding the members search, so a copied link reproduces the filtered list. */
+const SEARCH_PARAM = 'member_search';
+
+/** The pause in typing after which the search box queries. */
+const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * Hover text for a menu item that may be disabled. A disabled `DropdownMenuItem` ignores the pointer
@@ -85,7 +101,8 @@ export function MembersPanel({
   // Set only after a grant succeeds: advice on the API keys the grant does not reach, not permanent
   // policy guidance. Cleared when the next member action starts.
   const [rightsNotice, setRightsNotice] = useState<AdminRightsChange | null>(null);
-  const [members, setMembers] = useState<TenantMember[] | null>(null);
+  const [membersPage, setMembersPage] = useState<TenantMembersResponse | null>(null);
+  const members = membersPage?.members ?? null;
   const [invitations, setInvitations] = useState<TenantInvitation[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +126,15 @@ export function MembersPanel({
   // new tab. Picking an entry opens the box below the list; picking it again
   // closes it.
   const [selectedUserId, setSelectedUserId] = useUrlSyncedNullable(USER_PARAM);
+  // The server filters and pages: the listing is oldest-membership-first, so filtering the fetched
+  // page here would miss every match on a later page.
+  const [search, setSearch] = useUrlSyncedParam(SEARCH_PARAM, '');
+  const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [limit, setLimit] = useState(25);
+  // Each load is numbered, and a load that answers after a later one started is dropped: otherwise a
+  // slow answer for an earlier search could replace the list of the current one.
+  const latestLoad = useRef(0);
 
   const toggleUser = (userId: string) => {
     setSelectedUserId(selectedUserId === userId ? null : userId);
@@ -122,20 +148,23 @@ export function MembersPanel({
   };
 
   const refresh = useCallback(async () => {
+    const load = ++latestLoad.current;
     setError(null);
     try {
-      const [membersPage, invitationsPage] = await Promise.all([
-        listTenantMembers(tenantId, { limit: 100 }),
+      const [page, invitationsPage] = await Promise.all([
+        listTenantMembers(tenantId, { search: debouncedSearch || undefined, cursor, limit }),
         listTenantInvitations(tenantId, { limit: 100 }),
       ]);
-      setMembers(membersPage.members);
+      if (load !== latestLoad.current) return;
+      setMembersPage(page);
       setInvitations(invitationsPage.invitations);
     } catch (err) {
+      if (load !== latestLoad.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load members');
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
-  }, [tenantId]);
+  }, [tenantId, debouncedSearch, cursor, limit]);
 
   useEffect(() => {
     refresh();
@@ -182,16 +211,19 @@ export function MembersPanel({
       track('member_added', { created });
       setAddUserId('');
       await refresh();
-      // The listing is oldest-membership-first and `refresh` reads only its first page, so a member
-      // added moments ago is on the last page -- invisible here on any tenant past `limit`. The
-      // endpoint returns the member it added, so show that rather than making the operator hunt for
-      // it. Guarded because a small tenant's first page already contains them, and a repeat add
-      // (which succeeds, idempotently) must not double the row.
-      setMembers((current) =>
-        current === null || current.some((m) => m.user_id === added.user_id)
-          ? current
-          : [...current, added]
-      );
+      // The listing is oldest-membership-first and `refresh` reads only the page on screen, so a
+      // member added moments ago is on the last page -- invisible here on any tenant past `limit`.
+      // The endpoint returns the member it added, so show that rather than making the operator hunt
+      // for it. Guarded because a small tenant's page already contains them, and a repeat add
+      // (which succeeds, idempotently) must not double the row. Not under a search: the list shows
+      // what matches, and the notice below reports the add.
+      if (!debouncedSearch) {
+        setMembersPage((current) =>
+          current === null || current.members.some((m) => m.user_id === added.user_id)
+            ? current
+            : { ...current, members: [...current.members, added] }
+        );
+      }
       // 201 means this call made the membership, 200 that it was already there. The listing cannot
       // answer that question -- see `addTenantMember` -- so the status is the only honest source.
       setActionNotice(
@@ -369,11 +401,33 @@ export function MembersPanel({
         />
       )}
 
-      {/* No search box: the server ignores the `search` query parameter (it is documented as
-          reserved in api.json), and filtering the fetched page here would silently miss members on
-          later pages -- the listing is oldest-membership-first and read one page at a time. Restore
-          this control together with server-side search. */}
-      <div className="flex items-center justify-end gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+        <div className="flex flex-1 flex-col sm:flex-row sm:items-center gap-4">
+          <SearchInput
+            placeholder="Search by name or email..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setCursor(undefined);
+            }}
+          />
+          <Select
+            value={limit.toString()}
+            onValueChange={(value) => {
+              setLimit(parseInt(value));
+              setCursor(undefined);
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-[120px]" style={{ background: 'var(--sg-bg-2)', borderColor: 'var(--sg-border)' }}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="25">25 per page</SelectItem>
+              <SelectItem value="50">50 per page</SelectItem>
+              <SelectItem value="100">100 per page</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="flex items-center gap-2">
           <Input
             placeholder="Add existing user by id"
@@ -399,70 +453,83 @@ export function MembersPanel({
       {/* Members and, beside them on large screens, the details of the picked
           member (#2665): a box below a long list is out of reach without scrolling. */}
       <div className="flex flex-col lg:flex-row gap-6">
-        <div className="flex-1 min-w-0 overflow-x-auto">
-          <table className="w-full">
-            <thead style={{ backgroundColor: 'var(--sg-bg-0)', borderBottom: '1px solid var(--sg-border)' }}>
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Member</th>
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Email</th>
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Role</th>
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Joined</th>
-                <th className="px-4 py-3 text-right text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(members ?? []).map((member) => (
-                <tr
-                  key={member.user_id}
-                  onClick={() => toggleUser(member.user_id)}
-                  onKeyDown={(e) => onRowKeyDown(e, member.user_id)}
-                  tabIndex={0}
-                  role="button"
-                  aria-pressed={selectedUserId === member.user_id}
-                  className={`cursor-pointer transition-colors ${
-                    selectedUserId === member.user_id
-                      ? 'bg-[var(--sg-accent-bg)]'
-                      : 'hover:bg-[var(--sg-bg-2)]'
-                  }`}
-                  style={{ borderBottom: '1px solid var(--sg-border)' }}
-                >
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      {/* tenant-member keys the account as `user_id`; the avatar seeds its
-                          identicon from `id`, so map it across. */}
-                      <Avatar
-                        user={{
-                          id: member.user_id,
-                          name: member.name,
-                          email: member.email,
-                          avatar_url: member.avatar_url,
-                        }}
-                        size={32}
-                      />
-                      <span className="font-medium">{member.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-sm" style={{ color: 'var(--sg-text-muted)' }}>
-                    {member.email ?? '—'}
-                  </td>
-                  <td className="px-4 py-3">{renderRole(member)}</td>
-                  <td className="px-4 py-3 text-sm" style={{ color: 'var(--sg-text-muted)' }}>
-                    <Timestamp date={member.joined_at} relative />
-                  </td>
-                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                    {renderMemberActions(member)}
-                  </td>
-                </tr>
-              ))}
-              {(members ?? []).length === 0 && (
+        <div className="flex-1 min-w-0 space-y-4">
+          <div className="overflow-x-auto border rounded-lg" style={{ borderColor: 'var(--sg-border)' }}>
+            <table className="w-full">
+              <thead style={{ backgroundColor: 'var(--sg-bg-0)', borderBottom: '1px solid var(--sg-border)' }}>
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-sm" style={{ color: 'var(--sg-text-muted)' }}>
-                    No members match.
-                  </td>
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Member</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Email</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Role</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Joined</th>
+                  <th className="px-4 py-3 text-right text-xs font-medium uppercase" style={{ color: 'var(--sg-text-muted)' }}>Actions</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(members ?? []).map((member) => (
+                  <tr
+                    key={member.user_id}
+                    onClick={() => toggleUser(member.user_id)}
+                    onKeyDown={(e) => onRowKeyDown(e, member.user_id)}
+                    tabIndex={0}
+                    role="button"
+                    aria-pressed={selectedUserId === member.user_id}
+                    className={`cursor-pointer transition-colors ${
+                      selectedUserId === member.user_id
+                        ? 'bg-[var(--sg-accent-bg)]'
+                        : 'hover:bg-[var(--sg-bg-2)]'
+                    }`}
+                    style={{ borderBottom: '1px solid var(--sg-border)' }}
+                  >
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        {/* tenant-member keys the account as `user_id`; the avatar seeds its
+                            identicon from `id`, so map it across. */}
+                        <Avatar
+                          user={{
+                            id: member.user_id,
+                            name: member.name,
+                            email: member.email,
+                            avatar_url: member.avatar_url,
+                          }}
+                          size={32}
+                        />
+                        <span className="font-medium">{member.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-sm" style={{ color: 'var(--sg-text-muted)' }}>
+                      {member.email ?? '—'}
+                    </td>
+                    <td className="px-4 py-3">{renderRole(member)}</td>
+                    <td className="px-4 py-3 text-sm" style={{ color: 'var(--sg-text-muted)' }}>
+                      <Timestamp date={member.joined_at} relative />
+                    </td>
+                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      {renderMemberActions(member)}
+                    </td>
+                  </tr>
+                ))}
+                {(members ?? []).length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-sm" style={{ color: 'var(--sg-text-muted)' }}>
+                      {debouncedSearch
+                        ? `No members match "${debouncedSearch}".`
+                        : 'This tenant has no members.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <CursorPager
+            shown={members?.length ?? 0}
+            total={membersPage?.total_count}
+            noun="members"
+            atFirstPage={!cursor}
+            hasMore={membersPage?.has_more ?? false}
+            onFirstPage={() => setCursor(undefined)}
+            onNext={() => setCursor(membersPage?.next_cursor)}
+          />
         </div>
         {selectedUserId && (
           <UserDetailCard userId={selectedUserId} onClose={() => setSelectedUserId(null)} />

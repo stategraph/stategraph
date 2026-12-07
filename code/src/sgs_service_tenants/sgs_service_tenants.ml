@@ -59,7 +59,8 @@ module Make (Cloud : Sgs_cloud.S) = struct
             --> Sgs_service_tenants_ep_create.run config storage );
           ( `GET,
             Sgs_api_tenants.List_members.route ()
-            --> with_tenant Sgs_service_tenants_ep_members_list.run );
+            --> fun tenant_id search cursor limit ->
+            with_tenant Sgs_service_tenants_ep_members_list.run tenant_id ~search ~cursor ~limit );
           ( `POST,
             Sgs_api_tenants.Add_member.route ()
             /* Body.decode ~json:Sgs_api_components_tenant_member_add_request.of_yojson ()

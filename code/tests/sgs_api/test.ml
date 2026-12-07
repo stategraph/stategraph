@@ -65,14 +65,14 @@ let match_tenant_members =
   match_query
     Brtl_rtng.Route.(
       Sgs_api_tenants.List_members.route ()
-      --> fun tenant_id search role cursor limit -> Some (tenant_id, search, role, cursor, limit))
+      --> fun tenant_id search cursor limit -> Some (tenant_id, search, cursor, limit))
 
 (* The tenant id is a UUID in api.json, so the route matches only a UUID, and the handler gets it
    before the query parameters. *)
 let test_tenant_members_tenant_id_is_a_uuid =
   Oth.test ~name:"Tenant members matches only a UUID tenant_id, given before the query" (fun _ ->
       let id = "c0708dee-4e89-470a-a4b8-83cbc4051327" in
-      let tenant_id, _, _, cursor, limit =
+      let tenant_id, _, cursor, limit =
         Oth.Assert.some (match_tenant_members ("/api/v1/tenants/" ^ id ^ "/members?cursor=c"))
       in
       Oth.Assert.eq ~eq:Uuidm.equal ~pp:Uuidm.pp (Oth.Assert.some (Uuidm.of_string id)) tenant_id;

@@ -65,6 +65,8 @@ from users
 where users.state = 'active'
   and ($whole_installation or users.id in (select user_id from members))
   and ($type is null or users.type = $type)
+  -- TODO(#3633): match $search literally, as select_tenant_users.sql does: ILIKE reads a `%` or a
+  -- `_` in it as a wildcard.  The total_count copy above follows.
   and ($search::text is null or users.name ilike '%' || $search || '%' or users.email ilike '%' || $search || '%')
   -- $cursor and $cursor_id are the created_at and id of the last row of the previous page.  Both
   -- are needed: users created in the same instant share a created_at (a bulk import, or any two

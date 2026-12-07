@@ -1767,11 +1767,10 @@ export type InvitationAcceptResponse = components["schemas"]["invitation-accept-
 /** GET /api/v1/tenants/{tenant_id}/members */
 export async function listTenantMembers(
   tenantId: string,
-  options?: { search?: string; role?: string; cursor?: string; limit?: number }
+  options?: { search?: string; cursor?: string; limit?: number }
 ): Promise<TenantMembersResponse> {
   const params = new URLSearchParams();
   if (options?.search) params.append("search", options.search);
-  if (options?.role) params.append("role", options.role);
   if (options?.cursor) params.append("cursor", options.cursor);
   if (options?.limit != null) params.append("limit", String(options.limit));
   const qs = params.toString();
