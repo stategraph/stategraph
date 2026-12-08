@@ -101,6 +101,28 @@ let test =
           ());
       (* A builder statement has no text to read, thus [write_exn] gives the text back at module
          level and raises rather than return a result. *)
+      (* The frozen migration lists run each index build in its transaction (RFD 3223). *)
+      Oth.test ~name:"Concurrently dropped gives the statement without it" (fun _ ->
+          match
+            Mql_sql.read_multi_result
+              ~concurrently:`Dropped
+              "create unique index concurrently if not exists i on t (a) include (b); drop index \
+               concurrently if exists j"
+          with
+          | Ok actual ->
+              Oth.Assert.String_list.eq
+                ~expected:
+                  (Mql_sql.read_multi
+                     "create unique index if not exists i on t (a) include (b); drop index if \
+                      exists j")
+                ~actual
+          | Error _ -> Oth.Assert.false_ "MQL must read the statements");
+      Oth.test ~name:"Concurrently stays by default" (fun _ ->
+          Oth.Assert.String.contains
+            ~haystack:
+              (CCString.concat "; " (Mql_sql.read_multi "create index concurrently i on t (a)"))
+            ~needle:"concurrently";
+          ());
       Oth.test ~name:"Write a statement the builder made" (fun _ ->
           Oth.Assert.Eq.string
             ~expected:"drop table if exists foo"

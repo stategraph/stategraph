@@ -1,3 +1,3 @@
-update terrateam_admin.gitlab_installations_insert
+update orchestration.gitlab_installations
 set access_token = $access_token
 where id = $group_id

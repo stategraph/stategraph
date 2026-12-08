@@ -17,10 +17,34 @@
     v}
 
     An empty TERRAT_DB_NAME, TERRAT_API_BASE or TERRAT_UI_BASE is unset. STATEGRAPH_UI_BASE loses
-    its trailing slashes. *)
+    its trailing slashes.
+
+    With [`One_database db], the orchestration tables are in the schema [orchestration] of the
+    Stategraph database [db] (RFD 3223, layout G): DB_NAME, DB_HOST, DB_PORT, DB_USER, and DB_PASS
+    are those of [db], and TERRAT_DB_* does not count. The default is [`Two_databases]. *)
+
+(** The Stategraph database. *)
+type db = {
+  name : string;
+  host : string;
+  port : int option;
+  user : string;
+  password : string;
+}
+
+(** The Stategraph database of [config]. *)
+val stategraph_db : Sgs_config.t -> db
+
+type database =
+  [ `One_database of db
+  | `Two_databases
+  ]
 
 (** The configuration from the process environment. *)
-val create : unit -> (Terrat_config.t, [> Terrat_config.err ]) result
+val create : ?database:database -> unit -> (Terrat_config.t, [> Terrat_config.err ]) result
 
 (** The configuration from the environment that [getenv] reads. *)
-val of_env : (string -> string option) -> (Terrat_config.t, [> Terrat_config.err ]) result
+val of_env :
+  ?database:database ->
+  (string -> string option) ->
+  (Terrat_config.t, [> Terrat_config.err ]) result

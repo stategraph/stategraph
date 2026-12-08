@@ -63,25 +63,19 @@ type t = {
   cost_enabled : bool;
   security_enabled : bool;
   dedicated_enabled : bool;
-  (* STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the orchestration engine
-     integration (FDW bridge to the terrateam database and terrat's services; the nginx routes
-     read the same variable). *)
+  (* STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the services of the orchestration
+     engine (the nginx routes read the same variable). *)
   orchestration_enabled : bool;
-  (* Whether STATEGRAPH_ORCHESTRATION_ENABLED said so, rather than the FDW password implying it.
-     An operator who asked for orchestration gets a hard failure when its bridge cannot be built;
-     one who got it by default gets a degraded subsystem, not a server that will not start. *)
-  orchestration_explicit : bool;
+  (* Whether STATEGRAPH_ORCHESTRATION_ENABLED said so, rather than its default.  An operator who
+     asked for orchestration gets a hard failure when its services cannot start; one who got it by
+     default gets a degraded subsystem, not a server that will not start. *)
+  merge_size_limit_mb : int;
+  merge_fdw_host : string;
+  merge_fdw_port : int;
+  merge_above_size_limit : bool;
   terrat_session_cookie_name : string;
-  (* STATEGRAPH_FDW_*: how the stategraph database reaches the terrateam database over
-     postgres_fdw. Only meaningful when orchestration is enabled. *)
-  fdw_host : string;
-  fdw_port : int;
-  fdw_dbname : string;
-  fdw_user : string;
-  fdw_password : (string[@opaque]) option;
-  fdw_provisioner_user : string;
-  fdw_provisioner_password : (string[@opaque]) option;
   merge_into_db : string option;
+  merge_from_db : string option;
   (* GITHUB_APP_URL: this deployment's own GitHub App install URL, surfaced to
      the console so the getting-started GitHub card can link to the app install.
      Optional, and with no default on purpose -- see the .mli. *)
@@ -412,29 +406,26 @@ let create ?(github_app_managed = false) () =
   let terrat_session_cookie_name =
     env_str_default "TERRAT_SESSION_COOKIE_NAME" ~default:"session"
   in
-  let fdw_host = env_str_default "STATEGRAPH_FDW_HOST" ~default:"localhost" in
-  let fdw_port = env_int_default "STATEGRAPH_FDW_PORT" 5432 in
-  let fdw_dbname = env_str_default "STATEGRAPH_FDW_DBNAME" ~default:"terrateam" in
-  let fdw_user = env_str_default "STATEGRAPH_FDW_USER" ~default:"stategraph_mql" in
-  let fdw_password = env_str_opt "STATEGRAPH_FDW_PASSWORD" in
-  let fdw_provisioner_user =
-    env_str_default "STATEGRAPH_FDW_PROVISIONER_USER" ~default:"stategraph_provisioner"
+  let merge_fdw_host = env_str_default "STATEGRAPH_FDW_HOST" ~default:"localhost" in
+  let merge_fdw_port = env_int_default "STATEGRAPH_FDW_PORT" 5432 in
+  let merge_size_limit_mb =
+    CCOption.get_or
+      ~default:10240
+      (CCOption.flat_map CCInt.of_string (env_str_opt "STATEGRAPH_MERGE_SIZE_LIMIT_MB"))
   in
-  let fdw_provisioner_password = env_str_opt "STATEGRAPH_FDW_PROVISIONER_PASSWORD" in
-  (* Unset means on when the FDW password is set: without that password no bridge can be built,
-     so the engine has nothing to serve. The nginx render script applies the same rule. *)
-  let orchestration_explicit =
-    match env_str_opt "STATEGRAPH_ORCHESTRATION_ENABLED" with
-    | Some ("true" | "1" | "false" | "0") -> true
+  let merge_above_size_limit =
+    match env_str_opt "STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT" with
+    | Some ("true" | "1") -> true
     | None | Some _ -> false
   in
+  (* RFD 3223, "The orchestration switch": on unless [false]. *)
   let orchestration_enabled =
     match env_str_opt "STATEGRAPH_ORCHESTRATION_ENABLED" with
-    | Some ("true" | "1") -> true
     | Some ("false" | "0") -> false
-    | None | Some _ -> CCOption.is_some fdw_password
+    | None | Some _ -> true
   in
   let merge_into_db = env_str_opt "STATEGRAPH_MERGE_INTO_DB" in
+  let merge_from_db = env_str_opt "STATEGRAPH_MERGE_FROM_DB" in
   let github_app_url = env_str_opt "GITHUB_APP_URL" in
   let terrat_api_base = env_str_default "TERRAT_API_BASE" ~default:(ui_base ^ "/api") in
   let pricing_service_url =
@@ -488,13 +479,6 @@ let create ?(github_app_managed = false) () =
   in
   let license_key = env_str_opt "STATEGRAPH_LICENSE_KEY" in
   let secure_cookies = Uri.scheme (Uri.of_string ui_base) = Some "https" in
-  (* The FDW user mapping cannot be created without a password; fail config
-     load rather than booting an orchestration deployment with a broken
-     bridge. *)
-  (if orchestration_enabled && CCOption.is_none fdw_password then
-     Error (`Key_error "STATEGRAPH_FDW_PASSWORD")
-   else Ok ())
-  >>= fun () ->
   Ok
     {
       cors_default_origin;
@@ -517,16 +501,13 @@ let create ?(github_app_managed = false) () =
       security_enabled;
       dedicated_enabled;
       orchestration_enabled;
-      orchestration_explicit;
+      merge_size_limit_mb;
+      merge_fdw_host;
+      merge_fdw_port;
+      merge_above_size_limit;
       terrat_session_cookie_name;
-      fdw_host;
-      fdw_port;
-      fdw_dbname;
-      fdw_user;
-      fdw_password;
-      fdw_provisioner_user;
-      fdw_provisioner_password;
       merge_into_db;
+      merge_from_db;
       github_app_url;
       terrat_api_base;
       pricing_service_url;
@@ -580,16 +561,17 @@ let cost_enabled t = t.cost_enabled
 let security_enabled t = t.security_enabled
 let dedicated_enabled t = t.dedicated_enabled
 let orchestration_enabled t = t.orchestration_enabled
-let orchestration_explicit t = t.orchestration_explicit
+let merge_size_limit_mb t = t.merge_size_limit_mb
+let merge_fdw_host t = t.merge_fdw_host
+let merge_fdw_port t = t.merge_fdw_port
+let merge_above_size_limit t = t.merge_above_size_limit
+
+let with_database t ~host ~port ~user ~password db =
+  { t with db_host = host; db_port = port; db_user = user; db_password = password; db }
+
 let terrat_session_cookie_name t = t.terrat_session_cookie_name
-let fdw_host t = t.fdw_host
-let fdw_port t = t.fdw_port
-let fdw_dbname t = t.fdw_dbname
-let fdw_user t = t.fdw_user
-let fdw_password t = t.fdw_password
-let fdw_provisioner_user t = t.fdw_provisioner_user
-let fdw_provisioner_password t = t.fdw_provisioner_password
 let merge_into_db t = t.merge_into_db
+let merge_from_db t = t.merge_from_db
 let github_app_url t = t.github_app_url
 let terrat_api_base t = t.terrat_api_base
 let pricing_service_url t = t.pricing_service_url

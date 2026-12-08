@@ -5,12 +5,32 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 (* A long migration must not be timed out. *)
 let no_idle_tx_timeout_sql = Mql_sql.read "set idle_in_transaction_session_timeout = 0"
 
+type err =
+  [ `Migration_err of [ Pgsql_io.err | Pgsql_pool.err | `Mql_err of Mql.Ast.err ]
+  | `Consistency_err of Data_mig.Error.Consistency.t
+  | `Config_err of
+    (Terrat_config.err
+    [@printer fun fmt err -> Format.pp_print_string fmt (Terrat_config.show_err err)])
+  ]
+[@@deriving show]
+
 module Migrate = struct
   type tx = Pgsql_io.t
+
+  (* The orchestration entries of the one list run with the configuration and the pool of the
+     orchestration path. *)
+  type orchestration = {
+    terrat_config : Terrat_config.t;
+    terrat_storage : Terrat_storage.t;
+  }
 
   type 'a t = {
     config : Sgs_config.t;
     storage : Pgsql_pool.t;
+    orchestration : orchestration;
+    within_tx : Pgsql_io.t option;
+        (** The transaction of the caller, in which every entry runs: [None], each entry runs in a
+            transaction of its own. *)
     tx : 'a;
   }
 
@@ -22,48 +42,57 @@ module Migrate = struct
 
   let create_migrations_table_sql_text =
     Mql_sql.read
-      "create table if not exists migrations (date timestamp default now(), name varchar(256) \
-       primary key)"
+      "create table if not exists public.migrations (date timestamp default now(), name \
+       varchar(256) primary key)"
 
   let create_migrations_table_sql = Pgsql_io.Typed_sql.(sql /^ create_migrations_table_sql_text)
-  let add_migration_sql_text = Mql_sql.read "insert into migrations (name) values($name)"
+
+  (* [clock_timestamp()]: the names that one transaction records keep their order, which
+     [get_migrations] reads by date.  [now()] would give them one time. *)
+  let add_migration_sql_text =
+    Mql_sql.read "insert into public.migrations (date, name) values (clock_timestamp(), $name)"
+
   let add_migration_sql = Pgsql_io.Typed_sql.(sql /^ add_migration_sql_text /% Var.varchar "name")
 
   let get_migrations_sql_text =
-    Mql_sql.read "select name from migrations order by date asc for update"
+    Mql_sql.read "select name from public.migrations order by date asc for update"
 
   (* Get all the migrations but also lock the table so that no other migrations
      may happen at the same time. *)
   let get_migrations_sql = Pgsql_io.Typed_sql.(sql // Ret.varchar /^ get_migrations_sql_text)
 
-  let tx { config; storage; tx = _ } f =
+  let tx { config; storage; orchestration; within_tx; tx = _ } f =
     let open Abb.Future.Infix_monad in
-    Pgsql_pool.with_conn storage ~f:(fun db ->
-        let open Abbs_fc.Infix_result_monad in
-        (* Ensure we do not get timed out on a long operation *)
-        let idle_tx_sql = Pgsql_io.Typed_sql.(sql /^ no_idle_tx_timeout_sql) in
-        Pgsql_io.Prepared_stmt.execute db idle_tx_sql
-        >>= fun () ->
-        let open Abb.Future.Infix_monad in
-        Pgsql_io.tx db ~f:(fun () ->
-            (* Handling errors here as well is to make the type checker happy
+    match within_tx with
+    | Some db -> f { config; storage; orchestration; within_tx; tx = db }
+    | None -> (
+        Pgsql_pool.with_conn storage ~f:(fun db ->
+            let open Abbs_fc.Infix_result_monad in
+            (* Ensure we do not get timed out on a long operation *)
+            let idle_tx_sql = Pgsql_io.Typed_sql.(sql /^ no_idle_tx_timeout_sql) in
+            Pgsql_io.Prepared_stmt.execute db idle_tx_sql
+            >>= fun () ->
+            let open Abb.Future.Infix_monad in
+            Pgsql_io.tx db ~f:(fun () ->
+                (* Handling errors here as well is to make the type checker happy
                because it gets confused as to what [f] can return and what [tx]
                can return *)
-            f { config; storage; tx = db }
-            >>= function
-            | Ok _ as r -> Abb.Future.return r
-            | Error ((`Migration_err #err | `Consistency_err _) as err) -> Abbs_fc.return_err err))
-    >>= function
-    | Ok _ as r -> Abb.Future.return r
-    | Error (#err as err) -> Abbs_fc.return_err (`Migration_err err)
-    | Error ((`Migration_err #err | `Consistency_err _) as err) -> Abbs_fc.return_err err
+                f { config; storage; orchestration; within_tx; tx = db }
+                >>= function
+                | Ok _ as r -> Abb.Future.return r
+                | Error ((`Migration_err #err | `Consistency_err _) as err) ->
+                    Abbs_fc.return_err err))
+        >>= function
+        | Ok _ as r -> Abb.Future.return r
+        | Error (#err as err) -> Abbs_fc.return_err (`Migration_err err)
+        | Error ((`Migration_err #err | `Consistency_err _) as err) -> Abbs_fc.return_err err)
 
-  let get_migrations { config = _; storage = _; tx = db } =
+  let get_migrations { config = _; storage = _; orchestration = _; within_tx = _; tx = db } =
     let open Abbs_fc.Infix_result_monad in
     Pgsql_io.Prepared_stmt.execute db create_migrations_table_sql
     >>= fun () -> Pgsql_io.Prepared_stmt.fetch db get_migrations_sql ~f:CCFun.id
 
-  let add_migration { config = _; storage = _; tx = db } name =
+  let add_migration { config = _; storage = _; orchestration = _; within_tx = _; tx = db } name =
     Pgsql_io.Prepared_stmt.execute db add_migration_sql name
 
   let start_migration _ name =
@@ -94,11 +123,26 @@ module Mig = Data_mig.Make (Migrate)
    error. *)
 let read_stmts = Mql_sql.read_multi_result ~variables:false
 
+(* The statements of one migration, on [db]. *)
+let exec_stmts db stmts =
+  Abbs_fc.List_result.iter
+    ~f:(fun stmt ->
+      let open Abbs_fc.Infix_result_monad in
+      let open Pgsql_io in
+      Logs.info (fun m -> m "Performing SQL operation: %s" stmt);
+      (* Ensure we do not get timed out on a long operation *)
+      let idle_tx_sql = Typed_sql.(sql /^ no_idle_tx_timeout_sql) in
+      Prepared_stmt.execute db idle_tx_sql
+      >>= fun () ->
+      let stmt_sql = Typed_sql.(sql /^ stmt) in
+      Prepared_stmt.execute db stmt_sql)
+    stmts
+
 (* [sql] is read here, where [run_sql] is applied to its blob, so the whole
    migration stream is parsed once when [migrations] below is built. *)
 let run_sql ?(mode = `Tx) sql =
   let stmts = read_stmts sql in
-  fun { Migrate.config = _; storage; tx = db } ->
+  fun { Migrate.config = _; storage; orchestration = _; within_tx = _; tx = db } ->
     let conn ~f =
       let open Abbs_fc.Infix_result_monad in
       match mode with
@@ -107,26 +151,53 @@ let run_sql ?(mode = `Tx) sql =
       | `Async -> Abbs_fc.return_ok (`Async (fun _ -> Pgsql_pool.with_conn storage ~f))
     in
     match stmts with
-    | Ok stmts ->
-        conn ~f:(fun db ->
-            Abbs_fc.List_result.iter
-              ~f:(fun stmt ->
-                let open Abbs_fc.Infix_result_monad in
-                let open Pgsql_io in
-                Logs.info (fun m -> m "Performing SQL operation: %s" stmt);
-                (* Ensure we do not get timed out on a long operation *)
-                let idle_tx_sql = Typed_sql.(sql /^ no_idle_tx_timeout_sql) in
-                Prepared_stmt.execute db idle_tx_sql
-                >>= fun () ->
-                let stmt_sql = Typed_sql.(sql /^ stmt) in
-                Prepared_stmt.execute db stmt_sql)
-              stmts)
+    | Ok stmts -> conn ~f:(fun db -> exec_stmts db stmts)
     | Error err -> Abbs_fc.return_err (`Mql_err err)
 
-let restore_masked_sensitive_values =
-  run_sql [%blob "./migrations/2026-11-13-restore-masked-sensitive-values.sql"]
+(* An entry of the frozen lists (RFD 3223).  They run when a database converts to R, or is
+   created.  Each entry runs in its transaction, and MQL writes the statements without
+   [CONCURRENTLY]: a start that stops in an entry rolls it back, and the next start runs it again.
+   An index build then blocks the writes to its table until the entry commits; on a database of a
+   release before R, the servers stop for the upgrade.  [mode] is how the history declared the
+   entry before R. *)
+let frozen_sql ?(mode = `Tx) sql =
+  let stmts = Mql_sql.read_multi_result ~variables:false ~concurrently:`Dropped sql in
+  fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+    match (mode, stmts) with
+    | (`Tx | `Notx | `Async), Ok stmts ->
+        let open Abbs_fc.Infix_result_monad in
+        exec_stmts db stmts >>| fun () -> `Sync
+    | (`Tx | `Notx | `Async), Error err -> Abbs_fc.return_err (`Mql_err err)
 
-let migrations =
+let restore_masked_sensitive_values_sql =
+  [%blob "./migrations/2026-11-13-restore-masked-sensitive-values.sql"]
+
+let restore_masked_sensitive_values = run_sql restore_masked_sensitive_values_sql
+
+(* The schema [orchestration] and the extension [btree_gin] in [public], before the first entry of
+   the orchestration history (RFD 3223, "Two schemas").  That history creates [btree_gin] without a
+   schema, which would put it in [orchestration], the first schema of its path: this entry creates it
+   in [public] first.  MQL reads no [create schema], thus that statement runs as text. *)
+let create_schema_orchestration_sql = "create schema if not exists orchestration"
+let set_local_search_path_public_sql = Mql_sql.set ~local:true ~name:"search_path" "public"
+let create_btree_gin_sql = Mql_sql.read "create extension if not exists btree_gin"
+
+let create_schema_orchestration
+    { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.execute
+    db
+    Pgsql_io.Typed_sql.(sql /^ Pgsql_io.clean_string create_schema_orchestration_sql)
+  >>= fun () ->
+  Pgsql_io.Prepared_stmt.execute db Pgsql_io.Typed_sql.(sql /^ set_local_search_path_public_sql)
+  >>= fun () ->
+  Pgsql_io.Prepared_stmt.execute db Pgsql_io.Typed_sql.(sql /^ create_btree_gin_sql)
+  >>| fun () -> `Sync
+
+(* The Stategraph history, frozen at R (RFD 3223, "The one list").  Its entries run as
+   {!frozen_sql}. *)
+let stategraph_migrations =
+  let run_sql = frozen_sql in
   [
     ("initial-tables", run_sql [%blob "./migrations/2025-10-25-add-initial-tables.sql"]);
     ("add-user-tables", run_sql [%blob "./migrations/2025-12-08-add-user-tables.sql"]);
@@ -283,7 +354,8 @@ let migrations =
        [edges_of_references] helper apply_tx uses live, so migrated rows
        match what new code would have written.  See {!Sgs_migrations_ex_685}. *)
     ( "hcl-refs-structured-edges",
-      fun { Migrate.config = _; storage = _; tx = db } -> Sgs_migrations_ex_685.run db );
+      fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+        Sgs_migrations_ex_685.run db );
     (* Sgs_migrations_ex_685's create+populate+swap rebuilds hcl_refs via
        [drop table ... cascade] + rename, which re-installs only the PK, the
        FK, and hcl_refs_state_ref_idx.  Three partial ref_state_id indexes
@@ -531,8 +603,8 @@ let migrations =
        [base_capabilities], so they must also run after [add-users-base-capabilities]. *)
     ("add-capability-trie", run_sql [%blob "./migrations/2026-09-17-add-capability-trie.sql"]);
     ( "backfill-capability-trie",
-      fun { Migrate.config = _; storage = _; tx = db } -> Sgs_migrations_ex_capability_trie.run db
-    );
+      fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+        Sgs_migrations_ex_capability_trie.run db );
     ( "capability-trie-not-null",
       run_sql [%blob "./migrations/2026-09-17-capability-trie-not-null.sql"] );
     (* [misses] on [schedules]: how many times a task has triggered with nobody registered to run
@@ -588,6 +660,8 @@ let migrations =
     ( "add-subgraph-node-synthesized-kind",
       run_sql [%blob "./migrations/2026-11-18-add-subgraph-node-synthesized-kind.sql"] );
     ("add-tenant-retention", run_sql [%blob "./migrations/2026-11-19-add-tenant-retention.sql"]);
+    (* The last entry of the Stategraph history: the orchestration history runs next. *)
+    ("create-schema-orchestration", create_schema_orchestration);
   ]
 
 (* Each value that [restore-masked-sensitive-values] cannot restore: its state and its address. *)
@@ -663,15 +737,212 @@ let warn_sensitive_placeholders storage =
   | Error (#Pgsql_pool.err as err) ->
       Logs.err (fun m -> m "SENSITIVE_PLACEHOLDER_REPORT_ERR : %a" Pgsql_pool.pp_err err)
 
+(* The orchestration path of one entry of the orchestration history: [orchestration] first, for
+   the transaction only. *)
+let set_local_orchestration_path_sql =
+  Mql_sql.read "select set_config('search_path', 'orchestration, public', true)"
+
+let set_local_orchestration_path () =
+  Pgsql_io.Typed_sql.(sql // Ret.text /^ set_local_orchestration_path_sql)
+
+(* An entry of the orchestration history, as an entry of the one list.  It runs with the
+   orchestration path, and [Data_mig] records it in [public.migrations], which the runner names
+   with its schema. *)
+let in_orchestration (name, migration) =
+  ( "terrateam/" ^ name,
+    fun {
+          Migrate.config = _;
+          storage = _;
+          orchestration = { Migrate.terrat_config; terrat_storage };
+          within_tx;
+          tx = db;
+        }
+      ->
+      let open Abbs_fc.Infix_result_monad in
+      Pgsql_io.Prepared_stmt.fetch db (set_local_orchestration_path ()) ~f:CCFun.id
+      >>= fun _ ->
+      migration
+        { Terrat_migrations.Migrate.config = terrat_config; storage = terrat_storage; tx = db }
+      >>| function
+      | `Sync -> `Sync
+      (* In the transaction of the caller, the conversion of an ST or an S: the rows that the
+         background part fills come from the orchestration database, which ran it, or there are
+         none. *)
+      | `Async _ when CCOption.is_some within_tx -> `Sync
+      | `Async async ->
+          `Async
+            (fun _ ->
+              async
+                {
+                  Terrat_migrations.Migrate.config = terrat_config;
+                  storage = terrat_storage;
+                  tx = ();
+                }) )
+
+let orchestration_migrations = CCList.map in_orchestration Terrat_migrations.migrations
+
+(* The one list up to its last frozen orchestration entry. *)
+let frozen_migrations = stategraph_migrations @ orchestration_migrations
+
+(* The one list: the Stategraph history, the orchestration history, then every new migration. *)
+let migrations =
+  frozen_migrations
+  @ [
+      (* The first migration of the one list.  It names the orchestration objects with their
+         schema; see the comment in the file. *)
+      ( "pin-orchestration-trigger-search-path",
+        run_sql [%blob "./migrations/2026-11-16-pin-orchestration-trigger-search-path.sql"] );
+      ("drop-terrateam-admin", run_sql [%blob "./migrations/2026-11-16-drop-terrateam-admin.sql"]);
+    ]
+
+let names = CCList.map fst migrations
+
+(* The first migration of the one list after the frozen lists. *)
+let first_new = CCList.nth_opt names (CCList.length frozen_migrations)
+let history_sql = Mql_sql.read "select to_regclass('public.migrations') is not null"
+let history () = Pgsql_io.Typed_sql.(sql // Ret.boolean /^ history_sql)
+let applied_sql = Mql_sql.read "select exists (select 1 from public.migrations where name = $name)"
+let applied () = Pgsql_io.Typed_sql.(sql // Ret.boolean /^ applied_sql /% Var.varchar "name")
+
+module Sql = struct
+  (* MQL reads none of these statements, thus they run as text. *)
+
+  let orchestration_history_sql =
+    Mql_sql.read "select to_regclass('orchestration.migrations') is not null"
+
+  let orchestration_history () =
+    Pgsql_io.Typed_sql.(sql // Ret.boolean /^ orchestration_history_sql)
+
+  let orchestration_names () =
+    Pgsql_io.Typed_sql.(
+      sql // Ret.varchar /^ "select name from orchestration.migrations order by date asc for update")
+
+  (* The rows come after every row of the Stategraph history, in the order of the orchestration
+     history, and before the transaction of the adoption: every later migration then sorts after
+     them.  [now()] is the time of that transaction, thus the rows share the time between the last
+     Stategraph row and it. *)
+  let adopt_names () =
+    Pgsql_io.Typed_sql.(
+      sql
+      /^ "insert into public.migrations (date, name) select m.last + (now()::timestamp - m.last) * \
+          (s.n::float8 / (s.total + 1)), 'terrateam/' || s.name from (select name, row_number() \
+          over (order by date) as n, count(*) over () as total from orchestration.migrations) s, \
+          (select max(date) as last from public.migrations) m")
+
+  let drop_orchestration_history = "drop table orchestration.migrations"
+
+  let execute db stmt =
+    Pgsql_io.Prepared_stmt.execute db Pgsql_io.Typed_sql.(sql /^ Pgsql_io.clean_string stmt)
+end
+
+let first = function
+  | true :: _ -> true
+  | false :: _ | [] -> false
+
+(* [public.migrations] is read only when it exists: a query that names a missing table fails. *)
+let past_frozen db =
+  let open Abbs_fc.Infix_result_monad in
+  match first_new with
+  | None -> Abbs_fc.return_ok false
+  | Some name -> (
+      Pgsql_io.Prepared_stmt.fetch db (history ()) ~f:CCFun.id
+      >>= function
+      | true :: _ -> Pgsql_io.Prepared_stmt.fetch db (applied ()) ~f:CCFun.id name >>| first
+      | false :: _ | [] -> Abbs_fc.return_ok false)
+
+(* The prefix check of [Data_mig], for the names of [orchestration.migrations]. *)
+let rec verify_orchestration_names ~idx ~last_common names list =
+  match (names, list) with
+  | [], _ -> Ok ()
+  | name :: names, (expected, _) :: list when CCString.equal name expected ->
+      verify_orchestration_names ~idx:(idx + 1) ~last_common:(Some name) names list
+  | name :: _, list ->
+      Error
+        (`Consistency_err
+           {
+             Data_mig.Error.Consistency.idx;
+             last_common;
+             applied = Some name;
+             expected = CCOption.map fst (CCList.head_opt list);
+           })
+
+(* The adoption step (RFD 3223, "The one list"): a database that ran the orchestration list holds
+   its names in [orchestration.migrations], where [Data_mig] does not read them.  The step runs the
+   Stategraph history to its end, then writes the names, with the prefix, into [public.migrations],
+   and drops [orchestration.migrations], in the transaction that writes the names: of two starts
+   that adopt at once, one commits, and the other fails and changes nothing.  A Terrateam server
+   that starts again after the adoption runs its migrate on its default path: [Data_mig] refuses
+   the one list of [public.migrations] before any write. *)
+let adopt ctx storage =
+  let open Abbs_fc.Infix_result_monad in
+  Abbs_fc.Result.map_err
+    ~f:(fun err -> `Migration_err err)
+    (Pgsql_pool.with_conn storage ~f:(fun db ->
+         Pgsql_io.Prepared_stmt.fetch db (Sql.orchestration_history ()) ~f:CCFun.id))
+  >>= fun history ->
+  match first history with
+  | false -> Abbs_fc.return_ok ()
+  | true ->
+      Abbs_fc.Result.map_err
+        ~f:(fun err -> `Migration_err err)
+        (Pgsql_pool.with_conn storage ~f:(fun db ->
+             Pgsql_io.Prepared_stmt.fetch db (Sql.orchestration_names ()) ~f:CCFun.id))
+      >>= fun names ->
+      Abb.Future.return
+        (verify_orchestration_names ~idx:0 ~last_common:None names Terrat_migrations.migrations)
+      >>= fun () ->
+      Mig.run ctx stategraph_migrations
+      >>= fun () ->
+      Abbs_fc.Result.map_err
+        ~f:(fun err -> `Migration_err err)
+        (Pgsql_pool.with_conn storage ~f:(fun db ->
+             Pgsql_io.tx db ~f:(fun () ->
+                 Pgsql_io.Prepared_stmt.execute db (Sql.adopt_names ())
+                 >>= fun () -> Sql.execute db Sql.drop_orchestration_history)))
+      >>| fun () ->
+      Logs.info (fun m -> m "Adopted %d orchestration migrations" (CCList.length names))
+
+let with_context ?within_tx config storage ~f =
+  let open Abbs_fc.Infix_result_monad in
+  Abb.Future.return
+    (CCResult.map_err
+       (fun err -> `Config_err err)
+       (Sgs_terrat_config.create
+          ~database:(`One_database (Sgs_terrat_config.stategraph_db config))
+          ()))
+  >>= fun terrat_config ->
+  Abbs_fc.Result.map_err
+    ~f:(fun err -> `Migration_err err)
+    (Terrat_storage.try_create terrat_config)
+  >>= fun terrat_storage ->
+  Abbs_fc.with_finally
+    (fun () ->
+      f
+        {
+          Migrate.config;
+          storage;
+          orchestration = { Migrate.terrat_config; terrat_storage };
+          within_tx;
+          tx = ();
+        })
+    ~finally:(fun () -> Pgsql_pool.destroy terrat_storage)
+
+let run_frozen config storage db =
+  let open Abbs_fc.Infix_result_monad in
+  with_context ~within_tx:db config storage ~f:(fun ctx ->
+      adopt ctx storage >>= fun () -> Mig.run ctx frozen_migrations)
+
 let run config storage =
   let open Abbs_fc.Infix_result_monad in
-  Mig.run { Migrate.config; storage; tx = () } migrations
+  with_context config storage ~f:(fun ctx -> adopt ctx storage >>= fun () -> Mig.run ctx migrations)
   >>= fun () ->
   let open Abb.Future.Infix_monad in
   warn_sensitive_placeholders storage >>| fun () -> Ok ()
 
 module Tests = struct
-  let restore_masked_sensitive_values config storage db =
-    let open Abbs_fc.Infix_result_monad in
-    restore_masked_sensitive_values { Migrate.config; storage; tx = db } >>| fun _ -> ()
+  (* The migration runs in [`Tx] mode, on the connection of its transaction only. *)
+  let restore_masked_sensitive_values db =
+    match read_stmts restore_masked_sensitive_values_sql with
+    | Ok stmts -> exec_stmts db stmts
+    | Error err -> Abbs_fc.return_err (`Mql_err err)
 end

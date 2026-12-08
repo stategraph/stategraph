@@ -48,12 +48,16 @@ let resolve config storage =
       Pgsql_pool.destroy storage
       >>| fun () -> Error (`Start_fatal_err (Terrat_github_app.show_err err))
 
-let start _ =
+let start mgr =
   let open Abbs_fc.Infix_result_monad in
+  Sgs_svc_mngr.load ~name:Sgs_service_config.name Sgs_service_config.Ty mgr
+  >>= fun sgs_config ->
   Abb.Future.return
     (CCResult.map_err
        (fun err -> `Start_fatal_err (Terrat_config.show_err err))
-       (Sgs_terrat_config.create ()))
+       (Sgs_terrat_config.create
+          ~database:(`One_database (Sgs_terrat_config.stategraph_db sgs_config))
+          ()))
   >>= fun config ->
   Abb.Future.return (check_webhook_secret config)
   >>= fun () ->

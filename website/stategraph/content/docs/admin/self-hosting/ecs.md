@@ -323,6 +323,21 @@ terraform apply
 
 To update the module, change `ref` in `source`, then run `terraform init -upgrade`, `terraform plan`, and `terraform apply`. Give the task an ECS `stopTimeout` of 60 seconds, so that Stategraph can finish requests in progress. See [Upgrades](/docs/admin/operations/upgrades).
 
+### Upgrade from two databases
+
+A service that ran Orchestration on an earlier release has a second database, `terrateam`, on the RDS instance. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the Stategraph database, and keeps running on it. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
+
+A rolling deployment starts the new tasks before the old ones stop, so stop every task before you apply the new version:
+
+```bash
+aws ecs update-service \
+  --cluster $(terraform output -raw ecs_cluster_name) \
+  --service $(terraform output -raw ecs_service_name) \
+  --desired-count 0
+```
+
+The module ignores later changes to the desired count, so after `terraform apply`, set it back with the same command and `--desired-count` of your `ecs_desired_count`.
+
 ## Monitoring
 
 Container logs:

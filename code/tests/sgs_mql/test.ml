@@ -422,16 +422,14 @@ let test =
       (* The reverse direction. The fragment is spliced into EVERY
          orchestration query and Postgres resolves each CTE's relations at
          parse time whether or not the user query touches them, so a single
-         [terrateam.<x>] reference to a table the catalog no longer carries
-         (its foreign table is dropped by the boot reconcile) fails all MQL at
-         once. Pin the foreign-table references to exactly the catalog: one CTE
-         per table, reading its own foreign table. The only other reference is
-         work_manifests, the tenant scope of the work-manifest tables, from
-         fdw_scope_tables.sql. #2469: This reference is necessary only
-         because the foreign data wrapper abstraction is leaky. *)
-      Oth.test ~name:"terrateam fragment reads exactly the catalog's foreign tables" (fun _ ->
+         [orchestration.<x>] reference to a table that the orchestration
+         migrations dropped fails all MQL at once. Pin the references to exactly
+         the catalog: one CTE per table, reading its own table. The only other
+         reference is work_manifests, the tenant scope of the work-manifest
+         tables (#2469). *)
+      Oth.test ~name:"terrateam fragment reads exactly the catalog's tables" (fun _ ->
           let referenced =
-            CCString.split ~by:"terrateam." terrateam_ctes_sql
+            CCString.split ~by:"orchestration." terrateam_ctes_sql
             |> CCList.drop 1
             |> CCList.map (CCString.take_while is_ident)
             |> Sln_list.String.sort_uniq

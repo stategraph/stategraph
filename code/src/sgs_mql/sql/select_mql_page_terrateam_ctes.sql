@@ -1,8 +1,7 @@
--- Tenant-scoped CTEs over the terrateam foreign tables (#1442 Phase 2).
+-- Tenant-scoped CTEs over the orchestration tables (#1442 Phase 2).
 --
 -- Spliced into select_mql_page.sql at {{terrateam_ctes}} when orchestration
--- is enabled; never present otherwise (the foreign tables only exist when the
--- FDW reconcile has run). Same invariant as the base file: every terrateam
+-- is enabled; never present otherwise. Same invariant as the base file: every terrateam
 -- table in the MQL schema resolves HERE to a CTE whose rows are reachable
 -- only from the caller's tenants. The anchor joins tenant_vcs_installations
 -- (who owns which installation) against the scoped [tenants] CTE from the
@@ -21,33 +20,23 @@
 -- The helper CTEs (tenant_installation_core_ids, *_installation_ids) are
 -- LEFT plain -- materialised -- on purpose, like the base file's anchors: they
 -- are small per-tenant id sets referenced by many sibling CTEs, and
--- materialising them computes each once instead of re-shipping the same FDW
--- scan per referent. The per-table CTEs are `not materialized` so predicates
--- push down into the foreign scan (#1070).
+-- materialising them computes each once instead of scanning them again per
+-- referent. The per-table CTEs are `not materialized` so predicates push down
+-- into their scan (#1070).
 --
--- PERFORMANCE (#2469): postgres_fdw ships a WHERE clause only when it is built
--- from constants, parameters and shippable expressions. A semi-join against a
--- local relation -- a materialised CTE included -- is not one, so the remote
--- scan returns the whole table and the filter, sort and limit run here. The
--- anchors therefore read the helper CTEs through `= any(array(select ...))`:
--- an uncorrelated ARRAY subquery is an InitPlan, and postgres_fdw ships its
--- value as a remote parameter. Every CTE below the anchors reaches them
--- through foreign tables only, so postgres_fdw ships those semi-joins as well
--- (PostgreSQL 17+).
---
--- #2469: A table that a work manifest keys (work_manifest_dirspaceflows,
--- work_manifest_results, drift_work_manifests, workflow_step_outputs, plans)
--- has one scan only. It is scoped through terrateam.work_manifests, the base
--- table of the *_work_manifests views, which has no provider. The scope is the
--- repository core ids of the tenant, from the *_repositories_map CTEs. One
--- UNION ALL arm per provider makes an Append. postgres_fdw cannot send a join
--- with an Append to the remote server, thus a join of github_work_manifests
--- and workflow_step_outputs read all step rows of the tenant, payload
--- included. The other shared tables keep one UNION ALL arm per provider,
--- because a semi-join over an Append is never shipped.
---
--- These changes are necessary only because the foreign data wrapper
--- abstraction is leaky. The same SQL on local tables does not need them.
+-- #2469: Before R, these tables were foreign tables of the bridge, and the
+-- shape of this file comes from what postgres_fdw could send to the remote
+-- server. The anchors read the helper CTEs through `= any(array(select ...))`,
+-- an InitPlan whose value went as a remote parameter. A table that a work
+-- manifest keys (work_manifest_dirspaceflows, work_manifest_results,
+-- drift_work_manifests, workflow_step_outputs, plans) has one scan only,
+-- scoped through orchestration.work_manifests, the base table of the
+-- *_work_manifests views, by the repository core ids of the tenant from the
+-- *_repositories_map CTEs, because postgres_fdw sent no join with the Append
+-- of one UNION ALL arm per provider. The other shared tables keep one UNION ALL
+-- arm per provider. Since R the tables are local, and the same SQL gives the
+-- same rows: its shape stays until a measure shows that a simpler one is as
+-- fast.
 tenant_installation_core_ids as (
   select
     tvi.provider as provider,
@@ -58,26 +47,26 @@ tenant_installation_core_ids as (
 ),
 github_installation_ids as (
   select m.installation_id as installation_id
-  from terrateam.github_installations_map as m
+  from orchestration.github_installations_map as m
   where m.core_id = any(array(select installation_core_id from tenant_installation_core_ids where provider = 'github'))
 ),
 gitlab_installation_ids as (
   select m.installation_id as installation_id
-  from terrateam.gitlab_installations_map as m
+  from orchestration.gitlab_installations_map as m
   where m.core_id = any(array(select installation_core_id from tenant_installation_core_ids where provider = 'gitlab'))
 ),
 github_installations_map as not materialized (
   select
     gim.installation_id as installation_id,
     gim.core_id as core_id
-  from terrateam.github_installations_map as gim
+  from orchestration.github_installations_map as gim
   where gim.core_id = any(array(select installation_core_id from tenant_installation_core_ids where provider = 'github'))
 ),
 gitlab_installations_map as not materialized (
   select
     gim.installation_id as installation_id,
     gim.core_id as core_id
-  from terrateam.gitlab_installations_map as gim
+  from orchestration.gitlab_installations_map as gim
   where gim.core_id = any(array(select installation_core_id from tenant_installation_core_ids where provider = 'gitlab'))
 ),
 github_installations as not materialized (
@@ -99,7 +88,7 @@ github_installations as not materialized (
     gi.installed_by as installed_by,
     gi.uninstalled_by as uninstalled_by,
     gi.uninstalled_at as uninstalled_at
-  from terrateam.github_installations as gi
+  from orchestration.github_installations as gi
   where gi.id = any(array(select installation_id from github_installation_ids))
 ),
 gitlab_installations as not materialized (
@@ -113,7 +102,7 @@ gitlab_installations as not materialized (
     gi.trial_ends_at as trial_ends_at,
     gi.uninstalled_by as uninstalled_by,
     gi.uninstalled_at as uninstalled_at
-  from terrateam.gitlab_installations as gi
+  from orchestration.gitlab_installations as gi
   where gi.id = any(array(select installation_id from gitlab_installation_ids))
 ),
 github_installation_repositories as not materialized (
@@ -124,7 +113,7 @@ github_installation_repositories as not materialized (
     gir.owner as owner,
     gir.updated_at as updated_at,
     gir.setup as setup
-  from terrateam.github_installation_repositories as gir
+  from orchestration.github_installation_repositories as gir
   where gir.installation_id = any(array(select installation_id from github_installation_ids))
 ),
 gitlab_installation_repositories as not materialized (
@@ -136,21 +125,21 @@ gitlab_installation_repositories as not materialized (
     gir.owner as owner,
     gir.updated_at as updated_at,
     gir.setup as setup
-  from terrateam.gitlab_installation_repositories as gir
+  from orchestration.gitlab_installation_repositories as gir
   where gir.installation_id = any(array(select installation_id from gitlab_installation_ids))
 ),
 github_repositories_map as not materialized (
   select
     grm.repository_id as repository_id,
     grm.core_id as core_id
-  from terrateam.github_repositories_map as grm
+  from orchestration.github_repositories_map as grm
   where grm.repository_id in (select id from github_installation_repositories)
 ),
 gitlab_repositories_map as not materialized (
   select
     grm.repository_id as repository_id,
     grm.core_id as core_id
-  from terrateam.gitlab_repositories_map as grm
+  from orchestration.gitlab_repositories_map as grm
   where grm.repository_id in (select id from gitlab_installation_repositories)
 ),
 github_pull_requests as not materialized (
@@ -167,7 +156,7 @@ github_pull_requests as not materialized (
     gpr.title as title,
     gpr.username as username,
     gpr.created_at as created_at
-  from terrateam.github_pull_requests as gpr
+  from orchestration.github_pull_requests as gpr
   where gpr.repository in (select id from github_installation_repositories)
 ),
 gitlab_pull_requests as not materialized (
@@ -183,7 +172,7 @@ gitlab_pull_requests as not materialized (
     gpr.state as state,
     gpr.title as title,
     gpr.username as username
-  from terrateam.gitlab_pull_requests as gpr
+  from orchestration.gitlab_pull_requests as gpr
   where gpr.repository in (select id from gitlab_installation_repositories)
 ),
 github_pull_requests_map as not materialized (
@@ -191,7 +180,7 @@ github_pull_requests_map as not materialized (
     gprm.repository_id as repository_id,
     gprm.pull_number as pull_number,
     gprm.core_id as core_id
-  from terrateam.github_pull_requests_map as gprm
+  from orchestration.github_pull_requests_map as gprm
   where gprm.repository_id in (select id from github_installation_repositories)
 ),
 gitlab_pull_requests_map as not materialized (
@@ -199,7 +188,7 @@ gitlab_pull_requests_map as not materialized (
     gprm.repository_id as repository_id,
     gprm.pull_number as pull_number,
     gprm.core_id as core_id
-  from terrateam.gitlab_pull_requests_map as gprm
+  from orchestration.gitlab_pull_requests_map as gprm
   where gprm.repository_id in (select id from gitlab_installation_repositories)
 ),
 -- The two *_latest_unlocks relations are remote VIEWS, not base tables: a
@@ -212,7 +201,7 @@ github_pull_request_latest_unlocks as not materialized (
     gpu.repository as repository,
     gpu.pull_number as pull_number,
     gpu.unlocked_at as unlocked_at
-  from terrateam.github_pull_request_latest_unlocks as gpu
+  from orchestration.github_pull_request_latest_unlocks as gpu
   where gpu.repository in (select id from github_installation_repositories)
 ),
 gitlab_pull_request_latest_unlocks as not materialized (
@@ -220,7 +209,7 @@ gitlab_pull_request_latest_unlocks as not materialized (
     gpu.repository as repository,
     gpu.pull_number as pull_number,
     gpu.unlocked_at as unlocked_at
-  from terrateam.gitlab_pull_request_latest_unlocks as gpu
+  from orchestration.gitlab_pull_request_latest_unlocks as gpu
   where gpu.repository in (select id from gitlab_installation_repositories)
 ),
 github_change_dirspaces as not materialized (
@@ -232,7 +221,7 @@ github_change_dirspaces as not materialized (
     gcd.workspace as workspace,
     gcd.lock_policy as lock_policy,
     gcd.branch_target as branch_target
-  from terrateam.github_change_dirspaces as gcd
+  from orchestration.github_change_dirspaces as gcd
   where gcd.repository in (select id from github_installation_repositories)
 ),
 gitlab_change_dirspaces as not materialized (
@@ -244,7 +233,7 @@ gitlab_change_dirspaces as not materialized (
     gcd.workspace as workspace,
     gcd.lock_policy as lock_policy,
     gcd.branch_target as branch_target
-  from terrateam.gitlab_change_dirspaces as gcd
+  from orchestration.gitlab_change_dirspaces as gcd
   where gcd.repository in (select id from gitlab_installation_repositories)
 ),
 github_work_manifests as not materialized (
@@ -269,7 +258,7 @@ github_work_manifests as not materialized (
     gwm.repo_owner as repo_owner,
     gwm.repo_name as repo_name,
     gwm.branch as branch
-  from terrateam.github_work_manifests as gwm
+  from orchestration.github_work_manifests as gwm
   where gwm.installation_id = any(array(select installation_id from github_installation_ids))
 ),
 gitlab_work_manifests as not materialized (
@@ -294,7 +283,7 @@ gitlab_work_manifests as not materialized (
     gwm.repo_owner as repo_owner,
     gwm.repo_name as repo_name,
     gwm.branch as branch
-  from terrateam.gitlab_work_manifests as gwm
+  from orchestration.gitlab_work_manifests as gwm
   where gwm.installation_id = any(array(select installation_id from gitlab_installation_ids))
 ),
 work_manifest_dirspaceflows as not materialized (
@@ -303,9 +292,9 @@ work_manifest_dirspaceflows as not materialized (
     wmd.work_manifest as work_manifest,
     wmd.workflow_idx as workflow_idx,
     wmd.workspace as workspace
-  from terrateam.work_manifest_dirspaceflows as wmd
+  from orchestration.work_manifest_dirspaceflows as wmd
   where wmd.work_manifest in (
-    select wm.id from terrateam.work_manifests as wm
+    select wm.id from orchestration.work_manifests as wm
     where wm.repo = any(array(select core_id from github_repositories_map union all select core_id from gitlab_repositories_map))
   )
 ),
@@ -315,9 +304,9 @@ work_manifest_results as not materialized (
     wmr.success as success,
     wmr.work_manifest as work_manifest,
     wmr.workspace as workspace
-  from terrateam.work_manifest_results as wmr
+  from orchestration.work_manifest_results as wmr
   where wmr.work_manifest in (
-    select wm.id from terrateam.work_manifests as wm
+    select wm.id from orchestration.work_manifests as wm
     where wm.repo = any(array(select core_id from github_repositories_map union all select core_id from gitlab_repositories_map))
   )
 ),
@@ -325,9 +314,9 @@ drift_work_manifests as not materialized (
   select
     dwm.branch as branch,
     dwm.work_manifest as work_manifest
-  from terrateam.drift_work_manifests as dwm
+  from orchestration.drift_work_manifests as dwm
   where dwm.work_manifest in (
-    select wm.id from terrateam.work_manifests as wm
+    select wm.id from orchestration.work_manifests as wm
     where wm.repo = any(array(select core_id from github_repositories_map union all select core_id from gitlab_repositories_map))
   )
 ),
@@ -341,9 +330,9 @@ workflow_step_outputs as not materialized (
     wso.step as step,
     wso.success as success,
     wso.work_manifest as work_manifest
-  from terrateam.workflow_step_outputs as wso
+  from orchestration.workflow_step_outputs as wso
   where wso.work_manifest in (
-    select wm.id from terrateam.work_manifests as wm
+    select wm.id from orchestration.work_manifests as wm
     where wm.repo = any(array(select core_id from github_repositories_map union all select core_id from gitlab_repositories_map))
   )
 ),
@@ -354,9 +343,9 @@ plans as not materialized (
     p.workspace as workspace,
     p.has_changes as has_changes,
     p.created_at as created_at
-  from terrateam.plans as p
+  from orchestration.plans as p
   where p.work_manifest in (
-    select wm.id from terrateam.work_manifests as wm
+    select wm.id from orchestration.work_manifests as wm
     where wm.repo = any(array(select core_id from github_repositories_map union all select core_id from gitlab_repositories_map))
   )
 ),
@@ -366,7 +355,7 @@ dirspace_pull_request_locks as not materialized (
     dprl.path as path,
     dprl.pull_request as pull_request,
     dprl.workspace as workspace
-  from terrateam.dirspace_pull_request_locks as dprl
+  from orchestration.dirspace_pull_request_locks as dprl
   where dprl.pull_request in (select core_id from github_pull_requests_map)
   union all
   select
@@ -374,7 +363,7 @@ dirspace_pull_request_locks as not materialized (
     dprl.path as path,
     dprl.pull_request as pull_request,
     dprl.workspace as workspace
-  from terrateam.dirspace_pull_request_locks as dprl
+  from orchestration.dirspace_pull_request_locks as dprl
   where dprl.pull_request in (select core_id from gitlab_pull_requests_map)
 ),
 gates as not materialized (
@@ -387,7 +376,7 @@ gates as not materialized (
     g.pull_request as pull_request,
     g.name as name,
     g.token as token
-  from terrateam.gates as g
+  from orchestration.gates as g
   where g.pull_request in (select core_id from github_pull_requests_map)
   union all
   select
@@ -399,7 +388,7 @@ gates as not materialized (
     g.pull_request as pull_request,
     g.name as name,
     g.token as token
-  from terrateam.gates as g
+  from orchestration.gates as g
   where g.pull_request in (select core_id from gitlab_pull_requests_map)
 ),
 gate_approvals as not materialized (
@@ -409,7 +398,7 @@ gate_approvals as not materialized (
     ga.sha as sha,
     ga.pull_request as pull_request,
     ga.token as token
-  from terrateam.gate_approvals as ga
+  from orchestration.gate_approvals as ga
   where ga.pull_request in (select core_id from github_pull_requests_map)
   union all
   select
@@ -418,7 +407,7 @@ gate_approvals as not materialized (
     ga.sha as sha,
     ga.pull_request as pull_request,
     ga.token as token
-  from terrateam.gate_approvals as ga
+  from orchestration.gate_approvals as ga
   where ga.pull_request in (select core_id from gitlab_pull_requests_map)
 ),
 -- [stacks] is the config-derived hierarchy and apply order ONLY. The engine
@@ -431,13 +420,13 @@ pull_request_stacks as not materialized (
   select
     prs.pull_request as pull_request,
     prs.stacks as stacks
-  from terrateam.pull_request_stacks as prs
+  from orchestration.pull_request_stacks as prs
   where prs.pull_request in (select core_id from github_pull_requests_map)
   union all
   select
     prs.pull_request as pull_request,
     prs.stacks as stacks
-  from terrateam.pull_request_stacks as prs
+  from orchestration.pull_request_stacks as prs
   where prs.pull_request in (select core_id from gitlab_pull_requests_map)
 ),
 repo_configs as not materialized (
@@ -449,7 +438,7 @@ repo_configs as not materialized (
     rc.kind as kind,
     rc.repo as repo,
     rc.branch as branch
-  from terrateam.repo_configs as rc
+  from orchestration.repo_configs as rc
   -- Through the provider-qualified map CTEs, NOT tenant_installation_core_ids
   -- alone: the mapping's primary key is (provider, installation_core_id), so
   -- the same core id claimed under two providers would land in two tenants,
@@ -464,7 +453,7 @@ repo_configs as not materialized (
     rc.kind as kind,
     rc.repo as repo,
     rc.branch as branch
-  from terrateam.repo_configs as rc
+  from orchestration.repo_configs as rc
   where rc.installation in (select core_id from gitlab_installations_map)
 ),
 drift_schedules as not materialized (
@@ -478,7 +467,7 @@ drift_schedules as not materialized (
     ds.repo as repo,
     ds.branch as branch,
     ds.last_tried_at as last_tried_at
-  from terrateam.drift_schedules as ds
+  from orchestration.drift_schedules as ds
   where ds.repo in (select core_id from github_repositories_map)
   union all
   select
@@ -491,6 +480,6 @@ drift_schedules as not materialized (
     ds.repo as repo,
     ds.branch as branch,
     ds.last_tried_at as last_tried_at
-  from terrateam.drift_schedules as ds
+  from orchestration.drift_schedules as ds
   where ds.repo in (select core_id from gitlab_repositories_map)
 )

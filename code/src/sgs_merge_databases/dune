@@ -1,0 +1,19 @@
+(library
+ (name sgs_merge_databases)
+ (libraries
+  abb
+  abbs
+  containers
+  duration
+  logs
+  mql
+  mql_ast
+  mql_sql
+  pgsql_io
+  pgsql_pool
+  sln
+  yojson)
+ (preprocessor_deps
+  (glob_files_rec sql/*))
+ (preprocess
+  (pps ppx_blob ppx_deriving.show)))

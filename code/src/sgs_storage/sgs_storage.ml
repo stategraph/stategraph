@@ -18,7 +18,27 @@ let metrics { Pgsql_pool.Metrics.num_conns; idle_conns; queue_time = _ } =
   Prmths.Gauge.set Metrics.num_idle_conns (CCFloat.of_int idle_conns);
   Abbs_fc.unit
 
+let application_name = "stategraph-server"
+
+let set_search_path_sql =
+  Mql_sql.read
+    "select set_config('search_path', 'public', false), set_config('application_name', \
+     $application_name, false)"
+
+let set_search_path () =
+  Pgsql_io.Typed_sql.(
+    sql
+    //
+    (* search_path *)
+    Ret.text
+    //
+    (* application_name *)
+    Ret.text
+    /^ set_search_path_sql
+    /% Var.text "application_name")
+
 let on_connect idle_tx_timeout conn =
+  let open Abbs_fc.Infix_result_monad in
   Abbs_fc.to_result
     (let open Abb.Future.Infix_monad in
      Pgsql_io.Prepared_stmt.execute
@@ -31,6 +51,13 @@ let on_connect idle_tx_timeout conn =
          (* Timeout tuning failed: log error, but still use the connection. *)
          Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
          Abb.Future.return ())
+  >>= fun () ->
+  (* The Stategraph tables are in [public].  A schema named like the login role would come first
+     through ["$user"].  A connection whose path fails thus does not enter the pool.  The
+     application name marks the sessions of this server: the conversion of T counts the others
+     (RFD 3223, "T to G"). *)
+  Pgsql_io.Prepared_stmt.fetch conn (set_search_path ()) ~f:(fun _ _ -> ()) application_name
+  >>| fun (_ : unit list) -> ()
 
 (* A pool on [db], on the server of [config], with its credentials. *)
 let pool ?metrics ?on_connect ~max_conns config db =

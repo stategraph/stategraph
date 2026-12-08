@@ -27,7 +27,7 @@ cd stategraph/docker/stategraph
 
 - `docker-compose.yml` runs PostgreSQL and the Stategraph server. Settings go in `.env`, in this directory. The Compose file reads it, and its values win over the defaults.
 - `STATEGRAPH_UI_BASE`, the URL that users open, defaults to `http://localhost:8080`. For any other host, set the public HTTPS URL in `.env`.
-- Stategraph Orchestration is on. At the first start, the Compose file sets up its database.
+- Stategraph Orchestration is on, and a failure to start it stops the server. Its tables are in the schema `orchestration` of the `stategraph` database.
 - `stop_grace_period: 60s` lets Stategraph finish the requests in progress when it stops.
 
 For Enterprise, create `.env` with the Enterprise image and your license key. Without `STATEGRAPH_LICENSE_KEY`, the setup screen asks for it.
@@ -202,13 +202,9 @@ services:
       DB_PASS: "${DB_PASSWORD}"
       DB_NAME: "stategraph"
       STATEGRAPH_UI_BASE: "https://stategraph.example.com"
-      STATEGRAPH_FDW_USER: "stategraph"
-      STATEGRAPH_FDW_PASSWORD: "${DB_PASSWORD}"
-      STATEGRAPH_FDW_PROVISIONER_USER: "stategraph"
-      STATEGRAPH_FDW_PROVISIONER_PASSWORD: "${DB_PASSWORD}"
 ```
 
-The `STATEGRAPH_FDW_*` lines turn on Orchestration with the same database user. Create the `stategraph` database before the first start. For the rights of the database user, see [Databases](/docs/admin/self-hosting#databases).
+Orchestration is on by default, with its tables in the `stategraph` database. Create the `stategraph` database before the first start, owned by `DB_USER`. For the rights of the database user, see [Databases](/docs/admin/self-hosting#databases).
 
 ## Updating
 
@@ -226,6 +222,10 @@ STATEGRAPH_IMAGE=ghcr.io/stategraph/stategraph-server-oss:<version>
 
 Use the latest release on the [releases page](https://github.com/stategraph/releases/releases). For the start sequence and image signatures, see [Upgrades](/docs/admin/operations/upgrades).
 
+### Upgrade from two databases
+
+Earlier releases of this setup kept Orchestration in a second database, `terrateam`, on the `db` volume. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the `stategraph` database, and keeps running on it. `docker compose up -d` stops the old container before it starts the new one. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
+
 ## Troubleshooting
 
 ### Container does not start
@@ -235,7 +235,7 @@ docker compose logs server
 docker compose logs db
 ```
 
-A sign-in provider with a bad configuration or a missing `STATEGRAPH_UI_BASE` stops the start. The log gives the reason.
+A sign-in provider with a bad configuration, a missing `STATEGRAPH_UI_BASE`, or a failed start of Orchestration stops the start. The log gives the reason.
 
 ### Database connection errors
 
@@ -256,18 +256,11 @@ ports:
 
 ### Orchestration does not start
 
-Only the container log shows the cause. With `STATEGRAPH_ORCHESTRATION_ENABLED=true`, as in this setup, a failed start of Orchestration stops the server, which restarts a few seconds later. In the log, look for:
+Only the container log shows the cause. A failed start of Orchestration stops the server, which restarts a few seconds later. In the log, look for:
 
 - `GITHUB_APP : WAITING`: there is no GitHub App yet. Create it from the console, or set the `GITHUB_*` variables.
 - `GITHUB_WEBHOOK_SECRET must be set`: `GITHUB_APP_ID` is set without `GITHUB_WEBHOOK_SECRET`.
 - A `CONFIG : ERROR` line that names a GitLab variable: `GITLAB_APP_ID` is set without `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN`.
-- An error for the role `stategraph_mql`, on a `db` volume from a setup without Orchestration. Give the roles their passwords one time, then recreate the container:
-
-```bash
-docker compose exec db psql -U stategraph -d stategraph \
-  -c "ALTER ROLE stategraph_mql LOGIN PASSWORD 'stategraph_mql';" \
-  -c "ALTER ROLE stategraph_provisioner LOGIN PASSWORD 'stategraph_provisioner';"
-```
 
 ## Next steps
 

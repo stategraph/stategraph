@@ -2,8 +2,7 @@
 ; api_schemas/stategraph/terrateam_tables.json by terrateam_catalog_cli. This
 ; mirrors the sgs_tx_log_data codegen: generate into a `gen` directory target,
 ; format the OCaml with ocamlformat, and promote the files into this directory
-; (where the library below picks up the .ml as an ordinary source; the two
-; .sql artifacts are blobbed by their consumers). dune does not pre-create
+; (where the library below picks up the .ml as an ordinary source). dune does not pre-create
 ; directory targets and the generator open_out's without mkdir, so the action
 ; creates `gen` first.
 

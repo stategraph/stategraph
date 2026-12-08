@@ -43,10 +43,42 @@ let read sql =
   | Ok sql -> sql
   | Error err -> fail err
 
-let read_multi_result ?(variables = variables) sql =
+(* [CONCURRENTLY] builds or drops an index without blocking the writes to its table, outside a
+   transaction.  Without it, the statement gives the same index, inside a transaction. *)
+let without_concurrently = function
+  | Mql_ast.Create_index create -> Mql_ast.Create_index { create with concurrently = false }
+  | Mql_ast.Drop drop -> Mql_ast.Drop { drop with concurrently = false }
+  | ( Mql_ast.Create_table _
+    | Mql_ast.Create_view _
+    | Mql_ast.Create_function _
+    | Mql_ast.Create_trigger _
+    | Mql_ast.Create_extension _
+    | Mql_ast.Set_stmt _
+    | Mql_ast.Set_constraints _
+    | Mql_ast.Alter_function_set _
+    | Mql_ast.Alter_table _
+    | Mql_ast.Comment_on _
+    | Mql_ast.Grant _
+    | Mql_ast.Create_role _
+    | Mql_ast.Create_database _
+    | Mql_ast.Truncate _
+    | Mql_ast.Analyze _
+    | Mql_ast.Lock_table _
+    | Mql_ast.Insert _
+    | Mql_ast.Update _
+    | Mql_ast.Delete _
+    | Mql_ast.With _
+    | Mql_ast.Query _ ) as stmt -> stmt
+
+let read_multi_result ?(variables = variables) ?(concurrently = `As_written) sql =
   let open CCResult.Infix in
   Mql.Ast.of_string_multi ~variables ~features sql
   >>= fun stmts ->
+  let stmts =
+    match concurrently with
+    | `As_written -> stmts
+    | `Dropped -> CCList.map without_concurrently stmts
+  in
   CCResult.map_l (fun ast -> Mql.Ast.to_string ast >>= check_render_parity ast) stmts
 
 let read_multi sql =

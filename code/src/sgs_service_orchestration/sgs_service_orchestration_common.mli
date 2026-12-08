@@ -11,20 +11,17 @@ val respond_orchestration_unavailable :
     answering: for an endpoint that answers some other way, such as a redirect. *)
 val log_orchestration_unavailable : ?src:Logs.src -> ('a, 'b) Brtl_ctx.t -> unit
 
-(** Whether VCS installation provisioning can run on this server. Provisioning writes through the
-    admin FDW channel, and the FDW reconcile builds that channel only when orchestration is enabled
-    and [STATEGRAPH_FDW_PROVISIONER_PASSWORD] is set. Without it, a write fails on the missing
-    [terrateam_admin] schema. *)
-val provisioning_availability :
-  Sgs_config.t -> [ `Orchestration_disabled | `Provisioner_not_configured | `Available ]
+(** Whether VCS installation provisioning can run on this server: when orchestration is on.
+    Provisioning writes to the orchestration tables of the one database (RFD 3223). *)
+val provisioning_availability : Sgs_config.t -> [ `Orchestration_disabled | `Available ]
 
 (** Answer, and log, [503] for a server where provisioning cannot run: [ORCHESTRATION_UNAVAILABLE]
-    as {!respond_orchestration_unavailable} does, or [PROVISIONING_UNAVAILABLE]. [src] defaults to
-    this module's; prefer passing the endpoint's own. *)
+    as {!respond_orchestration_unavailable} does. [src] defaults to this module's; prefer passing
+    the endpoint's own. *)
 val respond_provisioning_unavailable :
   ?src:Logs.src ->
   ('a, 'b) Brtl_ctx.t ->
-  [< `Orchestration_disabled | `Provisioner_not_configured ] ->
+  [< `Orchestration_disabled ] ->
   ('a, Brtl_rspnc.t) Brtl_ctx.t
 
 (** [Ok ()] for a VCS provider the orchestration engine knows ([github] or [gitlab]). *)

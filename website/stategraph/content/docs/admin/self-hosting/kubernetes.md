@@ -114,7 +114,7 @@ kubectl create secret generic external-db-secret \
   -n stategraph
 ```
 
-Create the `stategraph` database before the first start. For the rights of the database user, see [Databases](/docs/admin/self-hosting#databases). Without `CREATEDB` and `CREATEROLE`, set `stategraph.orchestration.provisionDatabase=false`: the chart's install notes then list the statements to run.
+Create the `stategraph` database before the first start. For the rights of the database user, see [Databases](/docs/admin/self-hosting#databases).
 
 ## Authentication
 
@@ -176,7 +176,7 @@ Cost estimation connects with `PRICING_DB_*`, not `DB_*`. Its default host is `d
 
 ## Connect GitHub or GitLab
 
-Open **Get Started > Set up your first repository** in the console as the instance admin, and connect GitHub or GitLab. For GitHub, the console creates the GitHub App and stores it, with no change to the values. See [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration).
+Stategraph Orchestration is on by default: `stategraph.orchestration.enabled` is `true`, and `false` turns it off. Its tables are in the schema `orchestration` of the `stategraph` database. Open **Get Started > Set up your first repository** in the console as the instance admin, and connect GitHub or GitLab. For GitHub, the console creates the GitHub App and stores it, with no change to the values. See [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration).
 
 To bring a GitHub App that you manage yourself, put its credentials in a secret:
 
@@ -212,6 +212,24 @@ helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-v
 
 `--reset-then-reuse-values` needs Helm 3.14 or later. It keeps the values that you set, and takes the defaults of the new chart. Each chart version pins a server release; to run another one, set `stategraph.image.tag`. From chart 0.2.x, an Enterprise deployment adds `--set stategraph.edition=enterprise`. Chart 0.4.0 turns on Orchestration: on an external PostgreSQL, check the [rights of the database user](#using-external-postgresql) first, or add `--set stategraph.orchestration.enabled=false`. With an earlier Helm, upgrade from 0.3.x with `--reuse-values --set stategraph.orchestration.enabled=true`. See [Upgrades](/docs/admin/operations/upgrades).
 
+### Upgrade from two databases
+
+An install that ran Orchestration on an earlier release has a second database, `terrateam`. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the Stategraph database, and keeps running on it. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
+
+1. A rolling update starts the new pods before the old ones stop. Stop every pod first:
+
+```bash
+kubectl scale deployment stategraph -n stategraph --replicas=0
+```
+
+2. Upgrade:
+
+```bash
+helm upgrade stategraph stategraph/stategraph -n stategraph --reuse-values
+```
+
+The upgrade starts `stategraph.replicaCount` pods again.
+
 ## Uninstalling
 
 ```bash
@@ -230,6 +248,9 @@ kubectl get events -n stategraph --sort-by='.lastTimestamp'
 A pod that never becomes ready is usually still migrating, or it failed at start and its log shows why:
 
 - A sign-in provider with a bad configuration.
+
+When Orchestration fails to start, the pod stops and restarts. Set `stategraph.orchestration.enabled=false` to run without it until it is fixed. The log shows `Orchestration failed to start` and the reason:
+
 - No `GITHUB_WEBHOOK_SECRET`.
 - A `CONFIG : ERROR` line that names a missing GitLab variable.
 

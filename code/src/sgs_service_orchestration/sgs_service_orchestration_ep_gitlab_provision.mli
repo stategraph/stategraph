@@ -1,6 +1,6 @@
 (** POST [/api/v1/tenants/{tenant_id}/vcs-installations/gitlab]. Provision a GitLab group
-    installation in terrateam through the narrow admin FDW channel and link it to the tenant. Admin
-    only. Returns the once-only webhook secret. *)
+    installation in the orchestration tables and link it to the tenant. Admin only. Returns the
+    once-only webhook secret. *)
 val run :
   Sgs_config.t ->
   Sgs_storage.t ->

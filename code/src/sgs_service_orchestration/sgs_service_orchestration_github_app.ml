@@ -104,7 +104,6 @@ let channel_available config =
   CCOption.is_none (Sgs_config.github_app_id config)
   && (not (Sgs_config.github_app_managed config))
   && Sgs_config.orchestration_enabled config
-  && CCOption.is_some (Sgs_config.fdw_provisioner_password config)
 
 let select db =
   let open Abb.Future.Infix_monad in
@@ -144,12 +143,9 @@ type credentials_err =
   ]
 [@@deriving show]
 
-(* Delete then insert, in one transaction: postgres_fdw opens one remote session
-   per (server, mapping), so both statements share one remote transaction and no
-   reader sees the table empty. It has to be atomic. GitHub shows a private key
-   once, so a replace that deleted and then failed to insert would lose the key
-   for good. ON CONFLICT is not supported on a foreign table, which is why this
-   is not an upsert.
+(* Delete then insert, in one transaction, so that no reader sees the table
+   empty. It has to be atomic. GitHub shows a private key once, so a replace that
+   deleted and then failed to insert would lose the key for good.
 
    Two callbacks can still race: the second delete does not see the first
    insert, and the singleton index then refuses the second insert. That is
@@ -213,12 +209,8 @@ let on_app ~app_id ~f db =
 let delete ~app_id db =
   on_app ~app_id db ~f:(fun () -> Pgsql_io.Prepared_stmt.execute db (Sql.delete_app ()) app_id)
 
-(* One UPDATE per supplied field, each assigning a constant, which keeps
-   postgres_fdw on its direct-modify path: the other path issues a SELECT FOR
-   UPDATE over every declared column, and the provisioner role reads neither the
-   key nor the webhook secret. [on_app] runs them in one transaction, and
-   postgres_fdw carries that to one remote transaction, so the row takes all of
-   them or none. Clearing loaded_at is what stops the console claiming the engine
+(* One UPDATE per supplied field, each assigning a constant. [on_app] runs them
+   in one transaction, so the row takes all of them or none. Clearing loaded_at is what stops the console claiming the engine
    holds credentials it has not read yet. *)
 let update_credentials ~app_id ~credentials db =
   let { pem; client_secret; webhook_secret } = credentials in

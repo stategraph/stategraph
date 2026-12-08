@@ -23,7 +23,7 @@ export function githubAppSourceDescription(source: GithubAppSource): string {
     case "none":
       return "This server has no GitHub App. Create one from Get Started, or set the GITHUB_* variables.";
     case "unknown":
-      return "This server cannot read its own GitHub App, because it has no admin channel to the orchestration database. One may be in use. Set STATEGRAPH_FDW_PROVISIONER_PASSWORD to manage it here.";
+      return "This server cannot read its own GitHub App, because orchestration is off here or the deployment supplies the App. One may be in use.";
   }
 }
 

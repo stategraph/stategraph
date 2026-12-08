@@ -502,8 +502,60 @@ module Account = struct
     C.Cmd.group info [ Tenant.cmd logs; User.cmd logs ]
 end
 
+(* The copy of the merge of Stategraph Cloud, whole, outside the scheduler: what the slices of
+   [merge_databases_copy] do, for the tests of the switch. *)
+module Merge_databases = struct
+  module Copy = struct
+    module Args = struct
+      module C = Cmdliner
+
+      let into =
+        let doc = "The orchestration database, on the server of DB_HOST, into which to copy." in
+        C.Arg.(required & opt (some string) None & info [ "into" ] ~doc)
+    end
+
+    let run into () =
+      let go () =
+        let open Abb.Future.Infix_monad in
+        load_config_and_storage ()
+        >>= fun (config, storage) ->
+        Pgsql_pool.create
+          ?port:(Sgs_config.db_port config)
+          ~passwd:(Sgs_config.db_password config)
+          ~connect_timeout:(Sgs_config.db_connect_timeout config)
+          ~host:(Sgs_config.db_host config)
+          ~user:(Sgs_config.db_user config)
+          ~max_conns:2
+          into
+        >>= fun target ->
+        Sgs_merge_databases.slice ~budget:(Duration.of_day 1) ~src:storage ~dst:target ()
+        >>| function
+        | Ok () -> Ok 0
+        | Error (#Sgs_merge_databases.err as err) ->
+            Logs.err (fun m -> m "%a" Sgs_merge_databases.pp_err err);
+            Ok 1
+      in
+      exec go
+
+    let cmd logs =
+      let module C = Cmdliner in
+      let doc =
+        "Copy the Stategraph tables of DB_NAME into an orchestration database, and catch them up \
+         once, as the slices of the merge of Stategraph Cloud do"
+      in
+      let exits = C.Cmd.Exit.defaults in
+      C.Cmd.v (C.Cmd.info "copy" ~doc ~exits) C.Term.(const run $ Args.into $ logs)
+  end
+
+  let cmd logs =
+    let module C = Cmdliner in
+    let doc = "The merge of Stategraph Cloud" in
+    let info = C.Cmd.info ~doc "merge-databases" in
+    C.Cmd.group info [ Copy.cmd logs ]
+end
+
 let cmd logs =
   let module C = Cmdliner in
   let doc = "Test interface.  Do not use." in
   let info = C.Cmd.info ~doc "test" in
-  C.Cmd.group info [ Account.cmd logs ]
+  C.Cmd.group info [ Account.cmd logs; Merge_databases.cmd logs ]

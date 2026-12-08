@@ -1,5 +1,10 @@
 type t = Pgsql_pool.t
 
+(** The [application_name] of the sessions of the Stategraph pool. *)
+val application_name : string
+
+(** The pool of the Stategraph database. Each connection sets [search_path = public] and
+    {!application_name}, and a connection whose settings fail does not enter the pool. *)
 val create : Sgs_config.t -> t Abb.Future.t
 
 (** [create_for_db ~db ~max_conns config] is a pool on the database [db] of the server of [config],

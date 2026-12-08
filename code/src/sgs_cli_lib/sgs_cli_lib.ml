@@ -168,8 +168,9 @@ let service_routes (Sgs_service.Started ((module M), t)) = wrap_routes (M.wrap t
    orchestration is enabled. The storage service is registered with the build's services, the config
    service among them, so every service loads both like any other dependency; the boot loads the
    values itself for the listener. The orchestration services register once the others are up, so
-   their routes come after every other route. One of them refusing for good is fatal when
-   orchestration was asked for explicitly; otherwise the server runs without them. *)
+   their routes come after every other route. One of them refusing for good stops the server: only
+   STATEGRAPH_ORCHESTRATION_ENABLED=false keeps them from running (RFD 3223, "The orchestration
+   switch"). *)
 let run_server ~services ~orchestration_services mgr =
   let open Abbs_fc.Infix_result_monad in
   let register services =
@@ -196,9 +197,13 @@ let run_server ~services ~orchestration_services mgr =
         Sgs_svc_mngr.started mgr
         >>= function
         | Ok () -> Abbs_fc.return_ok ()
-        | Error (`Start_fatal_err msg) when not (Sgs_config.orchestration_explicit config) ->
-            Abbs_fc.return_err (`Orchestration_unavailable msg)
-        | Error (`Start_fatal_err _) as err -> Abb.Future.return err)
+        | Error (`Start_fatal_err msg) ->
+            Abbs_fc.return_err
+              (`Start_fatal_err
+                 (Printf.sprintf
+                    "Orchestration failed to start: %s. Fix it, or set \
+                     STATEGRAPH_ORCHESTRATION_ENABLED=false to turn orchestration off."
+                    msg)))
     | false -> Abbs_fc.return_ok ())
   >>= fun () ->
   Abbs_fc.Result.map_err
@@ -219,40 +224,20 @@ let stop_services mgr =
           m "SERVICE_MANAGER : the services did not stop within %.0fs, exiting anyway" stop_timeout);
       `Timeout
 
-(* Stopping the manager stops the services it started, whether the server ran or the boot failed.
-   When orchestration is unavailable, the boot starts again without the orchestration services, on a
-   manager of its own, so none of them is left half started. Services that did not stop in time may
-   still run, so the process exits instead: starting again would run them twice. *)
+(* Stopping the manager stops the services it started, whether the server ran or the boot failed. *)
 let server' ~services ~orchestration_services =
-  let rec run ~orchestration_services () =
+  let run () =
     let open Abb.Future.Infix_monad in
     Sgs_svc_mngr.start ()
     >>= function
     | Error `Start_err -> Abbs_fc.return_err (`Start_err "Could not start the service manager")
-    | Ok mgr -> (
+    | Ok mgr ->
         Abbs_fc.on_failure
           (fun () -> run_server ~services ~orchestration_services mgr)
           ~failure:(fun () -> Abb.Future.map (fun (`Stopped | `Timeout) -> ()) (stop_services mgr))
-        >>= fun result ->
-        stop_services mgr
-        >>= fun stopped ->
-        match result with
-        | Error (`Orchestration_unavailable msg) -> (
-            Logs.err (fun m ->
-                m
-                  {|Orchestration failed to start; orchestration is unavailable.
-Set STATEGRAPH_ORCHESTRATION_ENABLED=false to stop trying, or fix: %s|}
-                  msg);
-            match stopped with
-            | `Stopped -> run ~orchestration_services:[] ()
-            | `Timeout ->
-                Abbs_fc.return_err
-                  (`Start_err
-                     "SERVICE_MANAGER : the server cannot start again without orchestration while \
-                      its services may still run"))
-        | (Ok () | Error #Sgs_service.start_err) as result -> Abb.Future.return result)
+        >>= fun result -> stop_services mgr >>| fun (`Stopped | `Timeout) -> result
   in
-  let result = Abb.Scheduler.run_with_state (run ~orchestration_services) in
+  let result = Abb.Scheduler.run_with_state run in
   match result with
   | `Det (Ok ()) -> ()
   | `Det (Error (#Sgs_service.start_err as err)) ->
@@ -284,26 +269,7 @@ let server ~services ~orchestration_services () =
   if not sets_space_overhead then Gc.set { (Gc.get ()) with Gc.space_overhead = 40 };
   server' ~services ~orchestration_services
 
-(* An orchestration step of [migrate]. Its failure stops the migration only when orchestration was
-   asked for explicitly. Otherwise the step logs the failure, and the deployment runs without
-   orchestration. *)
-let orchestration_step ~name ~remedy ~pp_err ~wrap config step =
-  let open Abb.Future.Infix_monad in
-  step
-  >>= function
-  | Ok () -> Abbs_fc.return_ok ()
-  | Error err when not (Sgs_config.orchestration_explicit config) ->
-      Logs.err (fun m ->
-          m
-            {|%s failed; orchestration is unavailable.
-Set STATEGRAPH_ORCHESTRATION_ENABLED=false to stop trying, or %s.|}
-            name
-            remedy);
-      Logs.err (fun m -> m "%a" pp_err err);
-      Abbs_fc.return_ok ()
-  | Error err -> Abbs_fc.return_err (wrap err)
-
-(* The migrations and the FDW reconcile do not read who supplies the GitHub App, so the
+(* The migrations do not read who supplies the GitHub App, so the
      configuration takes the default. *)
 let migrate () =
   match Sgs_config.create () with
@@ -313,26 +279,22 @@ let migrate () =
         Sgs_storage.create config
         >>= fun storage ->
         let open Abbs_fc.Infix_result_monad in
+        (* The layout comes before any migration (RFD 3223): on a Terrateam database, the
+           Stategraph list would collide with the orchestration tables in [public]. *)
+        Abbs_fc.Result.map_err
+          ~f:(fun err -> `Layout_err err)
+          (Sgs_cli_lib_layout.run config storage)
+        >>= fun layout ->
+        (* Each step ends with its tests (RFD 3223, "Post-conditions"). *)
+        Abbs_fc.Result.map_err
+          ~f:(fun err -> `Postcondition_err err)
+          (Sgs_cli_lib_postconditions.after_layout config storage layout)
+        >>= fun () ->
         Sgs_migrations.run config storage
         >>= fun () ->
-        (* The FDW bridge is a function of env, not a migration; reconcile
-           it after the stream so orchestration deployments converge on
-           the current config + catalog every boot. *)
-        orchestration_step
-          ~name:"FDW reconcile"
-          ~remedy:"give the database role the rights the bridge needs"
-          ~pp_err:Sgs_cli_lib_fdw_reconcile.pp_err
-          ~wrap:(fun err -> `Fdw_reconcile_err err)
-          config
-          (Sgs_cli_lib_fdw_reconcile.run config storage)
-        >>= fun () ->
-        orchestration_step
-          ~name:"Terrateam database setup"
-          ~remedy:"make the terrateam database (TERRAT_DB_*) reachable and migratable"
-          ~pp_err:Sgs_cli_lib_terrat_migrate.pp_err
-          ~wrap:(fun err -> `Terrat_migrate_err err)
-          config
-          (Sgs_cli_lib_terrat_migrate.run config)
+        Abbs_fc.Result.map_err
+          ~f:(fun err -> `Postcondition_err err)
+          (Sgs_cli_lib_postconditions.after_migrate storage)
       in
       print_endline (Sgs_config.show config);
       match Abb.Scheduler.run_with_state run with
@@ -355,13 +317,17 @@ let migrate () =
                 "Migration failed - inconsistent migrations: %s"
                 (Data_mig.Error.Consistency.to_string consistency));
           exit 1
-      | `Det (Error (`Fdw_reconcile_err err)) ->
-          Logs.err (fun m -> m "FDW reconcile failed, and orchestration was asked for");
-          Logs.err (fun m -> m "%s" (Sgs_cli_lib_fdw_reconcile.show_err err));
+      | `Det (Error (`Config_err err)) ->
+          Logs.err (fun m -> m "Migration failed - the orchestration configuration");
+          Logs.err (fun m -> m "%s" (Terrat_config.show_err err));
           exit 1
-      | `Det (Error (`Terrat_migrate_err err)) ->
-          Logs.err (fun m -> m "Terrateam database setup failed, and orchestration was asked for");
-          Logs.err (fun m -> m "%a" Sgs_cli_lib_terrat_migrate.pp_err err);
+      | `Det (Error (`Layout_err err)) ->
+          Logs.err (fun m -> m "Migration failed - layout of the databases");
+          Logs.err (fun m -> m "%a" Sgs_cli_lib_layout.pp_err err);
+          exit 1
+      | `Det (Error (`Postcondition_err err)) ->
+          Logs.err (fun m -> m "Migration failed - a test of a step");
+          Logs.err (fun m -> m "%a" Sgs_cli_lib_postconditions.pp_err err);
           exit 1
       | `Aborted -> assert false
       | `Exn (exn, bt_opt) ->

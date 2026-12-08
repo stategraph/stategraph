@@ -19,6 +19,27 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: orchestration; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA orchestration;
+
+
+--
+-- Name: btree_gin; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS btree_gin WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION btree_gin; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION btree_gin IS 'support for indexing common datatypes in GIN';
+
+
+--
 -- Name: pgcrypto; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -32,9 +53,2082 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 COMMENT ON EXTENSION pgcrypto IS 'cryptographic functions';
 
 
+--
+-- Name: insert_github_installations_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_github_installations_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into github_installations_map (installation_id)
+    values (new.id);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: insert_github_pull_requests_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_github_pull_requests_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into github_pull_requests_map (repository_id, pull_number)
+    values (new.repository, new.pull_number);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: insert_github_repositories_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_github_repositories_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into github_repositories_map (repository_id)
+    values (new.id);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: insert_gitlab_installations_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_gitlab_installations_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into gitlab_installations_map (installation_id)
+    values (new.id);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: insert_gitlab_pull_requests_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_gitlab_pull_requests_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into gitlab_pull_requests_map (repository_id, pull_number)
+    values (new.repository, new.pull_number);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: insert_gitlab_repositories_map(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.insert_gitlab_repositories_map() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    insert into gitlab_repositories_map (repository_id)
+    values (new.id);
+    return new;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_compute_node_work_state(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_compute_node_work_state() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+begin
+    if NEW.state = 'aborted' or NEW.state = 'completed' then
+        update compute_node_work set state = NEW.state
+        where work_manifest = NEW.id;
+    end if;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_drift_unlock_abort_wm(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_drift_unlock_abort_wm() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    repo_mapping record;
+    result_row record;
+begin
+    for result_row in 
+        update work_manifests
+            set state = 'aborted', completed_at = now()
+            where repo = NEW.repo and state in ('queued', 'running') and run_kind = 'drift'
+            returning id
+    loop
+        RAISE NOTICE 'DRIFT : WM : ABORT : id=%', result_row.id;
+    end loop;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_github_dirspace_locks_pr(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_github_dirspace_locks_pr() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    result_row record;
+begin
+    for result_row in
+        select * from  update_github_pull_request_dirspace_locks(NEW.repository, NEW.pull_number)
+    loop
+        RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+    end loop;
+    RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : PR : repository=% : pull_number=%', 
+        NEW.repository, NEW.pull_number;
+    return new;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_github_dirspace_locks_unlock(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_github_dirspace_locks_unlock() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    pr_mapping record;
+    result_row record;
+begin
+    select repository_id, pull_number
+    into pr_mapping
+    from github_pull_requests_map
+    where core_id = NEW.pull_request;
+    if FOUND then
+        update work_manifests set state = 'aborted', completed_at = now() where pull_request = NEW.pull_request and state in ('queued', 'running');
+        for result_row in
+            select * from  update_github_pull_request_dirspace_locks(pr_mapping.repository_id, pr_mapping.pull_number)
+        loop
+            RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+        end loop;
+        RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : UNLOCK : pull_request=% : repository=% : pull_number=%', 
+            NEW.pull_request, pr_mapping.repository_id, pr_mapping.pull_number;
+    else
+        RAISE WARNING 'DIRSPACE : NO_MAPPING_FOUND : pull_request=%', 
+            NEW.pull_request;
+    end if;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_github_dirspace_locks_wm(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_github_dirspace_locks_wm() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    pr_mapping record;
+    result_row record;
+begin
+    if NEW.pull_request is not null then
+        select repository_id, pull_number
+        into pr_mapping
+        from github_pull_requests_map
+        where core_id = NEW.pull_request;
+        if FOUND then
+            for result_row in
+                select * from  update_github_pull_request_dirspace_locks(pr_mapping.repository_id, pr_mapping.pull_number)
+            loop
+                RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+            end loop;
+            RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : WM : pull_request=% : repository=% : pull_number=% : state=% : run_type=%', 
+                NEW.pull_request, pr_mapping.repository_id, pr_mapping.pull_number, NEW.state, NEW.run_type;
+        else
+            RAISE WARNING 'DIRSPACE : NO_MAPPING_FOUND : pull_request=%', NEW.pull_request;
+        end if;
+    end if;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_gitlab_dirspace_locks_pr(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_pr() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    result_row record;
+begin
+    for result_row in
+        select * from  update_gitlab_pull_request_dirspace_locks(NEW.repository, NEW.pull_number)
+    loop
+        RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+    end loop;
+    RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : PR : repository=% : pull_number=%', 
+        NEW.repository, NEW.pull_number;
+    return new;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_gitlab_dirspace_locks_unlock(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_unlock() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    pr_mapping record;
+    result_row record;
+begin
+    select repository_id, pull_number
+    into pr_mapping
+    from gitlab_pull_requests_map
+    where core_id = NEW.pull_request;
+    if FOUND then
+        update work_manifests set state = 'aborted', completed_at = now() where pull_request = NEW.pull_request and state in ('queued', 'running');
+        for result_row in
+            select * from  update_gitlab_pull_request_dirspace_locks(pr_mapping.repository_id, pr_mapping.pull_number)
+        loop
+            RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+        end loop;
+        RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : UNLOCK : pull_request=% : repository=% : pull_number=%', 
+            NEW.pull_request, pr_mapping.repository_id, pr_mapping.pull_number;
+    else
+        RAISE WARNING 'DIRSPACE : NO_MAPPING_FOUND : pull_request=%', 
+            NEW.pull_request;
+    end if;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: trigger_update_gitlab_dirspace_locks_wm(); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_wm() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'orchestration', 'public', 'pg_catalog'
+    AS $$
+declare
+    pr_mapping record;
+    result_row record;
+begin
+    if NEW.pull_request is not null then
+        select repository_id, pull_number
+        into pr_mapping
+        from gitlab_pull_requests_map
+        where core_id = NEW.pull_request;
+        if FOUND then
+            for result_row in
+                select * from  update_gitlab_pull_request_dirspace_locks(pr_mapping.repository_id, pr_mapping.pull_number)
+            loop
+                RAISE NOTICE 'DIRSPACE : LOCK_CHANGE : %', result_row;
+            end loop;
+            RAISE NOTICE 'DIRSPACE : LOCK_UPDATE : WM : pull_request=% : repository=% : pull_number=% : state=% : run_type=%', 
+                NEW.pull_request, pr_mapping.repository_id, pr_mapping.pull_number, NEW.state, NEW.run_type;
+        else
+            RAISE WARNING 'DIRSPACE : NO_MAPPING_FOUND : pull_request=%', NEW.pull_request;
+        end if;
+    end if;
+    return NEW;
+end;
+$$;
+
+
+--
+-- Name: update_github_pull_request_dirspace_locks(bigint, bigint); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.update_github_pull_request_dirspace_locks(p_repository bigint, p_pull_number bigint) RETURNS TABLE(path text, workspace text, op text)
+    LANGUAGE sql
+    AS $_$
+    with
+    pruned_dirspaces_for_pull_request as (
+        select
+            pd.path,
+            pd.workspace
+        from pruned_dirspaces as pd
+        inner join github_pull_requests_map as prm
+            on prm.core_id = pd.pull_request
+        where prm.repository_id = $1 and prm.pull_number = $2
+    ),
+    dirspaces_for_pull_request as (
+        select
+            gpr.repository,
+            gpr.pull_number,
+            gcds.path,
+            gcds.workspace,
+            gcds.lock_policy,
+            gcds.branch_target
+        from github_pull_requests as gpr
+        inner join github_change_dirspaces as gcds
+            on gcds.repository = gpr.repository
+               and gcds.base_sha = gpr.base_sha
+               and gcds.sha = gpr.sha
+        where gpr.repository = $1 and gpr.pull_number = $2
+    ),
+    applied_dirspaces_for_pull_request as (
+        select
+            gwm.repository,
+            gwm.pull_number,
+            gcds.path,
+            gcds.workspace,
+            gcds.lock_policy,
+            gcds.branch_target
+        from github_work_manifests as gwm
+        inner join work_manifest_results as wmr
+            on wmr.work_manifest = gwm.id
+        inner join github_change_dirspaces as gcds
+            on gcds.repository = gwm.repository
+               and gcds.base_sha = gwm.base_sha
+               and gcds.sha = gwm.sha
+               and gcds.path = wmr.path
+               and gcds.workspace = wmr.workspace
+        where gwm.repository = $1
+              and gwm.pull_number = $2
+              and gwm.run_type in ('autoapply', 'apply')
+    ),
+    all_dirspaces_for_pull_request as (
+        select * from (
+            select * from dirspaces_for_pull_request
+            union
+            select * from applied_dirspaces_for_pull_request
+        ) as t
+        group by repository, pull_number, path, workspace, lock_policy, branch_target
+    ),
+    latest_applies_for_pull_request as (
+        select distinct on (gpr.repository, gpr.pull_number, wmr.path, wmr.workspace)
+            wmr.path,
+            wmr.workspace,
+            wmr.success,
+            gwm.run_type,
+            (plans.has_changes is null or plans.has_changes) as has_changes,
+            gwm.created_at
+        from github_pull_requests as gpr
+        inner join github_work_manifests as gwm
+            on gwm.repository = gpr.repository
+               and gwm.pull_number = gpr.pull_number
+        inner join work_manifest_results as wmr
+            on wmr.work_manifest = gwm.id
+        left join plans
+            on plans.work_manifest = gwm.id
+        where gpr.repository = $1
+              and gpr.pull_number = $2
+              and ((gpr.merged_at is null and gwm.run_type in ('autoapply', 'apply'))
+                   or (gpr.merged_at is not null and gwm.run_type in ('autoapply', 'apply', 'autoplan', 'plan')))
+        order by gpr.repository, gpr.pull_number, wmr.path, wmr.workspace, gwm.created_at desc
+    ),
+    locked as (
+        select
+            gpr.repository,
+            gpr.pull_number
+        from github_pull_requests as gpr
+        inner join all_dirspaces_for_pull_request as adspr
+            on adspr.repository = gpr.repository
+               and adspr.pull_number = gpr.pull_number
+        left join latest_applies_for_pull_request as lapr
+            on lapr.path = adspr.path
+               and lapr.workspace = adspr.workspace
+        left join github_pull_request_latest_unlocks as unlocks
+            on unlocks.repository = gpr.repository
+               and unlocks.pull_number = gpr.pull_number
+        where (gpr.merged_at is null
+               and lapr.path is not null
+               and lapr.run_type in ('autoapply', 'apply')
+               and (unlocks.unlocked_at is null or unlocks.unlocked_at < lapr.created_at))
+              or (gpr.merged_at is not null
+                  and (unlocks.unlocked_at is null or unlocks.unlocked_at < gpr.merged_at)
+                  and adspr.lock_policy in ('strict', 'merge')
+                  and not exists (select 1
+                                  from pruned_dirspaces_for_pull_request as pdspr
+                                  where pdspr.path = adspr.path
+                                        and pdspr.workspace = adspr.workspace)
+                  and (lapr.path is null
+                       or not lapr.success
+                       or (lapr.run_type in ('autoplan', 'plan') and lapr.has_changes)))
+        group by gpr.repository, gpr.pull_number
+    ),
+    deleted as (
+        delete from dirspace_pull_request_locks as dsprl
+        using github_pull_requests_map as gprm
+        where gprm.core_id = dsprl.pull_request
+              and gprm.repository_id = $1
+              and gprm.pull_number = $2
+              and not exists (select 1 from locked where repository = gprm.repository_id and pull_number = gprm.pull_number)
+        returning dsprl.path, dsprl.workspace
+    ),
+    inserted as (
+        insert into dirspace_pull_request_locks (path, workspace, pull_request, branch_target)
+        select
+            adspr.path,
+            adspr.workspace,
+            gprm.core_id as pull_request,
+            adspr.branch_target
+        from locked
+        inner join all_dirspaces_for_pull_request as adspr
+            on adspr.repository = locked.repository
+               and adspr.pull_number = locked.pull_number
+        inner join github_pull_requests_map as gprm
+            on gprm.repository_id = adspr.repository
+               and gprm.pull_number = adspr.pull_number
+        on conflict (path, workspace, pull_request) do nothing
+        returning path, workspace
+    )
+    select
+        path,
+        workspace,
+        op
+    from (
+        select i.path, i.workspace, 'inserted' as op from inserted as i
+        union
+        select d.path, d.workspace, 'deleted' as op from deleted as d
+    )
+    as t
+$_$;
+
+
+--
+-- Name: update_gitlab_pull_request_dirspace_locks(bigint, bigint); Type: FUNCTION; Schema: orchestration; Owner: -
+--
+
+CREATE FUNCTION orchestration.update_gitlab_pull_request_dirspace_locks(p_repository bigint, p_pull_number bigint) RETURNS TABLE(path text, workspace text, op text)
+    LANGUAGE sql
+    AS $_$
+    with
+    pruned_dirspaces_for_pull_request as (
+        select
+            pd.path,
+            pd.workspace
+        from pruned_dirspaces as pd
+        inner join gitlab_pull_requests_map as prm
+            on prm.core_id = pd.pull_request
+        where prm.repository_id = $1 and prm.pull_number = $2
+    ),
+    dirspaces_for_pull_request as (
+        select
+            gpr.repository,
+            gpr.pull_number,
+            gcds.path,
+            gcds.workspace,
+            gcds.lock_policy,
+            gcds.branch_target
+        from gitlab_pull_requests as gpr
+        inner join gitlab_change_dirspaces as gcds
+            on gcds.repository = gpr.repository
+               and gcds.base_sha = gpr.base_sha
+               and gcds.sha = gpr.sha
+        where gpr.repository = $1 and gpr.pull_number = $2
+    ),
+    applied_dirspaces_for_pull_request as (
+        select
+            gwm.repository,
+            gwm.pull_number,
+            gcds.path,
+            gcds.workspace,
+            gcds.lock_policy,
+            gcds.branch_target
+        from gitlab_work_manifests as gwm
+        inner join work_manifest_results as wmr
+            on wmr.work_manifest = gwm.id
+        inner join gitlab_change_dirspaces as gcds
+            on gcds.repository = gwm.repository
+               and gcds.base_sha = gwm.base_sha
+               and gcds.sha = gwm.sha
+               and gcds.path = wmr.path
+               and gcds.workspace = wmr.workspace
+        where gwm.repository = $1
+              and gwm.pull_number = $2
+              and gwm.run_type in ('autoapply', 'apply')
+    ),
+    all_dirspaces_for_pull_request as (
+        select * from (
+            select * from dirspaces_for_pull_request
+            union
+            select * from applied_dirspaces_for_pull_request
+        ) as t
+        group by repository, pull_number, path, workspace, lock_policy, branch_target
+    ),
+    latest_applies_for_pull_request as (
+        select distinct on (gpr.repository, gpr.pull_number, wmr.path, wmr.workspace)
+            wmr.path,
+            wmr.workspace,
+            wmr.success,
+            gwm.run_type,
+            (plans.has_changes is null or plans.has_changes) as has_changes,
+            gwm.created_at
+        from gitlab_pull_requests as gpr
+        inner join gitlab_work_manifests as gwm
+            on gwm.repository = gpr.repository
+               and gwm.pull_number = gpr.pull_number
+        inner join work_manifest_results as wmr
+            on wmr.work_manifest = gwm.id
+        left join plans
+            on plans.work_manifest = gwm.id
+        where gpr.repository = $1
+              and gpr.pull_number = $2
+              and ((gpr.merged_at is null and gwm.run_type in ('autoapply', 'apply'))
+                   or (gpr.merged_at is not null and gwm.run_type in ('autoapply', 'apply', 'autoplan', 'plan')))
+        order by gpr.repository, gpr.pull_number, wmr.path, wmr.workspace, gwm.created_at desc
+    ),
+    locked as (
+        select
+            gpr.repository,
+            gpr.pull_number
+        from gitlab_pull_requests as gpr
+        inner join all_dirspaces_for_pull_request as adspr
+            on adspr.repository = gpr.repository
+               and adspr.pull_number = gpr.pull_number
+        left join latest_applies_for_pull_request as lapr
+            on lapr.path = adspr.path
+               and lapr.workspace = adspr.workspace
+        left join gitlab_pull_request_latest_unlocks as unlocks
+            on unlocks.repository = gpr.repository
+               and unlocks.pull_number = gpr.pull_number
+        where (gpr.merged_at is null
+               and lapr.path is not null
+               and lapr.run_type in ('autoapply', 'apply')
+               and (unlocks.unlocked_at is null or unlocks.unlocked_at < lapr.created_at))
+              or (gpr.merged_at is not null
+                  and (unlocks.unlocked_at is null or unlocks.unlocked_at < gpr.merged_at)
+                  and adspr.lock_policy in ('strict', 'merge')
+                  and not exists (select 1
+                                  from pruned_dirspaces_for_pull_request as pdspr
+                                  where pdspr.path = adspr.path
+                                        and pdspr.workspace = adspr.workspace)
+                  and (lapr.path is null
+                       or not lapr.success
+                       or (lapr.run_type in ('autoplan', 'plan') and lapr.has_changes)))
+        group by gpr.repository, gpr.pull_number
+    ),
+    deleted as (
+        delete from dirspace_pull_request_locks as dsprl
+        using gitlab_pull_requests_map as gprm
+        where gprm.core_id = dsprl.pull_request
+              and gprm.repository_id = $1
+              and gprm.pull_number = $2
+              and not exists (select 1 from locked where repository = gprm.repository_id and pull_number = gprm.pull_number)
+        returning dsprl.path, dsprl.workspace
+    ),
+    inserted as (
+        insert into dirspace_pull_request_locks (path, workspace, pull_request, branch_target)
+        select
+            adspr.path,
+            adspr.workspace,
+            gprm.core_id as pull_request,
+            adspr.branch_target
+        from locked
+        inner join all_dirspaces_for_pull_request as adspr
+            on adspr.repository = locked.repository
+               and adspr.pull_number = locked.pull_number
+        inner join gitlab_pull_requests_map as gprm
+            on gprm.repository_id = adspr.repository
+               and gprm.pull_number = adspr.pull_number
+        on conflict (path, workspace, pull_request) do nothing
+        returning path, workspace
+    )
+    select
+        path,
+        workspace,
+        op
+    from (
+        select i.path, i.workspace, 'inserted' as op from inserted as i
+        union
+        select d.path, d.workspace, 'deleted' as op from deleted as d
+    )
+    as t
+$_$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: access_tokens; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.access_tokens (
+    capabilities jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    user_id uuid NOT NULL
+);
+
+
+--
+-- Name: branch_commit_hashes; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.branch_commit_hashes (
+    branch text NOT NULL,
+    hash text NOT NULL,
+    repo uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: broadcasts; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.broadcasts (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by text NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    level text NOT NULL,
+    message text NOT NULL,
+    updated_at timestamp with time zone,
+    updated_by text,
+    vcs text,
+    CONSTRAINT broadcasts_check CHECK ((created_at < ends_at)),
+    CONSTRAINT broadcasts_level_check CHECK ((level = ANY (ARRAY['info'::text, 'warning'::text, 'critical'::text]))),
+    CONSTRAINT broadcasts_message_check CHECK (((char_length(message) >= 1) AND (char_length(message) <= 4000))),
+    CONSTRAINT broadcasts_vcs_check CHECK ((vcs = ANY (ARRAY['github'::text, 'gitlab'::text])))
+);
+
+
+--
+-- Name: change_dirspaces; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.change_dirspaces (
+    base_sha text NOT NULL,
+    path text NOT NULL,
+    sha text NOT NULL,
+    workspace text NOT NULL,
+    lock_policy text DEFAULT 'strict'::text NOT NULL,
+    repo uuid NOT NULL,
+    branch_target text DEFAULT 'all'::text NOT NULL
+);
+
+
+--
+-- Name: code_indexes; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.code_indexes (
+    sha text NOT NULL,
+    index jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    installation uuid NOT NULL
+);
+
+
+--
+-- Name: compute_node_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.compute_node_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: compute_node_work; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.compute_node_work (
+    compute_node uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    state text NOT NULL,
+    work jsonb,
+    work_manifest uuid NOT NULL
+);
+
+
+--
+-- Name: compute_node_work_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.compute_node_work_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: compute_nodes; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.compute_nodes (
+    capabilities jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    state text DEFAULT 'starting'::text NOT NULL,
+    terminated_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: dirspace_pull_request_locks; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.dirspace_pull_request_locks (
+    branch_target text NOT NULL,
+    path text NOT NULL,
+    pull_request uuid NOT NULL,
+    workspace text NOT NULL
+);
+
+
+--
+-- Name: dirspace_pull_request_locks_branch_targets; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.dirspace_pull_request_locks_branch_targets (
+    id text NOT NULL
+);
+
+
+--
+-- Name: drift_schedules; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.drift_schedules (
+    reconcile boolean NOT NULL,
+    schedule text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    tag_query text,
+    name text DEFAULT 'default'::text NOT NULL,
+    window_start time with time zone,
+    window_end time with time zone,
+    repo uuid NOT NULL,
+    branch text DEFAULT ''::text NOT NULL,
+    last_tried_at timestamp with time zone,
+    restart_on_change boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: drift_unlocks; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.drift_unlocks (
+    unlocked_at timestamp with time zone DEFAULT now() NOT NULL,
+    repo uuid NOT NULL
+);
+
+
+--
+-- Name: drift_work_manifests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.drift_work_manifests (
+    branch text NOT NULL,
+    work_manifest uuid NOT NULL
+);
+
+
+--
+-- Name: encryption_keys; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.encryption_keys (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    data bytea NOT NULL,
+    rank integer NOT NULL
+);
+
+
+--
+-- Name: flow_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.flow_states (
+    id uuid NOT NULL,
+    data text NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: gate_approvals; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gate_approvals (
+    approver text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sha text NOT NULL,
+    token text NOT NULL,
+    pull_request uuid NOT NULL
+);
+
+
+--
+-- Name: gates; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gates (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    dir text NOT NULL,
+    gate jsonb NOT NULL,
+    sha text NOT NULL,
+    token text,
+    workspace text NOT NULL,
+    pull_request uuid NOT NULL,
+    name text
+);
+
+
+--
+-- Name: github_app; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_app (
+    client_id text NOT NULL,
+    client_secret text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    html_url text NOT NULL,
+    id bigint NOT NULL,
+    loaded_at timestamp with time zone,
+    pem text NOT NULL,
+    slug text NOT NULL,
+    webhook_secret text NOT NULL
+);
+
+
+--
+-- Name: github_repositories_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_repositories_map (
+    repository_id bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: github_change_dirspaces; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_change_dirspaces AS
+ SELECT cd.base_sha,
+    cd.path,
+    grm.repository_id AS repository,
+    cd.sha,
+    cd.workspace,
+    cd.lock_policy,
+    cd.branch_target
+   FROM (orchestration.change_dirspaces cd
+     JOIN orchestration.github_repositories_map grm ON ((cd.repo = grm.core_id)));
+
+
+--
+-- Name: github_installations_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_installations_map (
+    installation_id bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: github_code_indexes; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_code_indexes AS
+ SELECT ci.sha,
+    gim.installation_id,
+    ci.index,
+    ci.created_at
+   FROM (orchestration.code_indexes ci
+     JOIN orchestration.github_installations_map gim ON ((ci.installation = gim.core_id)));
+
+
+--
+-- Name: github_pull_requests_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_pull_requests_map (
+    repository_id bigint NOT NULL,
+    pull_number bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: github_dirspace_pull_request_locks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_dirspace_pull_request_locks AS
+ SELECT gprm.repository_id AS repository,
+    gprm.pull_number,
+    locks.path,
+    locks.workspace,
+    locks.branch_target
+   FROM (orchestration.dirspace_pull_request_locks locks
+     JOIN orchestration.github_pull_requests_map gprm ON ((gprm.core_id = locks.pull_request)));
+
+
+--
+-- Name: github_drift_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_drift_unlocks AS
+ SELECT grm.repository_id AS repository,
+    du.unlocked_at
+   FROM (orchestration.drift_unlocks du
+     JOIN orchestration.github_repositories_map grm ON ((du.repo = grm.core_id)));
+
+
+--
+-- Name: github_drift_latest_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_drift_latest_unlocks AS
+ SELECT repository,
+    max(unlocked_at) AS unlocked_at
+   FROM orchestration.github_drift_unlocks
+  GROUP BY repository;
+
+
+--
+-- Name: github_drift_schedules; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_drift_schedules AS
+ SELECT ds.reconcile,
+    grm.repository_id AS repository,
+    ds.schedule,
+    ds.updated_at,
+    ds.tag_query,
+    ds.name,
+    ds.window_start,
+    ds.window_end,
+    ds.branch,
+    ds.last_tried_at
+   FROM (orchestration.drift_schedules ds
+     JOIN orchestration.github_repositories_map grm ON ((ds.repo = grm.core_id)));
+
+
+--
+-- Name: github_gate_approvals; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_gate_approvals AS
+ SELECT ga.approver,
+    ga.created_at,
+    gprm.pull_number,
+    gprm.repository_id AS repository,
+    ga.sha,
+    ga.token
+   FROM (orchestration.gate_approvals ga
+     JOIN orchestration.github_pull_requests_map gprm ON ((ga.pull_request = gprm.core_id)));
+
+
+--
+-- Name: github_gates; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_gates AS
+ SELECT g.created_at,
+    g.dir,
+    g.gate,
+    gprm.pull_number,
+    gprm.repository_id AS repository,
+    g.sha,
+    g.token,
+    g.name,
+    g.workspace
+   FROM (orchestration.gates g
+     JOIN orchestration.github_pull_requests_map gprm ON ((g.pull_request = gprm.core_id)));
+
+
+--
+-- Name: github_installation_repositories; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_installation_repositories (
+    id bigint NOT NULL,
+    installation_id bigint NOT NULL,
+    name text NOT NULL,
+    owner text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    setup boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: github_installation_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_installation_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: github_installations; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_installations (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id bigint NOT NULL,
+    login text NOT NULL,
+    org uuid NOT NULL,
+    state text DEFAULT 'installed'::text NOT NULL,
+    target_type text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    account_status text DEFAULT 'active'::text NOT NULL,
+    trial_ends_at date,
+    tier text DEFAULT 'unlimited'::text NOT NULL,
+    last_suspended_by text,
+    last_suspended_at timestamp with time zone,
+    last_unsuspended_by text,
+    last_unsuspended_at timestamp with time zone,
+    installed_by text,
+    uninstalled_by text,
+    uninstalled_at timestamp with time zone
+);
+
+
+--
+-- Name: github_pull_request_dirspace_summaries; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_pull_request_dirspace_summaries (
+    repository bigint NOT NULL,
+    pull_number bigint NOT NULL,
+    sha text NOT NULL,
+    path text NOT NULL,
+    workspace text NOT NULL,
+    state text NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    work_manifest uuid,
+    CONSTRAINT github_pull_request_dirspace_summaries_state_check CHECK ((state = ANY (ARRAY['applied'::text, 'planned'::text, 'failed'::text, 'stale'::text])))
+);
+
+
+--
+-- Name: pull_request_unlocks; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.pull_request_unlocks (
+    unlocked_at timestamp with time zone DEFAULT now() NOT NULL,
+    pull_request uuid NOT NULL
+);
+
+
+--
+-- Name: github_pull_request_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_pull_request_unlocks AS
+ SELECT gprm.pull_number,
+    gprm.repository_id AS repository,
+    pru.unlocked_at
+   FROM (orchestration.pull_request_unlocks pru
+     JOIN orchestration.github_pull_requests_map gprm ON ((pru.pull_request = gprm.core_id)));
+
+
+--
+-- Name: github_pull_request_latest_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_pull_request_latest_unlocks AS
+ SELECT repository,
+    pull_number,
+    max(unlocked_at) AS unlocked_at
+   FROM orchestration.github_pull_request_unlocks
+  GROUP BY repository, pull_number;
+
+
+--
+-- Name: github_pull_request_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_pull_request_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: github_pull_requests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_pull_requests (
+    base_branch text NOT NULL,
+    base_sha text NOT NULL,
+    branch text NOT NULL,
+    pull_number bigint NOT NULL,
+    repository bigint NOT NULL,
+    sha text NOT NULL,
+    state text NOT NULL,
+    merged_sha text,
+    merged_at timestamp with time zone,
+    title text,
+    username text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT github_pull_requests_check CHECK ((((state = 'merged'::text) AND (merged_sha IS NOT NULL) AND (merged_at IS NOT NULL)) OR (state <> 'merged'::text)))
+);
+
+
+--
+-- Name: repo_configs; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.repo_configs (
+    sha text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    data jsonb NOT NULL,
+    installation uuid NOT NULL,
+    kind text DEFAULT 'built'::text NOT NULL,
+    repo uuid,
+    branch text
+);
+
+
+--
+-- Name: github_repo_configs; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_repo_configs AS
+ SELECT gim.installation_id,
+    rc.sha,
+    rc.created_at,
+    rc.data
+   FROM (orchestration.repo_configs rc
+     JOIN orchestration.github_installations_map gim ON ((rc.installation = gim.core_id)))
+  WHERE (rc.kind = 'built'::text);
+
+
+--
+-- Name: repo_trees; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.repo_trees (
+    installation uuid NOT NULL,
+    sha text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    cache_day date DEFAULT CURRENT_DATE NOT NULL,
+    path text NOT NULL,
+    changed boolean,
+    id text
+)
+PARTITION BY RANGE (cache_day);
+
+
+--
+-- Name: github_repo_trees; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_repo_trees AS
+ SELECT gim.installation_id,
+    rt.sha,
+    rt.created_at,
+    rt.cache_day,
+    rt.path,
+    rt.changed,
+    rt.id
+   FROM (orchestration.repo_trees rt
+     JOIN orchestration.github_installations_map gim ON ((rt.installation = gim.core_id)));
+
+
+--
+-- Name: github_unified_comments; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_unified_comments (
+    comment_id bigint,
+    repository bigint NOT NULL,
+    pull_number bigint NOT NULL,
+    dirty bigint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    output_details boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: github_user_emails; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_user_emails (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    email text NOT NULL,
+    username text NOT NULL,
+    is_primary boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: github_user_installations; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_user_installations (
+    user_id uuid NOT NULL,
+    installation_id bigint NOT NULL
+);
+
+
+--
+-- Name: github_user_installations2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_user_installations2 (
+    installation_id bigint NOT NULL,
+    user_id uuid NOT NULL
+);
+
+
+--
+-- Name: github_users; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_users (
+    id uuid NOT NULL,
+    token text NOT NULL,
+    expiration timestamp with time zone,
+    refresh_token text,
+    refresh_expiration timestamp with time zone
+);
+
+
+--
+-- Name: github_users2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_users2 (
+    avatar_url text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    email text,
+    expiration timestamp with time zone,
+    name text,
+    refresh_expiration timestamp with time zone,
+    refresh_token text,
+    token text NOT NULL,
+    user_id uuid NOT NULL,
+    username text NOT NULL
+);
+
+
+--
+-- Name: github_work_manifest_comments; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.github_work_manifest_comments (
+    comment_id bigint NOT NULL,
+    work_manifest uuid NOT NULL,
+    dir text NOT NULL,
+    workspace text NOT NULL,
+    pull_number bigint NOT NULL,
+    repository bigint NOT NULL,
+    unified_run_type text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: work_manifests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifests (
+    base_sha text NOT NULL,
+    completed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id text,
+    run_type text NOT NULL,
+    sha text NOT NULL,
+    state text DEFAULT 'queued'::text NOT NULL,
+    tag_query text NOT NULL,
+    username text,
+    dirspaces jsonb,
+    run_kind text NOT NULL,
+    environment text,
+    runs_on jsonb,
+    repo uuid NOT NULL,
+    pull_request uuid,
+    branch text,
+    start_sha text,
+    start_dest_sha text,
+    result_sha text,
+    result_dest_sha text,
+    dispatched_at timestamp with time zone,
+    CONSTRAINT github_work_manifests_check CHECK (((state = ANY (ARRAY['queued'::text, 'running'::text])) OR ((state = 'completed'::text) AND (run_id IS NOT NULL) AND (completed_at IS NOT NULL)) OR ((state = 'aborted'::text) AND (completed_at IS NOT NULL))))
+);
+
+
+--
+-- Name: github_work_manifests; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.github_work_manifests AS
+ SELECT wm.base_sha,
+    wm.completed_at,
+    wm.created_at,
+    wm.id,
+    gprm.pull_number,
+    grm.repository_id AS repository,
+    wm.run_id,
+    wm.run_type,
+    wm.sha,
+    wm.state,
+    wm.tag_query,
+    wm.username,
+    wm.dirspaces,
+    wm.run_kind,
+    wm.environment,
+    wm.runs_on,
+    gir.installation_id,
+    gir.owner AS repo_owner,
+    gir.name AS repo_name,
+    wm.branch
+   FROM (((orchestration.work_manifests wm
+     JOIN orchestration.github_repositories_map grm ON ((wm.repo = grm.core_id)))
+     JOIN orchestration.github_installation_repositories gir ON ((gir.id = grm.repository_id)))
+     LEFT JOIN orchestration.github_pull_requests_map gprm ON ((wm.pull_request = gprm.core_id)));
+
+
+--
+-- Name: gitlab_repositories_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_repositories_map (
+    repository_id bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: gitlab_change_dirspaces; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_change_dirspaces AS
+ SELECT cd.base_sha,
+    cd.path,
+    grm.repository_id AS repository,
+    cd.sha,
+    cd.workspace,
+    cd.lock_policy,
+    cd.branch_target
+   FROM (orchestration.change_dirspaces cd
+     JOIN orchestration.gitlab_repositories_map grm ON ((cd.repo = grm.core_id)));
+
+
+--
+-- Name: gitlab_installations_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_installations_map (
+    installation_id bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: gitlab_code_indexes; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_code_indexes AS
+ SELECT ci.sha,
+    gim.installation_id,
+    ci.index,
+    ci.created_at
+   FROM (orchestration.code_indexes ci
+     JOIN orchestration.gitlab_installations_map gim ON ((ci.installation = gim.core_id)));
+
+
+--
+-- Name: gitlab_pull_requests_map; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_pull_requests_map (
+    repository_id bigint NOT NULL,
+    pull_number bigint NOT NULL,
+    core_id uuid DEFAULT gen_random_uuid() NOT NULL
+);
+
+
+--
+-- Name: gitlab_dirspace_pull_request_locks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_dirspace_pull_request_locks AS
+ SELECT gprm.repository_id AS repository,
+    gprm.pull_number,
+    locks.path,
+    locks.workspace,
+    locks.branch_target
+   FROM (orchestration.dirspace_pull_request_locks locks
+     JOIN orchestration.gitlab_pull_requests_map gprm ON ((gprm.core_id = locks.pull_request)));
+
+
+--
+-- Name: gitlab_drift_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_drift_unlocks AS
+ SELECT grm.repository_id AS repository,
+    du.unlocked_at
+   FROM (orchestration.drift_unlocks du
+     JOIN orchestration.gitlab_repositories_map grm ON ((du.repo = grm.core_id)));
+
+
+--
+-- Name: gitlab_drift_latest_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_drift_latest_unlocks AS
+ SELECT repository,
+    max(unlocked_at) AS unlocked_at
+   FROM orchestration.gitlab_drift_unlocks
+  GROUP BY repository;
+
+
+--
+-- Name: gitlab_drift_schedules; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_drift_schedules AS
+ SELECT ds.reconcile,
+    grm.repository_id AS repository,
+    ds.schedule,
+    ds.updated_at,
+    ds.tag_query,
+    ds.name,
+    ds.window_start,
+    ds.window_end,
+    ds.branch,
+    ds.last_tried_at
+   FROM (orchestration.drift_schedules ds
+     JOIN orchestration.gitlab_repositories_map grm ON ((ds.repo = grm.core_id)));
+
+
+--
+-- Name: gitlab_gate_approvals; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_gate_approvals AS
+ SELECT ga.approver,
+    ga.created_at,
+    gprm.pull_number,
+    gprm.repository_id AS repository,
+    ga.sha,
+    ga.token
+   FROM (orchestration.gate_approvals ga
+     JOIN orchestration.gitlab_pull_requests_map gprm ON ((ga.pull_request = gprm.core_id)));
+
+
+--
+-- Name: gitlab_gates; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_gates AS
+ SELECT g.created_at,
+    g.dir,
+    g.gate,
+    gprm.pull_number,
+    gprm.repository_id AS repository,
+    g.sha,
+    g.token,
+    g.name,
+    g.workspace
+   FROM (orchestration.gates g
+     JOIN orchestration.gitlab_pull_requests_map gprm ON ((g.pull_request = gprm.core_id)));
+
+
+--
+-- Name: gitlab_installation_repositories; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_installation_repositories (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id bigint NOT NULL,
+    installation_id bigint NOT NULL,
+    name text NOT NULL,
+    owner text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    setup boolean DEFAULT true
+);
+
+
+--
+-- Name: gitlab_installation_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_installation_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: gitlab_installations; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_installations (
+    account_status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id bigint NOT NULL,
+    name text NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    tier text DEFAULT 'unlimited'::text NOT NULL,
+    trial_ends_at timestamp with time zone,
+    webhook_secret text DEFAULT encode(public.gen_random_bytes(32), 'hex'::text) NOT NULL,
+    access_token text,
+    access_token_updated_by uuid,
+    access_token_updated_at timestamp with time zone,
+    uninstalled_by text,
+    uninstalled_at timestamp with time zone
+);
+
+
+--
+-- Name: gitlab_pull_request_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_pull_request_unlocks AS
+ SELECT gprm.pull_number,
+    gprm.repository_id AS repository,
+    pru.unlocked_at
+   FROM (orchestration.pull_request_unlocks pru
+     JOIN orchestration.gitlab_pull_requests_map gprm ON ((pru.pull_request = gprm.core_id)));
+
+
+--
+-- Name: gitlab_pull_request_latest_unlocks; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_pull_request_latest_unlocks AS
+ SELECT repository,
+    pull_number,
+    max(unlocked_at) AS unlocked_at
+   FROM orchestration.gitlab_pull_request_unlocks
+  GROUP BY repository, pull_number;
+
+
+--
+-- Name: gitlab_pull_request_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_pull_request_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: gitlab_pull_requests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_pull_requests (
+    base_branch text NOT NULL,
+    base_sha text NOT NULL,
+    branch text NOT NULL,
+    merged_at timestamp with time zone,
+    merged_sha text,
+    pull_number bigint NOT NULL,
+    repository bigint NOT NULL,
+    sha text NOT NULL,
+    state text NOT NULL,
+    title text,
+    username text,
+    CONSTRAINT gitlab_pull_requests_check CHECK ((((state = 'merged'::text) AND (merged_sha IS NOT NULL) AND (merged_at IS NOT NULL)) OR (state <> 'merged'::text)))
+);
+
+
+--
+-- Name: gitlab_repo_configs; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_repo_configs AS
+ SELECT gim.installation_id,
+    rc.sha,
+    rc.created_at,
+    rc.data
+   FROM (orchestration.repo_configs rc
+     JOIN orchestration.gitlab_installations_map gim ON ((rc.installation = gim.core_id)))
+  WHERE (rc.kind = 'built'::text);
+
+
+--
+-- Name: gitlab_repo_trees; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_repo_trees AS
+ SELECT gim.installation_id,
+    rt.sha,
+    rt.created_at,
+    rt.cache_day,
+    rt.path,
+    rt.changed,
+    rt.id
+   FROM (orchestration.repo_trees rt
+     JOIN orchestration.gitlab_installations_map gim ON ((rt.installation = gim.core_id)));
+
+
+--
+-- Name: gitlab_user_installations2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_user_installations2 (
+    user_id uuid NOT NULL,
+    installation_id bigint NOT NULL
+);
+
+
+--
+-- Name: gitlab_users2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_users2 (
+    avatar_url text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    email text,
+    expiration timestamp with time zone,
+    gitlab_user_id bigint NOT NULL,
+    name text,
+    refresh_expiration timestamp with time zone,
+    refresh_token text,
+    token text NOT NULL,
+    user_id uuid NOT NULL,
+    username text NOT NULL
+);
+
+
+--
+-- Name: gitlab_work_manifests; Type: VIEW; Schema: orchestration; Owner: -
+--
+
+CREATE VIEW orchestration.gitlab_work_manifests AS
+ SELECT wm.base_sha,
+    wm.completed_at,
+    wm.created_at,
+    wm.id,
+    gprm.pull_number,
+    grm.repository_id AS repository,
+    wm.run_id,
+    wm.run_type,
+    wm.sha,
+    wm.state,
+    wm.tag_query,
+    wm.username,
+    wm.dirspaces,
+    wm.run_kind,
+    wm.environment,
+    wm.runs_on,
+    gir.installation_id,
+    gir.owner AS repo_owner,
+    gir.name AS repo_name,
+    wm.branch
+   FROM (((orchestration.work_manifests wm
+     JOIN orchestration.gitlab_repositories_map grm ON ((wm.repo = grm.core_id)))
+     JOIN orchestration.gitlab_installation_repositories gir ON ((gir.id = grm.repository_id)))
+     LEFT JOIN orchestration.gitlab_pull_requests_map gprm ON ((wm.pull_request = gprm.core_id)));
+
+
+--
+-- Name: index_work_manifests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.index_work_manifests (
+    work_manifest uuid NOT NULL,
+    branch text NOT NULL
+);
+
+
+--
+-- Name: installation_deletions; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.installation_deletions (
+    provider text NOT NULL,
+    installation_id bigint NOT NULL,
+    ended_at timestamp with time zone NOT NULL,
+    scheduled_at timestamp with time zone DEFAULT now() NOT NULL,
+    delete_after timestamp with time zone NOT NULL,
+    hold text,
+    deleted_at timestamp with time zone,
+    deleted_rows jsonb
+);
+
+
+--
+-- Name: job_contexts; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.job_contexts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    repo uuid NOT NULL,
+    params jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: job_work_manifests; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.job_work_manifests (
+    job_id uuid NOT NULL,
+    work_manifest uuid NOT NULL
+);
+
+
+--
+-- Name: jobs; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.jobs (
+    completed_at timestamp with time zone,
+    context_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    initiator text,
+    params jsonb NOT NULL,
+    state text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    restart_of uuid,
+    continuation_of uuid
+);
+
+
+--
+-- Name: kv_store; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.kv_store (
+    namespace text NOT NULL,
+    key text NOT NULL,
+    idx smallint DEFAULT 0 NOT NULL,
+    data jsonb NOT NULL,
+    committed boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    data_size integer GENERATED ALWAYS AS (char_length((data)::text)) STORED,
+    version smallint DEFAULT 0 NOT NULL,
+    read_caps jsonb,
+    write_caps jsonb
+);
+
+
+--
+-- Name: lock_policies; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.lock_policies (
+    id text NOT NULL
+);
+
+
+--
+-- Name: orgs; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.orgs (
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL
+);
+
+
+--
+-- Name: plans; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.plans (
+    data bytea,
+    path text NOT NULL,
+    work_manifest uuid NOT NULL,
+    workspace text NOT NULL,
+    has_changes boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: pruned_dirspaces; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.pruned_dirspaces (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    path text NOT NULL,
+    pull_request uuid NOT NULL,
+    workspace text NOT NULL
+);
+
+
+--
+-- Name: pull_request_stacks; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.pull_request_stacks (
+    pull_request uuid NOT NULL,
+    stacks jsonb NOT NULL
+);
+
+
+--
+-- Name: repo_tree_builds; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.repo_tree_builds (
+    sha text NOT NULL,
+    installation uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    cache_day date DEFAULT CURRENT_DATE NOT NULL,
+    built_by_script boolean
+)
+PARTITION BY RANGE (cache_day);
+
+
+--
+-- Name: repo_tree_builds_default; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.repo_tree_builds_default (
+    sha text NOT NULL,
+    installation uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    cache_day date DEFAULT CURRENT_DATE NOT NULL,
+    built_by_script boolean
+);
+
+
+--
+-- Name: repo_trees_default; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.repo_trees_default (
+    installation uuid NOT NULL,
+    sha text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    cache_day date DEFAULT CURRENT_DATE NOT NULL,
+    path text NOT NULL,
+    changed boolean,
+    id text
+);
+
+
+--
+-- Name: target_types; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.target_types (
+    id text NOT NULL
+);
+
+
+--
+-- Name: task_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.task_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: tasks; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.tasks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    user_id uuid
+);
+
+
+--
+-- Name: tiers; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.tiers (
+    id text NOT NULL,
+    name text NOT NULL,
+    features jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+
+--
+-- Name: user_sessions; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.user_sessions (
+    token uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    user_agent text
+);
+
+
+--
+-- Name: user_sessions2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.user_sessions2 (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    token uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_agent text,
+    user_id uuid NOT NULL
+);
+
+
+--
+-- Name: users; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.users (
+    avatar_url text,
+    email text,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text,
+    receive_marketing_emails boolean DEFAULT true NOT NULL
+);
+
+
+--
+-- Name: users2; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.users2 (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    type text DEFAULT 'user'::text NOT NULL
+);
+
+
+--
+-- Name: users2_types; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.users2_types (
+    id text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_access_control_denied_dirspaces; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_access_control_denied_dirspaces (
+    path text NOT NULL,
+    policy text[],
+    work_manifest uuid NOT NULL,
+    workspace text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_dirspaceflows; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_dirspaceflows (
+    path text NOT NULL,
+    work_manifest uuid NOT NULL,
+    workflow_idx smallint,
+    workspace text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_results; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_results (
+    path text NOT NULL,
+    success boolean NOT NULL,
+    work_manifest uuid NOT NULL,
+    workspace text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_run_kinds; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_run_kinds (
+    id text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_run_types; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_run_types (
+    id text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_states; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_states (
+    id text NOT NULL
+);
+
+
+--
+-- Name: work_manifest_steps; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.work_manifest_steps (
+    work_manifest_id uuid NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: workflow_step_outputs; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.workflow_step_outputs (
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    idx smallint NOT NULL,
+    ignore_errors boolean NOT NULL,
+    payload jsonb NOT NULL,
+    scope jsonb NOT NULL,
+    step text NOT NULL,
+    success boolean NOT NULL,
+    work_manifest uuid NOT NULL
+);
+
 
 --
 -- Name: access_tokens; Type: TABLE; Schema: public; Owner: -
@@ -1235,6 +3329,660 @@ COMMENT ON COLUMN public.users.base_capability_trie IS 'The manually managed bas
 
 
 --
+-- Name: repo_tree_builds_default; Type: TABLE ATTACH; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_tree_builds ATTACH PARTITION orchestration.repo_tree_builds_default DEFAULT;
+
+
+--
+-- Name: repo_trees_default; Type: TABLE ATTACH; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_trees ATTACH PARTITION orchestration.repo_trees_default DEFAULT;
+
+
+--
+-- Name: access_tokens access_tokens_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.access_tokens
+    ADD CONSTRAINT access_tokens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: branch_commit_hashes branch_commit_hashes_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.branch_commit_hashes
+    ADD CONSTRAINT branch_commit_hashes_pkey PRIMARY KEY (repo, branch);
+
+
+--
+-- Name: broadcasts broadcasts_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.broadcasts
+    ADD CONSTRAINT broadcasts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: change_dirspaces change_dirspaces_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.change_dirspaces
+    ADD CONSTRAINT change_dirspaces_pkey PRIMARY KEY (repo, base_sha, sha, path, workspace);
+
+
+--
+-- Name: code_indexes code_indexes_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.code_indexes
+    ADD CONSTRAINT code_indexes_pkey PRIMARY KEY (installation, sha);
+
+
+--
+-- Name: compute_node_states compute_node_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_states
+    ADD CONSTRAINT compute_node_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: compute_node_work compute_node_work_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_work
+    ADD CONSTRAINT compute_node_work_pkey PRIMARY KEY (compute_node, work_manifest);
+
+
+--
+-- Name: compute_node_work_states compute_node_work_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_work_states
+    ADD CONSTRAINT compute_node_work_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: compute_nodes compute_nodes_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_nodes
+    ADD CONSTRAINT compute_nodes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dirspace_pull_request_locks_branch_targets dirspace_pull_request_locks_branch_targets_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.dirspace_pull_request_locks_branch_targets
+    ADD CONSTRAINT dirspace_pull_request_locks_branch_targets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dirspace_pull_request_locks dirspace_pull_request_locks_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.dirspace_pull_request_locks
+    ADD CONSTRAINT dirspace_pull_request_locks_pkey PRIMARY KEY (path, workspace, pull_request);
+
+
+--
+-- Name: drift_schedules drift_schedules_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.drift_schedules
+    ADD CONSTRAINT drift_schedules_pkey PRIMARY KEY (repo, branch, name);
+
+
+--
+-- Name: drift_unlocks drift_unlocks_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.drift_unlocks
+    ADD CONSTRAINT drift_unlocks_pkey PRIMARY KEY (repo, unlocked_at);
+
+
+--
+-- Name: encryption_keys encryption_keys_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.encryption_keys
+    ADD CONSTRAINT encryption_keys_pkey PRIMARY KEY (rank);
+
+
+--
+-- Name: flow_states flow_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.flow_states
+    ADD CONSTRAINT flow_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gate_approvals gate_approvals_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gate_approvals
+    ADD CONSTRAINT gate_approvals_pkey PRIMARY KEY (pull_request, sha, token, approver);
+
+
+--
+-- Name: github_app github_app_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_app
+    ADD CONSTRAINT github_app_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: drift_work_manifests github_drift_work_manifests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.drift_work_manifests
+    ADD CONSTRAINT github_drift_work_manifests_pkey PRIMARY KEY (work_manifest);
+
+
+--
+-- Name: index_work_manifests github_index_work_manifests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.index_work_manifests
+    ADD CONSTRAINT github_index_work_manifests_pkey PRIMARY KEY (work_manifest);
+
+
+--
+-- Name: github_installation_repositories github_installation_repositories_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installation_repositories
+    ADD CONSTRAINT github_installation_repositories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: github_installation_states github_installation_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installation_states
+    ADD CONSTRAINT github_installation_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: github_installations_map github_installations_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations_map
+    ADD CONSTRAINT github_installations_map_pkey PRIMARY KEY (installation_id);
+
+
+--
+-- Name: github_installations github_installations_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations
+    ADD CONSTRAINT github_installations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: github_pull_request_dirspace_summaries github_pull_request_dirspace_summaries_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_request_dirspace_summaries
+    ADD CONSTRAINT github_pull_request_dirspace_summaries_pkey PRIMARY KEY (repository, pull_number, sha, path, workspace);
+
+
+--
+-- Name: github_pull_request_states github_pull_request_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_request_states
+    ADD CONSTRAINT github_pull_request_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: github_pull_requests_map github_pull_requests_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_requests_map
+    ADD CONSTRAINT github_pull_requests_map_pkey PRIMARY KEY (repository_id, pull_number);
+
+
+--
+-- Name: github_pull_requests github_pull_requests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_requests
+    ADD CONSTRAINT github_pull_requests_pkey PRIMARY KEY (repository, pull_number);
+
+
+--
+-- Name: github_repositories_map github_repositories_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_repositories_map
+    ADD CONSTRAINT github_repositories_map_pkey PRIMARY KEY (repository_id);
+
+
+--
+-- Name: target_types github_target_types_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.target_types
+    ADD CONSTRAINT github_target_types_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: plans github_terraform_plans_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.plans
+    ADD CONSTRAINT github_terraform_plans_pkey PRIMARY KEY (work_manifest, path, workspace);
+
+
+--
+-- Name: github_unified_comments github_unified_comments_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_unified_comments
+    ADD CONSTRAINT github_unified_comments_pkey PRIMARY KEY (repository, pull_number);
+
+
+--
+-- Name: github_user_emails github_user_emails_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_emails
+    ADD CONSTRAINT github_user_emails_pkey PRIMARY KEY (username, email);
+
+
+--
+-- Name: github_user_installations2 github_user_installations2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations2
+    ADD CONSTRAINT github_user_installations2_pkey PRIMARY KEY (user_id, installation_id);
+
+
+--
+-- Name: github_user_installations github_user_installations_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations
+    ADD CONSTRAINT github_user_installations_pkey PRIMARY KEY (user_id, installation_id);
+
+
+--
+-- Name: github_users2 github_users2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_users2
+    ADD CONSTRAINT github_users2_pkey PRIMARY KEY (username);
+
+
+--
+-- Name: github_users2 github_users2_user_id_key; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_users2
+    ADD CONSTRAINT github_users2_user_id_key UNIQUE (user_id);
+
+
+--
+-- Name: github_users github_users_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_users
+    ADD CONSTRAINT github_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: work_manifest_access_control_denied_dirspaces github_work_manifest_access_control_denied_dirspaces_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_access_control_denied_dirspaces
+    ADD CONSTRAINT github_work_manifest_access_control_denied_dirspaces_pkey PRIMARY KEY (work_manifest, path, workspace);
+
+
+--
+-- Name: github_work_manifest_comments github_work_manifest_comments_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_work_manifest_comments
+    ADD CONSTRAINT github_work_manifest_comments_pkey PRIMARY KEY (repository, pull_number, dir, workspace, unified_run_type);
+
+
+--
+-- Name: work_manifest_dirspaceflows github_work_manifest_dirspaceflows_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_dirspaceflows
+    ADD CONSTRAINT github_work_manifest_dirspaceflows_pkey PRIMARY KEY (path, workspace, work_manifest);
+
+
+--
+-- Name: work_manifest_results github_work_manifest_results_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_results
+    ADD CONSTRAINT github_work_manifest_results_pkey PRIMARY KEY (work_manifest, path, workspace);
+
+
+--
+-- Name: work_manifest_run_kinds github_work_manifest_run_kinds_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_run_kinds
+    ADD CONSTRAINT github_work_manifest_run_kinds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: work_manifest_run_types github_work_manifest_run_types_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_run_types
+    ADD CONSTRAINT github_work_manifest_run_types_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: work_manifest_states github_work_manifest_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_states
+    ADD CONSTRAINT github_work_manifest_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: work_manifest_steps github_work_manifest_steps_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_steps
+    ADD CONSTRAINT github_work_manifest_steps_pkey PRIMARY KEY (work_manifest_id, name);
+
+
+--
+-- Name: work_manifests github_work_manifests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifests
+    ADD CONSTRAINT github_work_manifests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workflow_step_outputs github_workflow_step_outputs_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.workflow_step_outputs
+    ADD CONSTRAINT github_workflow_step_outputs_pkey PRIMARY KEY (work_manifest, scope, step, idx);
+
+
+--
+-- Name: gitlab_installation_repositories gitlab_installation_repositories_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installation_repositories
+    ADD CONSTRAINT gitlab_installation_repositories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gitlab_installation_states gitlab_installation_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installation_states
+    ADD CONSTRAINT gitlab_installation_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gitlab_installations_map gitlab_installations_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations_map
+    ADD CONSTRAINT gitlab_installations_map_pkey PRIMARY KEY (installation_id);
+
+
+--
+-- Name: gitlab_installations gitlab_installations_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations
+    ADD CONSTRAINT gitlab_installations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gitlab_pull_request_states gitlab_pull_request_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_request_states
+    ADD CONSTRAINT gitlab_pull_request_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gitlab_pull_requests_map gitlab_pull_requests_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_requests_map
+    ADD CONSTRAINT gitlab_pull_requests_map_pkey PRIMARY KEY (repository_id, pull_number);
+
+
+--
+-- Name: gitlab_pull_requests gitlab_pull_requests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_requests
+    ADD CONSTRAINT gitlab_pull_requests_pkey PRIMARY KEY (repository, pull_number);
+
+
+--
+-- Name: gitlab_repositories_map gitlab_repositories_map_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_repositories_map
+    ADD CONSTRAINT gitlab_repositories_map_pkey PRIMARY KEY (repository_id);
+
+
+--
+-- Name: gitlab_user_installations2 gitlab_user_installations2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_user_installations2
+    ADD CONSTRAINT gitlab_user_installations2_pkey PRIMARY KEY (user_id, installation_id);
+
+
+--
+-- Name: gitlab_users2 gitlab_users2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_users2
+    ADD CONSTRAINT gitlab_users2_pkey PRIMARY KEY (username);
+
+
+--
+-- Name: gitlab_users2 gitlab_users2_user_id_key; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_users2
+    ADD CONSTRAINT gitlab_users2_user_id_key UNIQUE (user_id);
+
+
+--
+-- Name: installation_deletions installation_deletions_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.installation_deletions
+    ADD CONSTRAINT installation_deletions_pkey PRIMARY KEY (provider, installation_id);
+
+
+--
+-- Name: job_contexts job_contexts_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.job_contexts
+    ADD CONSTRAINT job_contexts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: job_work_manifests job_work_manifests_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.job_work_manifests
+    ADD CONSTRAINT job_work_manifests_pkey PRIMARY KEY (job_id, work_manifest);
+
+
+--
+-- Name: jobs jobs_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.jobs
+    ADD CONSTRAINT jobs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kv_store kv_store_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.kv_store
+    ADD CONSTRAINT kv_store_pkey PRIMARY KEY (namespace, key, idx);
+
+
+--
+-- Name: lock_policies lock_policies_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.lock_policies
+    ADD CONSTRAINT lock_policies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: orgs orgs_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.orgs
+    ADD CONSTRAINT orgs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pruned_dirspaces pruned_dirspaces_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.pruned_dirspaces
+    ADD CONSTRAINT pruned_dirspaces_pkey PRIMARY KEY (path, workspace, pull_request);
+
+
+--
+-- Name: pull_request_stacks pull_request_stacks_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.pull_request_stacks
+    ADD CONSTRAINT pull_request_stacks_pkey PRIMARY KEY (pull_request);
+
+
+--
+-- Name: pull_request_unlocks pull_request_unlocks_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.pull_request_unlocks
+    ADD CONSTRAINT pull_request_unlocks_pkey PRIMARY KEY (pull_request, unlocked_at);
+
+
+--
+-- Name: repo_tree_builds repo_tree_builds_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_tree_builds
+    ADD CONSTRAINT repo_tree_builds_pkey PRIMARY KEY (installation, sha, cache_day) INCLUDE (built_by_script);
+
+
+--
+-- Name: repo_tree_builds_default repo_tree_builds_default_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_tree_builds_default
+    ADD CONSTRAINT repo_tree_builds_default_pkey PRIMARY KEY (installation, sha, cache_day) INCLUDE (built_by_script);
+
+
+--
+-- Name: repo_trees repo_trees_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_trees
+    ADD CONSTRAINT repo_trees_pkey PRIMARY KEY (installation, sha, cache_day, path) INCLUDE (changed, id);
+
+
+--
+-- Name: repo_trees_default repo_trees_default_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.repo_trees_default
+    ADD CONSTRAINT repo_trees_default_pkey PRIMARY KEY (installation, sha, cache_day, path) INCLUDE (changed, id);
+
+
+--
+-- Name: task_states task_states_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.task_states
+    ADD CONSTRAINT task_states_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tasks tasks_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.tasks
+    ADD CONSTRAINT tasks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tiers tiers_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.tiers
+    ADD CONSTRAINT tiers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_sessions2 user_sessions2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.user_sessions2
+    ADD CONSTRAINT user_sessions2_pkey PRIMARY KEY (token);
+
+
+--
+-- Name: user_sessions user_sessions_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.user_sessions
+    ADD CONSTRAINT user_sessions_pkey PRIMARY KEY (token);
+
+
+--
+-- Name: users2 users2_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.users2
+    ADD CONSTRAINT users2_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: users2_types users2_types_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.users2_types
+    ADD CONSTRAINT users2_types_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: access_tokens access_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1784,6 +4532,363 @@ ALTER TABLE ONLY public.user_types
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: broadcasts_ends_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX broadcasts_ends_at_idx ON orchestration.broadcasts USING btree (ends_at);
+
+
+--
+-- Name: change_dirspaces_repo_shas_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX change_dirspaces_repo_shas_idx ON orchestration.change_dirspaces USING btree (repo, base_sha, sha) INCLUDE (path, workspace, lock_policy);
+
+
+--
+-- Name: compute_node_work_created_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX compute_node_work_created_idx ON orchestration.compute_node_work USING btree (compute_node, created_at, work_manifest) WHERE (state = 'created'::text);
+
+
+--
+-- Name: compute_node_work_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX compute_node_work_work_manifest_idx ON orchestration.compute_node_work USING btree (work_manifest);
+
+
+--
+-- Name: dirspace_pull_request_locks_pull_request_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX dirspace_pull_request_locks_pull_request_idx ON orchestration.dirspace_pull_request_locks USING btree (pull_request);
+
+
+--
+-- Name: flow_states_updated_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX flow_states_updated_at_idx ON orchestration.flow_states USING btree (updated_at);
+
+
+--
+-- Name: gates_token_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX gates_token_idx ON orchestration.gates USING btree (pull_request, sha, dir, workspace, token);
+
+
+--
+-- Name: github_app_singleton_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX github_app_singleton_idx ON orchestration.github_app USING btree ((true));
+
+
+--
+-- Name: github_installations_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_installations_map_core_id_idx ON orchestration.github_installations_map USING hash (core_id);
+
+
+--
+-- Name: github_pull_requests_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_pull_requests_map_core_id_idx ON orchestration.github_pull_requests_map USING hash (core_id);
+
+
+--
+-- Name: github_pull_requests_merged_sha_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_pull_requests_merged_sha_idx ON orchestration.github_pull_requests USING btree (merged_sha);
+
+
+--
+-- Name: github_pull_requests_sha_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_pull_requests_sha_idx ON orchestration.github_pull_requests USING btree (sha);
+
+
+--
+-- Name: github_repo_configs_created_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_repo_configs_created_at_idx ON orchestration.repo_configs USING btree (created_at);
+
+
+--
+-- Name: github_repositories_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_repositories_map_core_id_idx ON orchestration.github_repositories_map USING hash (core_id);
+
+
+--
+-- Name: github_users2_user_id; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_users2_user_id ON orchestration.github_users2 USING btree (user_id);
+
+
+--
+-- Name: github_work_manifest_comment_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_work_manifest_comment_idx ON orchestration.github_work_manifest_comments USING btree (comment_id);
+
+
+--
+-- Name: github_work_manifest_dirspaceflows_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_work_manifest_dirspaceflows_work_manifest_idx ON orchestration.work_manifest_dirspaceflows USING hash (work_manifest);
+
+
+--
+-- Name: github_work_manifests_dirspace_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_work_manifests_dirspace_idx ON orchestration.work_manifests USING gin (dirspaces jsonb_path_ops);
+
+
+--
+-- Name: gitlab_installations_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_installations_map_core_id_idx ON orchestration.gitlab_installations_map USING hash (core_id);
+
+
+--
+-- Name: gitlab_installations_webhook_secrets_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX gitlab_installations_webhook_secrets_idx ON orchestration.gitlab_installations USING btree (webhook_secret) INCLUDE (id, state);
+
+
+--
+-- Name: gitlab_pull_requests_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_pull_requests_map_core_id_idx ON orchestration.gitlab_pull_requests_map USING hash (core_id);
+
+
+--
+-- Name: gitlab_pull_requests_merged_sha_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_pull_requests_merged_sha_idx ON orchestration.gitlab_pull_requests USING btree (merged_sha);
+
+
+--
+-- Name: gitlab_pull_requests_sha_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_pull_requests_sha_idx ON orchestration.gitlab_pull_requests USING btree (sha);
+
+
+--
+-- Name: gitlab_repositories_map_core_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_repositories_map_core_id_idx ON orchestration.gitlab_repositories_map USING hash (core_id);
+
+
+--
+-- Name: installation_deletions_deleted_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX installation_deletions_deleted_at_idx ON orchestration.installation_deletions USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
+
+
+--
+-- Name: installation_deletions_due_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX installation_deletions_due_idx ON orchestration.installation_deletions USING btree (delete_after) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: job_contexts_params_unique_branch_dest_branch_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX job_contexts_params_unique_branch_dest_branch_idx ON orchestration.job_contexts USING btree (repo, ((params ->> 'branch'::text)), ((params ->> 'dest_branch'::text)));
+
+
+--
+-- Name: job_contexts_params_unique_branch_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX job_contexts_params_unique_branch_idx ON orchestration.job_contexts USING btree (repo, ((params ->> 'branch'::text))) WHERE ((params ->> 'dest_branch'::text) IS NULL);
+
+
+--
+-- Name: job_contexts_params_unique_pr_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX job_contexts_params_unique_pr_idx ON orchestration.job_contexts USING btree (repo, ((params ->> 'pull_request'::text)));
+
+
+--
+-- Name: job_contexts_repo_params_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX job_contexts_repo_params_idx ON orchestration.job_contexts USING gin (repo, params jsonb_path_ops);
+
+
+--
+-- Name: job_work_manifests_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX job_work_manifests_work_manifest_idx ON orchestration.job_work_manifests USING btree (work_manifest);
+
+
+--
+-- Name: jobs_context_id_created_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX jobs_context_id_created_at_idx ON orchestration.jobs USING btree (context_id, created_at);
+
+
+--
+-- Name: jobs_context_id_type_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX jobs_context_id_type_idx ON orchestration.jobs USING btree (context_id, ((params ->> 'type'::text)));
+
+
+--
+-- Name: jobs_restart_of_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX jobs_restart_of_idx ON orchestration.jobs USING btree (restart_of);
+
+
+--
+-- Name: kv_store_created_at_ns_key_uncommitted_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX kv_store_created_at_ns_key_uncommitted_idx ON orchestration.kv_store USING btree (created_at, committed, namespace, key) WHERE (NOT committed);
+
+
+--
+-- Name: plan_created_at_has_changes_wm; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX plan_created_at_has_changes_wm ON orchestration.plans USING btree (created_at, has_changes, work_manifest) WHERE (data IS NOT NULL);
+
+
+--
+-- Name: pruned_dirspaces_pull_request_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX pruned_dirspaces_pull_request_idx ON orchestration.pruned_dirspaces USING btree (pull_request);
+
+
+--
+-- Name: repo_configs_built_key; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX repo_configs_built_key ON orchestration.repo_configs USING btree (installation, sha) WHERE (kind = 'built'::text);
+
+
+--
+-- Name: repo_configs_derived_key; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX repo_configs_derived_key ON orchestration.repo_configs USING btree (installation, repo, branch, sha) WHERE (kind = 'derived'::text);
+
+
+--
+-- Name: repo_tree_builds_default_cache_day_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX repo_tree_builds_default_cache_day_idx ON orchestration.repo_tree_builds_default USING btree (cache_day);
+
+
+--
+-- Name: repo_trees_default_cache_day_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX repo_trees_default_cache_day_idx ON orchestration.repo_trees_default USING btree (cache_day);
+
+
+--
+-- Name: tasks_user_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX tasks_user_id_idx ON orchestration.tasks USING btree (user_id);
+
+
+--
+-- Name: user_sessions_user_id_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX user_sessions_user_id_idx ON orchestration.user_sessions USING hash (user_id);
+
+
+--
+-- Name: users2_system_type_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE UNIQUE INDEX users2_system_type_idx ON orchestration.users2 USING btree (type) WHERE (type = 'system'::text);
+
+
+--
+-- Name: work_manifests_pending_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_pending_idx ON orchestration.work_manifests USING btree (repo, run_kind, created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+--
+-- Name: work_manifests_pull_request_base_sha_sha_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_pull_request_base_sha_sha_idx ON orchestration.work_manifests USING btree (pull_request, base_sha, sha);
+
+
+--
+-- Name: work_manifests_pull_request_created_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_pull_request_created_at_idx ON orchestration.work_manifests USING btree (pull_request, state, created_at, run_kind) INCLUDE (id, base_sha, sha, run_type);
+
+
+--
+-- Name: work_manifests_pull_request_state_run_type_created_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_pull_request_state_run_type_created_at_idx ON orchestration.work_manifests USING btree (pull_request, state, run_type, created_at);
+
+
+--
+-- Name: work_manifests_repo_created_at_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_repo_created_at_idx ON orchestration.work_manifests USING btree (repo, state, created_at, run_kind) INCLUDE (id, base_sha, sha, run_type);
+
+
+--
+-- Name: work_manifests_repo_created_at_state_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX work_manifests_repo_created_at_state_idx ON orchestration.work_manifests USING btree (repo, created_at, state, run_kind) INCLUDE (id, base_sha, sha, run_type);
+
+
+--
+-- Name: workflow_step_outputs_dirspace_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX workflow_step_outputs_dirspace_idx ON orchestration.workflow_step_outputs USING btree (work_manifest, ((scope ->> 'dir'::text)), ((scope ->> 'workspace'::text))) WHERE ((scope ->> 'type'::text) = 'dirspace'::text);
 
 
 --
@@ -2358,6 +5463,574 @@ CREATE INDEX users_state_idx ON public.users USING btree (state) WHERE (state = 
 --
 
 CREATE UNIQUE INDEX users_system_type_idx ON public.users USING btree (type) WHERE (type = 'system'::text);
+
+
+--
+-- Name: repo_tree_builds_default_pkey; Type: INDEX ATTACH; Schema: orchestration; Owner: -
+--
+
+ALTER INDEX orchestration.repo_tree_builds_pkey ATTACH PARTITION orchestration.repo_tree_builds_default_pkey;
+
+
+--
+-- Name: repo_trees_default_pkey; Type: INDEX ATTACH; Schema: orchestration; Owner: -
+--
+
+ALTER INDEX orchestration.repo_trees_pkey ATTACH PARTITION orchestration.repo_trees_default_pkey;
+
+
+--
+-- Name: github_pull_requests github_pull_requests_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER github_pull_requests_dirspace_locks_trigger AFTER INSERT OR UPDATE ON orchestration.github_pull_requests FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_github_dirspace_locks_pr();
+
+
+--
+-- Name: pull_request_unlocks github_unlock_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER github_unlock_dirspace_locks_trigger AFTER INSERT ON orchestration.pull_request_unlocks FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_github_dirspace_locks_unlock();
+
+
+--
+-- Name: work_manifests github_work_manifests_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER github_work_manifests_dirspace_locks_trigger AFTER INSERT OR UPDATE ON orchestration.work_manifests FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_github_dirspace_locks_wm();
+
+
+--
+-- Name: gitlab_pull_requests gitlab_pull_requests_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER gitlab_pull_requests_dirspace_locks_trigger AFTER INSERT OR UPDATE ON orchestration.gitlab_pull_requests FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_pr();
+
+
+--
+-- Name: pull_request_unlocks gitlab_unlock_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER gitlab_unlock_dirspace_locks_trigger AFTER INSERT ON orchestration.pull_request_unlocks FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_unlock();
+
+
+--
+-- Name: work_manifests gitlab_work_manifests_dirspace_locks_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER gitlab_work_manifests_dirspace_locks_trigger AFTER INSERT OR UPDATE ON orchestration.work_manifests FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_gitlab_dirspace_locks_wm();
+
+
+--
+-- Name: github_installations trigger_insert_github_installations_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_github_installations_map AFTER INSERT ON orchestration.github_installations FOR EACH ROW EXECUTE FUNCTION orchestration.insert_github_installations_map();
+
+
+--
+-- Name: github_pull_requests trigger_insert_github_pull_requests_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_github_pull_requests_map AFTER INSERT ON orchestration.github_pull_requests FOR EACH ROW EXECUTE FUNCTION orchestration.insert_github_pull_requests_map();
+
+
+--
+-- Name: github_installation_repositories trigger_insert_github_repositories_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_github_repositories_map AFTER INSERT ON orchestration.github_installation_repositories FOR EACH ROW EXECUTE FUNCTION orchestration.insert_github_repositories_map();
+
+
+--
+-- Name: gitlab_installations trigger_insert_gitlab_installations_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_gitlab_installations_map AFTER INSERT ON orchestration.gitlab_installations FOR EACH ROW EXECUTE FUNCTION orchestration.insert_gitlab_installations_map();
+
+
+--
+-- Name: gitlab_pull_requests trigger_insert_gitlab_pull_requests_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_gitlab_pull_requests_map AFTER INSERT ON orchestration.gitlab_pull_requests FOR EACH ROW EXECUTE FUNCTION orchestration.insert_gitlab_pull_requests_map();
+
+
+--
+-- Name: gitlab_installation_repositories trigger_insert_gitlab_repositories_map; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER trigger_insert_gitlab_repositories_map AFTER INSERT ON orchestration.gitlab_installation_repositories FOR EACH ROW EXECUTE FUNCTION orchestration.insert_gitlab_repositories_map();
+
+
+--
+-- Name: drift_unlocks unlock_drift_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER unlock_drift_trigger AFTER INSERT ON orchestration.drift_unlocks FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_drift_unlock_abort_wm();
+
+
+--
+-- Name: work_manifests work_manifest_compute_node_work_state_trigger; Type: TRIGGER; Schema: orchestration; Owner: -
+--
+
+CREATE TRIGGER work_manifest_compute_node_work_state_trigger AFTER INSERT OR UPDATE ON orchestration.work_manifests FOR EACH ROW EXECUTE FUNCTION orchestration.trigger_update_compute_node_work_state();
+
+
+--
+-- Name: access_tokens access_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.access_tokens
+    ADD CONSTRAINT access_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: compute_node_work compute_node_work_compute_node_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_work
+    ADD CONSTRAINT compute_node_work_compute_node_fkey FOREIGN KEY (compute_node) REFERENCES orchestration.compute_nodes(id);
+
+
+--
+-- Name: compute_node_work compute_node_work_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_work
+    ADD CONSTRAINT compute_node_work_state_fkey FOREIGN KEY (state) REFERENCES orchestration.compute_node_work_states(id);
+
+
+--
+-- Name: compute_node_work compute_node_work_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_node_work
+    ADD CONSTRAINT compute_node_work_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: compute_nodes compute_nodes_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.compute_nodes
+    ADD CONSTRAINT compute_nodes_state_fkey FOREIGN KEY (state) REFERENCES orchestration.compute_node_states(id);
+
+
+--
+-- Name: dirspace_pull_request_locks dirspace_pull_request_locks_branch_target_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.dirspace_pull_request_locks
+    ADD CONSTRAINT dirspace_pull_request_locks_branch_target_fkey FOREIGN KEY (branch_target) REFERENCES orchestration.dirspace_pull_request_locks_branch_targets(id);
+
+
+--
+-- Name: gitlab_installations fk_access_token_updated_by; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations
+    ADD CONSTRAINT fk_access_token_updated_by FOREIGN KEY (access_token_updated_by) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: change_dirspaces github_dirspaces_lock_policy_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.change_dirspaces
+    ADD CONSTRAINT github_dirspaces_lock_policy_fkey FOREIGN KEY (lock_policy) REFERENCES orchestration.lock_policies(id);
+
+
+--
+-- Name: drift_work_manifests github_drift_work_manifests_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.drift_work_manifests
+    ADD CONSTRAINT github_drift_work_manifests_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: index_work_manifests github_index_work_manifests_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.index_work_manifests
+    ADD CONSTRAINT github_index_work_manifests_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: github_installation_repositories github_installation_repositories_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installation_repositories
+    ADD CONSTRAINT github_installation_repositories_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.github_installations(id);
+
+
+--
+-- Name: github_installations_map github_installations_map_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations_map
+    ADD CONSTRAINT github_installations_map_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.github_installations(id);
+
+
+--
+-- Name: github_installations github_installations_org_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations
+    ADD CONSTRAINT github_installations_org_fkey FOREIGN KEY (org) REFERENCES orchestration.orgs(id);
+
+
+--
+-- Name: github_installations github_installations_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations
+    ADD CONSTRAINT github_installations_state_fkey FOREIGN KEY (state) REFERENCES orchestration.github_installation_states(id);
+
+
+--
+-- Name: github_installations github_installations_target_type_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations
+    ADD CONSTRAINT github_installations_target_type_fkey FOREIGN KEY (target_type) REFERENCES orchestration.target_types(id);
+
+
+--
+-- Name: github_installations github_installations_tier_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_installations
+    ADD CONSTRAINT github_installations_tier_fkey FOREIGN KEY (tier) REFERENCES orchestration.tiers(id);
+
+
+--
+-- Name: github_pull_request_dirspace_summaries github_pull_request_dirspace_summar_repository_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_request_dirspace_summaries
+    ADD CONSTRAINT github_pull_request_dirspace_summar_repository_pull_number_fkey FOREIGN KEY (repository, pull_number) REFERENCES orchestration.github_pull_requests(repository, pull_number);
+
+
+--
+-- Name: github_pull_requests_map github_pull_requests_map_repository_id_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_requests_map
+    ADD CONSTRAINT github_pull_requests_map_repository_id_pull_number_fkey FOREIGN KEY (repository_id, pull_number) REFERENCES orchestration.github_pull_requests(repository, pull_number);
+
+
+--
+-- Name: github_pull_requests github_pull_requests_repository_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_requests
+    ADD CONSTRAINT github_pull_requests_repository_fkey FOREIGN KEY (repository) REFERENCES orchestration.github_installation_repositories(id);
+
+
+--
+-- Name: github_pull_requests github_pull_requests_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_pull_requests
+    ADD CONSTRAINT github_pull_requests_state_fkey FOREIGN KEY (state) REFERENCES orchestration.github_pull_request_states(id);
+
+
+--
+-- Name: github_repositories_map github_repositories_map_repository_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_repositories_map
+    ADD CONSTRAINT github_repositories_map_repository_id_fkey FOREIGN KEY (repository_id) REFERENCES orchestration.github_installation_repositories(id);
+
+
+--
+-- Name: plans github_terraform_plans_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.plans
+    ADD CONSTRAINT github_terraform_plans_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: github_unified_comments github_unified_comments_repository_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_unified_comments
+    ADD CONSTRAINT github_unified_comments_repository_pull_number_fkey FOREIGN KEY (repository, pull_number) REFERENCES orchestration.github_pull_requests(repository, pull_number);
+
+
+--
+-- Name: github_user_emails github_user_emails_username_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_emails
+    ADD CONSTRAINT github_user_emails_username_fkey FOREIGN KEY (username) REFERENCES orchestration.github_users2(username);
+
+
+--
+-- Name: github_user_installations2 github_user_installations2_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations2
+    ADD CONSTRAINT github_user_installations2_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.github_installations(id);
+
+
+--
+-- Name: github_user_installations2 github_user_installations2_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations2
+    ADD CONSTRAINT github_user_installations2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: github_user_installations github_user_installations_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations
+    ADD CONSTRAINT github_user_installations_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.github_installations(id);
+
+
+--
+-- Name: github_user_installations github_user_installations_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_user_installations
+    ADD CONSTRAINT github_user_installations_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users(id);
+
+
+--
+-- Name: github_users2 github_users2_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_users2
+    ADD CONSTRAINT github_users2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: github_users github_users_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_users
+    ADD CONSTRAINT github_users_id_fkey FOREIGN KEY (id) REFERENCES orchestration.users(id);
+
+
+--
+-- Name: github_work_manifest_comments github_work_manifest_comments_repository_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_work_manifest_comments
+    ADD CONSTRAINT github_work_manifest_comments_repository_pull_number_fkey FOREIGN KEY (repository, pull_number) REFERENCES orchestration.github_pull_requests(repository, pull_number);
+
+
+--
+-- Name: github_work_manifest_comments github_work_manifest_comments_work_manifest_dir_workspace_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.github_work_manifest_comments
+    ADD CONSTRAINT github_work_manifest_comments_work_manifest_dir_workspace_fkey FOREIGN KEY (work_manifest, dir, workspace) REFERENCES orchestration.work_manifest_results(work_manifest, path, workspace);
+
+
+--
+-- Name: work_manifest_dirspaceflows github_work_manifest_dirspaceflows_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_dirspaceflows
+    ADD CONSTRAINT github_work_manifest_dirspaceflows_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: work_manifest_results github_work_manifest_results_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_results
+    ADD CONSTRAINT github_work_manifest_results_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: work_manifest_steps github_work_manifest_steps_name_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_steps
+    ADD CONSTRAINT github_work_manifest_steps_name_fkey FOREIGN KEY (name) REFERENCES orchestration.work_manifest_run_types(id);
+
+
+--
+-- Name: work_manifest_steps github_work_manifest_steps_work_manifest_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifest_steps
+    ADD CONSTRAINT github_work_manifest_steps_work_manifest_id_fkey FOREIGN KEY (work_manifest_id) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: work_manifests github_work_manifests_run_kind_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifests
+    ADD CONSTRAINT github_work_manifests_run_kind_fkey FOREIGN KEY (run_kind) REFERENCES orchestration.work_manifest_run_kinds(id);
+
+
+--
+-- Name: work_manifests github_work_manifests_run_type_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifests
+    ADD CONSTRAINT github_work_manifests_run_type_fkey FOREIGN KEY (run_type) REFERENCES orchestration.work_manifest_run_types(id);
+
+
+--
+-- Name: work_manifests github_work_manifests_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.work_manifests
+    ADD CONSTRAINT github_work_manifests_state_fkey FOREIGN KEY (state) REFERENCES orchestration.work_manifest_states(id);
+
+
+--
+-- Name: workflow_step_outputs github_workflow_step_outputs_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.workflow_step_outputs
+    ADD CONSTRAINT github_workflow_step_outputs_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: gitlab_installations_map gitlab_installations_map_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations_map
+    ADD CONSTRAINT gitlab_installations_map_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.gitlab_installations(id);
+
+
+--
+-- Name: gitlab_installations gitlab_installations_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations
+    ADD CONSTRAINT gitlab_installations_state_fkey FOREIGN KEY (state) REFERENCES orchestration.gitlab_installation_states(id);
+
+
+--
+-- Name: gitlab_installations gitlab_installations_tier_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_installations
+    ADD CONSTRAINT gitlab_installations_tier_fkey FOREIGN KEY (tier) REFERENCES orchestration.tiers(id);
+
+
+--
+-- Name: gitlab_pull_requests_map gitlab_pull_requests_map_repository_id_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_requests_map
+    ADD CONSTRAINT gitlab_pull_requests_map_repository_id_pull_number_fkey FOREIGN KEY (repository_id, pull_number) REFERENCES orchestration.gitlab_pull_requests(repository, pull_number);
+
+
+--
+-- Name: gitlab_pull_requests gitlab_pull_requests_repository_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_requests
+    ADD CONSTRAINT gitlab_pull_requests_repository_fkey FOREIGN KEY (repository) REFERENCES orchestration.gitlab_installation_repositories(id);
+
+
+--
+-- Name: gitlab_pull_requests gitlab_pull_requests_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_pull_requests
+    ADD CONSTRAINT gitlab_pull_requests_state_fkey FOREIGN KEY (state) REFERENCES orchestration.gitlab_pull_request_states(id);
+
+
+--
+-- Name: gitlab_repositories_map gitlab_repositories_map_repository_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_repositories_map
+    ADD CONSTRAINT gitlab_repositories_map_repository_id_fkey FOREIGN KEY (repository_id) REFERENCES orchestration.gitlab_installation_repositories(id);
+
+
+--
+-- Name: gitlab_user_installations2 gitlab_user_installations2_installation_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_user_installations2
+    ADD CONSTRAINT gitlab_user_installations2_installation_id_fkey FOREIGN KEY (installation_id) REFERENCES orchestration.gitlab_installations(id);
+
+
+--
+-- Name: gitlab_user_installations2 gitlab_user_installations2_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_user_installations2
+    ADD CONSTRAINT gitlab_user_installations2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: gitlab_users2 gitlab_users2_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_users2
+    ADD CONSTRAINT gitlab_users2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: job_work_manifests job_work_manifests_job_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.job_work_manifests
+    ADD CONSTRAINT job_work_manifests_job_id_fkey FOREIGN KEY (job_id) REFERENCES orchestration.jobs(id);
+
+
+--
+-- Name: job_work_manifests job_work_manifests_work_manifest_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.job_work_manifests
+    ADD CONSTRAINT job_work_manifests_work_manifest_fkey FOREIGN KEY (work_manifest) REFERENCES orchestration.work_manifests(id);
+
+
+--
+-- Name: jobs jobs_context_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.jobs
+    ADD CONSTRAINT jobs_context_id_fkey FOREIGN KEY (context_id) REFERENCES orchestration.job_contexts(id);
+
+
+--
+-- Name: tasks tasks_state_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.tasks
+    ADD CONSTRAINT tasks_state_fkey FOREIGN KEY (state) REFERENCES orchestration.task_states(id);
+
+
+--
+-- Name: user_sessions2 user_sessions2_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.user_sessions2
+    ADD CONSTRAINT user_sessions2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: user_sessions user_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.user_sessions
+    ADD CONSTRAINT user_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users(id);
+
+
+--
+-- Name: users2 users2_type_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.users2
+    ADD CONSTRAINT users2_type_fkey FOREIGN KEY (type) REFERENCES orchestration.users2_types(id);
 
 
 --

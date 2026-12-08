@@ -12,20 +12,12 @@ let respond_orchestration_unavailable ?src ctx =
     ctx
 
 let provisioning_availability config =
-  match (Sgs_config.orchestration_enabled config, Sgs_config.fdw_provisioner_password config) with
-  | false, _ -> `Orchestration_disabled
-  | true, None -> `Provisioner_not_configured
-  | true, Some _ -> `Available
+  match Sgs_config.orchestration_enabled config with
+  | false -> `Orchestration_disabled
+  | true -> `Available
 
 let respond_provisioning_unavailable ?(src = src) ctx = function
   | `Orchestration_disabled -> respond_orchestration_unavailable ~src ctx
-  | `Provisioner_not_configured ->
-      Logs.warn ~src (fun m -> m "%s : PROVISIONING_UNAVAILABLE" (Brtl_ctx.token ctx));
-      Sgs_eplib.respond_error
-        ~status:`Service_unavailable
-        ~id:"PROVISIONING_UNAVAILABLE"
-        ~data:"Provisioning is not enabled on this server."
-        ctx
 
 let check_provider provider =
   if Sgs_service_orchestration_tenant_vcs_installations.valid_vcs_provider provider then Ok ()

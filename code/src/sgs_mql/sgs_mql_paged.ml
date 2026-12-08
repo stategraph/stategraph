@@ -2,10 +2,9 @@ let default_limit = 20
 let max_limit = 1000
 
 module Sql = struct
-  (* The terrateam CTE block only exists when orchestration is enabled: the
-     foreign tables it selects from are created by the boot-time FDW
-     reconcile, and a CTE over an absent relation would fail EVERY query at
-     parse time, not just terrateam ones. *)
+  (* The terrateam CTE block only exists when orchestration is enabled: only then are the
+     tables of the catalog in the MQL schema, and a query reaches them only through these
+     CTEs, scoped to the tenants of the caller. *)
   let terrateam_ctes = ",\n" ^ [%blob "./sql/select_mql_page_terrateam_ctes.sql"]
 
   (* The page query per variant, exactly as sent modulo the body of its [q] CTE. *)
@@ -54,9 +53,10 @@ module Sql = struct
   let set_timezone () = Pgsql_io.Typed_sql.(sql /^ set_timezone_sql /% Var.text "tz")
   let disable_nestloop_sql = Mql_sql.read "set local enable_nestloop = off"
 
-  (* #2469: The row estimates for foreign tables are bad. Then the planner
-     selects nested loops that send one remote query for each outer row. This
-     is necessary only because the foreign data wrapper abstraction is leaky. *)
+  (* #2469: Before R, the orchestration tables were foreign tables of the bridge, whose row
+     estimates were bad, and the planner selected nested loops that sent one remote query for
+     each outer row. Since R the tables are local: this stays until a measure shows that it
+     can go. *)
   let disable_nestloop () = Pgsql_io.Typed_sql.(sql /^ disable_nestloop_sql)
 end
 
@@ -545,9 +545,9 @@ let schema_for config =
 
 let terrateam_table_names = CCList.map Mql_to_pgsql.Schema.Table.name Sgs_terrateam_catalog.tables
 
-(* #2469: A query reads a foreign table only through a terrateam CTE. Only
-   such a query gets [Sql.disable_nestloop]. This is necessary only because the
-   foreign data wrapper abstraction is leaky. *)
+(* #2469: A query reads an orchestration table only through a terrateam CTE. Only such a
+   query gets [Sql.disable_nestloop]. The name and the workaround come from the foreign tables
+   of the bridge, before R; since R the tables are local. *)
 let reads_foreign_tables config query =
   Sgs_config.orchestration_enabled config
   && CCList.exists

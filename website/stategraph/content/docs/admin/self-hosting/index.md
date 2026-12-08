@@ -47,19 +47,22 @@ Keep all other ports closed. Port `8090`, for state cost, answers requests witho
 
 ## Databases
 
-Stategraph uses one PostgreSQL server with up to three databases:
+Stategraph uses one PostgreSQL server with up to two databases:
 
 | Database | Variable | Needed for | Created by |
 |----------|----------|------------|------------------|
 | `stategraph` | `DB_NAME` | Always | You, before the first start. The Docker Compose file creates it as `POSTGRES_DB`. |
-| `terrateam` | `TERRAT_DB_NAME` | Orchestration | Stategraph, at the first start. |
 | `cloud_pricing` | `PRICING_DB_NAME` | State cost, Enterprise | The `load-pricing-data` loader, at the first start. |
 
-The database user needs `CREATEDB` and `CREATEROLE`. On managed PostgreSQL, it also needs superuser rights, such as `rds_superuser` on Amazon RDS. The bundled PostgreSQL of Docker Compose and the Helm chart, and the RDS instance of the Amazon ECS module, meet this.
+The `stategraph` database holds the Stategraph tables in the schema `public`, and the Orchestration tables in the schema `orchestration`. `stategraph-server migrate` creates both, also when Orchestration is off. On PostgreSQL 15 and later, the role that Stategraph connects as must own the database, because PostgreSQL closes the `public` schema to other roles.
+
+With state cost on, the database user needs `CREATEDB`, so that the loader creates `cloud_pricing`. The bundled PostgreSQL of Docker Compose and the Helm chart, and the RDS instance of the Amazon ECS module, meet this.
+
+Earlier releases kept Orchestration in a second database, `terrateam`. A server with that setup merges the two databases at its first start on this release: see [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 
 ## Start and migrations
 
-At each start, Stategraph migrates its databases, then serves requests.
+At each start, Stategraph migrates its database, then serves requests.
 
 - `/health/live` answers `200` as soon as the web server is up.
 - `/health/ready` answers `200` only after the Stategraph server has migrated its database and serves requests.

@@ -1,9 +1,9 @@
 (** The orchestration GitHub App the console creates: the manifest that sends the operator to
-    GitHub, the conversion of GitHub's code into the App, and the row in the orchestration database,
-    reached through the admin FDW channel. The environment wins over the row on every read. *)
+    GitHub, the conversion of GitHub's code into the App, and the row in the orchestration tables.
+    The environment wins over the row on every read. *)
 
-(** The App row as sgs may read it: the PEM and the webhook secret are not among the columns the
-    provisioner role may select. [loaded] is set once an engine process has started with the App. *)
+(** The App row as sgs reads it: the PEM and the webhook secret are not among its columns. [loaded]
+    is set once an engine process has started with the App. *)
 module Stored : sig
   type t = {
     id : int64;
@@ -34,10 +34,9 @@ type status = {
   ready : bool;
 }
 
-(** The console may create an App: the deployment is self-hosted, orchestration is on, and the
-    provisioner password is set, so the admin FDW channel exists. Reads answer [None] and the
-    manifest endpoint answers 503 without it. COMMUNISM runs one App of its own from the
-    environment, so it is never creatable there. *)
+(** The console may create an App: the deployment is self-hosted, and orchestration is on. Reads
+    answer [None] and the manifest endpoint answers 503 without it. COMMUNISM runs one App of its
+    own from the environment, so it is never creatable there. *)
 val channel_available : Sgs_config.t -> bool
 
 (** The row, or [None] when there is none. *)

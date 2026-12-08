@@ -22,17 +22,22 @@ module Migrate = struct
     | `Mql_err of Mql.Ast.err
     ]
 
+  (* Alone, this history runs on the old orchestration database of a self-hosted ST (RFD 3223),
+     whose tables are in the schema [orchestration]: it records its names there. *)
   let create_migrations_table_sql_text =
     Mql_sql.read
-      "create table if not exists migrations (date timestamp default now(), name varchar(256) \
-       primary key)"
+      "create table if not exists orchestration.migrations (date timestamp default now(), name \
+       varchar(256) primary key)"
 
   let create_migrations_table_sql = Pgsql_io.Typed_sql.(sql /^ create_migrations_table_sql_text)
-  let add_migration_sql_text = Mql_sql.read "insert into migrations (name) values($name)"
+
+  let add_migration_sql_text =
+    Mql_sql.read "insert into orchestration.migrations (name) values($name)"
+
   let add_migration_sql = Pgsql_io.Typed_sql.(sql /^ add_migration_sql_text /% Var.varchar "name")
 
   let get_migrations_sql_text =
-    Mql_sql.read "select name from migrations order by date asc for update"
+    Mql_sql.read "select name from orchestration.migrations order by date asc for update"
 
   (* Get all the migrations but also lock the table so that no other migrations
      may happen at the same time. *)
@@ -100,20 +105,27 @@ let widen_ex_err f =
 
    What executes is what MQL renders from the AST, not the text of the file: every
    migration makes a round trip through MQL, and one MQL cannot read is an
-   error. *)
-let read_stmts = Mql_sql.read_multi_result ~variables:false
+   error.
+
+   The history is frozen at R (RFD 3223): it runs when a database converts to R,
+   or is created.  Each entry runs in its transaction, and MQL writes the
+   statements without [CONCURRENTLY]: a start that stops in an entry rolls it
+   back, and the next start runs it again.  An index build then blocks the
+   writes to its table until the entry commits; on a database of a release
+   before R, the servers stop for the upgrade. *)
+let read_stmts = Mql_sql.read_multi_result ~variables:false ~concurrently:`Dropped
 
 (* [sql_contents] is read here, where [run_sql] is applied to its blob, so the
-   whole migration stream is parsed once when [migrations] below is built. *)
+   whole migration stream is parsed once when [migrations] below is built.
+   [mode] is how the history declared the entry before R: every entry now runs
+   in its transaction (see [read_stmts]). *)
 let run_sql ?(mode = `Tx) sql_contents =
   let stmts = read_stmts sql_contents in
-  fun { Migrate.config = _; storage; tx = db } ->
+  fun { Migrate.config = _; storage = _; tx = db } ->
     let conn ~f =
       let open Abbs_fc.Infix_result_monad in
       match mode with
-      | `Tx -> f db >>| fun () -> `Sync
-      | `Notx -> Pgsql_pool.with_conn storage ~f >>| fun () -> `Sync
-      | `Async -> Abbs_fc.return_ok (`Async (fun _ -> Pgsql_pool.with_conn storage ~f))
+      | `Tx | `Notx | `Async -> f db >>| fun () -> `Sync
     in
     match stmts with
     | Ok stmts ->

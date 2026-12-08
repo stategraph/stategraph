@@ -45,7 +45,7 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_USER` | required | Database user |
 | `DB_PASS` | required | Database password |
-| `DB_NAME` | required | Stategraph database name, `stategraph` in every guide |
+| `DB_NAME` | required | Database name. It holds the Stategraph tables in the schema `public` and the Orchestration tables in the schema `orchestration`. `stategraph` in the deployment guides. After a [migration from Terrateam](/docs/admin/self-hosting/migrate-from-terrateam) or an [upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases), `terrateam` by default |
 | `DB_CONNECT_TIMEOUT` | `120` | Connection timeout in seconds. Orchestration reads it too, same default |
 | `DB_MAX_POOL_SIZE` | `100` | Maximum connections in the pool. Orchestration reads it too |
 | `DB_IDLE_TX_TIMEOUT` | `180s` | Idle-in-transaction timeout. Orchestration reads it too |
@@ -53,7 +53,7 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | `STATEGRAPH_DB_STATEMENT_TIMEOUT` | `30s` | Statement timeout for the Stategraph server |
 | `DWF_IDLE_TX_TIMEOUT` | `600s` | Idle-in-transaction timeout for workflow connections. No `STATEGRAPH_` prefix |
 
-Orchestration reads the same `DB_*` names for its database. See [Orchestration](#orchestration) for how they map.
+Orchestration uses the same connection settings and the same database.
 
 ## Authentication
 
@@ -94,16 +94,14 @@ A missing or invalid sign-in variable stops the server at start, with the reason
 
 ## Orchestration
 
-[Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) explains the GitHub and GitLab setup.
+[Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) explains the database and the GitHub and GitLab setup.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `STATEGRAPH_ORCHESTRATION_ENABLED` | on when `STATEGRAPH_FDW_PASSWORD` is set | `true` turns on Orchestration, `false` turns it off. Unset: on exactly when `STATEGRAPH_FDW_PASSWORD` is set. With Orchestration on, the FDW bridge is rebuilt at each start |
+| `STATEGRAPH_ORCHESTRATION_ENABLED` | on | `false` or `0` turns off the Orchestration services. Otherwise they run, and a failure to start them stops the server. `stategraph-server migrate` creates the Orchestration tables either way |
 | `TERRAT_API_BASE` | `STATEGRAPH_UI_BASE` plus `/api` | Public base of the Orchestration API. The runner base URL, the webhook URL, and the callback URLs of a GitHub App created from the console come from it |
 | `TERRAT_UI_BASE` | `STATEGRAPH_UI_BASE` | Public URL of the Terrateam console. The run links of a `terrateam`-brand repository point there: see `TERRAT_BRAND`. Give it a host of its own, which then serves the Terrateam console instead of the Stategraph console. When it names the `STATEGRAPH_UI_BASE` host, the default, that host keeps the Stategraph console |
 | `TERRAT_WEB_BASE_URL` | `https://app.terrateam.io` | Base of the run links in comments and commit checks when `STATEGRAPH_UI_BASE` and `TERRAT_UI_BASE` are unset |
-| `TERRAT_DB_HOST` / `TERRAT_DB_PORT` / `TERRAT_DB_USER` / `TERRAT_DB_PASS` | the `DB_*` values | Orchestration database connection. Each unset one takes the matching `DB_*` value |
-| `TERRAT_DB_NAME` | `terrateam` | Orchestration database. It never takes `DB_NAME` |
 | `TERRAT_SESSION_COOKIE_NAME` | `terrat_session`, set in the container | Orchestration session cookie. It must differ from the console `session` cookie on the shared origin, or a VCS OAuth callback signs the console user out. Set it container-wide: Stategraph expires it at sign-out |
 | `TERRAT_BRAND` | unset | Brand of comments and commit-check names when the repository configuration names none. `.stategraph/config` or a `stategraph` centralized repository gives `stategraph`, and `.terrateam/config` or a `terrateam` one gives `terrateam`. Others get this value, or `stategraph` when unset. Any value except `stategraph` or `terrateam` is a configuration error: Orchestration does not start |
 | `TERRAT_TELEMETRY_LEVEL` | `anonymous` | `anonymous` or `disabled`. Other values stop Orchestration at start |
@@ -111,7 +109,7 @@ A missing or invalid sign-in variable stops the server at start, with the reason
 | `TERRAT_ADMIN_TOKEN` | unset | Bearer token for the Orchestration admin endpoints |
 | `TERRAT_DEFAULT_TIER` | `unlimited` | Default tier of a new installation |
 | `TERRAT_EVENT_EVALUATOR_SLOTS` | `20` | Concurrent event evaluations |
-| `TERRAT_STATEMENT_TIMEOUT` | `5s` | Statement timeout for the Orchestration database |
+| `TERRAT_STATEMENT_TIMEOUT` | `5s` | Statement timeout for the Orchestration queries |
 | `TERRAT_REPO_TREE_RETENTION_DAYS` | `7` | Days of repo-tree history the daily retention task keeps: at least N days, up to N+1 day bounds, because the partitions are whole days. It must be an integer of at least 1: another value stops Orchestration at start |
 | `TERRAT_INSTALLATION_RETENTION` | `off` | Deletion of the data of uninstalled GitHub and GitLab installations by a daily task. `off` runs no task. `schedule` records when the data of each uninstalled installation is due for deletion and deletes nothing. `delete` also deletes the data of each installation whose deletion is due and has no hold. Another value stops Orchestration at start |
 | `TERRAT_INSTALLATION_RETENTION_DAYS` | `30` | Days the data of an installation is kept after its uninstall. It must be an integer of at least 1: another value stops Orchestration at start |
@@ -120,21 +118,21 @@ A missing or invalid sign-in variable stops the server at start, with the reason
 | `TERRATUNNEL_API_ENDPOINT` | unset | Development only: `TERRAT_API_BASE` comes from a tunnel |
 | `INFRACOST_PRICING_API_ENDPOINT` / `SELF_HOSTED_INFRACOST_API_KEY` | empty | Infracost pricing API endpoint and key, for cost estimation in pull requests. See [Cost estimation in pull requests](/docs/orchestration/external-tools/infracost) |
 
-### FDW bridge
+### Upgrade from two databases
+
+Stategraph reads these variables only to merge the two databases of an earlier release. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `STATEGRAPH_FDW_HOST` | `localhost` | Host of the `terrateam` database, as seen from the PostgreSQL server |
-| `STATEGRAPH_FDW_PORT` | `5432` | Port of that connection |
-| `STATEGRAPH_FDW_DBNAME` | `terrateam` | Orchestration database |
-| `STATEGRAPH_FDW_USER` | `stategraph_mql` | Read role that the bridge authenticates as |
-| `STATEGRAPH_FDW_PASSWORD` | unset | Password of the read role. Setting it turns on Orchestration, unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`. Required with `STATEGRAPH_ORCHESTRATION_ENABLED=true`: without it, the configuration does not load |
-| `STATEGRAPH_FDW_PROVISIONER_USER` | `stategraph_provisioner` | Write role of the console, for GitHub App creation and GitLab provisioning |
-| `STATEGRAPH_FDW_PROVISIONER_PASSWORD` | unset | Password of the write role. Unset: provisioning is off, the endpoint answers `503`, and the console can neither create the GitHub App nor connect a GitLab group |
+| `TERRAT_DB_NAME` | `terrateam` | Orchestration database of the earlier release. The merge copies its tables into the database of `DB_NAME`. It never takes `DB_NAME` |
+| `TERRAT_DB_HOST` / `TERRAT_DB_PORT` / `TERRAT_DB_USER` / `TERRAT_DB_PASS` | the `DB_*` values | Connection to that database. Each unset one takes the matching `DB_*` value |
+| `STATEGRAPH_FDW_HOST` / `STATEGRAPH_FDW_PORT` | `localhost` / `5432` | Where the PostgreSQL server reaches that database for the copy, which goes through `postgres_fdw`. The defaults fit when both databases are on one PostgreSQL server |
+| `STATEGRAPH_MERGE_SIZE_LIMIT_MB` | `10240` | Largest Orchestration database, in MB, that a start merges. Above it, the start stops with a message, before it changes anything |
+| `STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT` | off | `true` or `1` merges an Orchestration database above `STATEGRAPH_MERGE_SIZE_LIMIT_MB` too |
 
 ### GitHub
 
-An instance admin creates the GitHub App from the console, and Stategraph stores it in the Orchestration database. The variables below pass an App that you manage outside the console. When `GITHUB_APP_ID` is set, they win over the stored App.
+An instance admin creates the GitHub App from the console, and Stategraph stores it in its database. The variables below pass an App that you manage outside the console. When `GITHUB_APP_ID` is set, they win over the stored App.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

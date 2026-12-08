@@ -79,53 +79,47 @@ val security_enabled : t -> bool
 *)
 val dedicated_enabled : t -> bool
 
-(** STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the orchestration engine integration.
-    [true] turns it on and makes [create] require STATEGRAPH_FDW_PASSWORD; [false] turns it off;
-    unset means on exactly when STATEGRAPH_FDW_PASSWORD is set. When on, the boot-time FDW reconcile
-    creates the postgres_fdw bridge to the terrateam database, and the server starts terrat's
-    services. nginx applies the same rule to gate terrat's routes. *)
+(** STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the services of the orchestration
+    engine (RFD 3223, "The orchestration switch"). [false] or [0] turns them off; unset or any other
+    value leaves them on. The orchestration tables exist either way. nginx applies the same rule to
+    gate terrat's routes. *)
 val orchestration_enabled : t -> bool
 
-(** Whether STATEGRAPH_ORCHESTRATION_ENABLED decided {!orchestration_enabled}, rather than the
-    presence of STATEGRAPH_FDW_PASSWORD implying it. A deployment that asked for orchestration is
-    told loudly when its bridge cannot be built; one that got it by default keeps serving everything
-    else. *)
-val orchestration_explicit : t -> bool
+(** STATEGRAPH_MERGE_SIZE_LIMIT_MB: the largest orchestration database, in MB, that a start copies
+    into the database of DB_NAME (RFD 3223, "ST to G on a self-hosted server"). Default 10240. *)
+val merge_size_limit_mb : t -> int
+
+(** STATEGRAPH_FDW_HOST (default "localhost") and STATEGRAPH_FDW_PORT (default 5432): where the
+    PostgreSQL server reaches the orchestration database, for the copy of the merge of an older
+    server with two databases. The PostgreSQL server connects, thus the host is the one it resolves:
+    the value that the bridge of the older release used. *)
+val merge_fdw_host : t -> string
+
+val merge_fdw_port : t -> int
+
+(** STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT: [true] or [1] makes the start copy an orchestration database
+    above {!merge_size_limit_mb} too. Default off: the start stops with a message. *)
+val merge_above_size_limit : t -> bool
+
+(** [with_database t ~host ~port ~user ~password db] is [t] for the Stategraph database [db] on
+    [host]. *)
+val with_database :
+  t -> host:string -> port:int option -> user:string -> password:string -> string -> t
 
 (** TERRAT_SESSION_COOKIE_NAME (default "session", as in the orchestration engine): the name of the
     engine's browser session cookie. The engine shares the console's origin, so logout must expire
     this cookie too. *)
 val terrat_session_cookie_name : t -> string
 
-(** STATEGRAPH_FDW_HOST (default "localhost"): host of the terrateam database as seen from the
-    stategraph database server (the FDW connects server-side). *)
-val fdw_host : t -> string
-
-(** STATEGRAPH_FDW_PORT (default 5432). *)
-val fdw_port : t -> int
-
-(** STATEGRAPH_FDW_DBNAME (default "terrateam"). *)
-val fdw_dbname : t -> string
-
-(** STATEGRAPH_FDW_USER (default "stategraph_mql"): the least-privilege role on the terrateam
-    database the user mapping authenticates as. *)
-val fdw_user : t -> string
-
-(** STATEGRAPH_FDW_PASSWORD: password for {!fdw_user}. Required when orchestration is enabled. *)
-val fdw_password : t -> string option
-
-(** STATEGRAPH_FDW_PROVISIONER_USER (default "stategraph_provisioner"): the dedicated write role the
-    second, write-capable FDW user mapping authenticates as. *)
-val fdw_provisioner_user : t -> string
-
-(** STATEGRAPH_FDW_PROVISIONER_PASSWORD: password for {!fdw_provisioner_user}. Optional — when unset
-    the narrow admin FDW bridge is not built and GitLab provisioning is unavailable. *)
-val fdw_provisioner_password : t -> string option
-
 (** STATEGRAPH_MERGE_INTO_DB: the orchestration database, on the server of DB_HOST, into which the
     server copies the Stategraph tables before the merge of Stategraph Cloud (RFD 3223). [None] when
     the variable is unset or empty: the server copies nothing. *)
 val merge_into_db : t -> string option
+
+(** STATEGRAPH_MERGE_FROM_DB: the database of the Stategraph tables, on the server of DB_HOST, whose
+    rows the first start of R catches up into the database of DB_NAME, then switches (RFD 3223, "ST
+    to G on Stategraph Cloud"). [None] when the variable is unset or empty. *)
+val merge_from_db : t -> string option
 
 (** GITHUB_APP_URL: the GitHub App install URL, surfaced to the console so the getting-started
     GitHub card can link to the app install. Optional, and deliberately without the default
