@@ -2187,7 +2187,6 @@ left join dep_hotspot on true|};
           Oth.Assert.String.contains ~haystack:sql ~needle:"$texts";
           (* ...and the value itself is in the texts vector, to be bound. *)
           Oth.Assert.true_
-            ~fail_msg:"cursor value must be bound in the texts vector"
             (CCList.mem ~eq:CCString.equal evil (CCVector.to_list (Mql_to_pgsql.texts query)));
           ());
       Oth.test ~name:"Page cursor cannot smuggle a non-scalar" (fun _ ->

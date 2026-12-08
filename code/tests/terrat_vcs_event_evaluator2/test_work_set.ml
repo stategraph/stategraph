@@ -73,11 +73,7 @@ let dirs_of dirspace_configs =
           -> dir)
        dirspace_configs
 
-let assert_dirs name expected actual =
-  let show l = "[ " ^ CCString.concat "; " l ^ " ]" in
-  Oth.Assert.true_
-    ~fail_msg:(name ^ ": expected " ^ show expected ^ ", got " ^ show actual)
-    (CCList.equal CCString.equal expected actual)
+let assert_dirs expected actual = Oth.Assert.true_ (CCList.equal CCString.equal expected actual)
 
 (* One evaluation.  [applied] is everything the database would call applied by
    now, which includes a dirspace whose last plan found no changes. *)
@@ -149,32 +145,28 @@ let test_two_environments_with_stacks =
       in
       (* 1. The two networking directories plan together: apply_after adds no
             plan edge, so the environments interleave. *)
-      assert_dirs "autoplan" [ "dev/networking"; "prod/networking" ] (plan []);
+      assert_dirs [ "dev/networking"; "prod/networking" ] (plan []);
       (* 2. apply_after holds prod/networking back, so the apply takes
             dev/networking on its own. *)
-      assert_dirs "first apply" [ "dev/networking" ] (apply []);
+      assert_dirs [ "dev/networking" ] (apply []);
       (* 3. dev/database is free, because its only dependency is applied.
             prod/networking is still free to plan. *)
-      assert_dirs "second plan" [ "dev/database"; "prod/networking" ] (plan [ "dev/networking" ]);
-      assert_dirs "second apply" [ "dev/database" ] (apply [ "dev/networking" ]);
+      assert_dirs [ "dev/database"; "prod/networking" ] (plan [ "dev/networking" ]);
+      assert_dirs [ "dev/database" ] (apply [ "dev/networking" ]);
       (* 4. dev/app. *)
-      assert_dirs
-        "third plan"
-        [ "dev/app"; "prod/networking" ]
-        (plan [ "dev/networking"; "dev/database" ]);
-      assert_dirs "third apply" [ "dev/app" ] (apply [ "dev/networking"; "dev/database" ]);
+      assert_dirs [ "dev/app"; "prod/networking" ] (plan [ "dev/networking"; "dev/database" ]);
+      assert_dirs [ "dev/app" ] (apply [ "dev/networking"; "dev/database" ]);
       (* 5. No dev dirspace is left unapplied, so prod/networking is free. *)
       let dev = [ "dev/networking"; "dev/database"; "dev/app" ] in
-      assert_dirs "fourth apply" [ "prod/networking" ] (apply dev);
+      assert_dirs [ "prod/networking" ] (apply dev);
       (* 6, 7. The rest of prod, one round each. *)
-      assert_dirs "fifth plan" [ "prod/database" ] (plan ("prod/networking" :: dev));
-      assert_dirs "fifth apply" [ "prod/database" ] (apply ("prod/networking" :: dev));
+      assert_dirs [ "prod/database" ] (plan ("prod/networking" :: dev));
+      assert_dirs [ "prod/database" ] (apply ("prod/networking" :: dev));
       let prod_db = "prod/database" :: "prod/networking" :: dev in
-      assert_dirs "sixth plan" [ "prod/app" ] (plan prod_db);
-      assert_dirs "sixth apply" [ "prod/app" ] (apply prod_db);
+      assert_dirs [ "prod/app" ] (plan prod_db);
+      assert_dirs [ "prod/app" ] (apply prod_db);
       (* Nothing left. *)
       Oth.Assert.true_
-        ~fail_msg:"the run is over"
         (CCList.is_empty (remaining_after ~config ~all_matches ("prod/app" :: prod_db)));
       ())
 
@@ -192,29 +184,17 @@ let test_two_environments_without_stacks =
       let apply ~tq applied =
         dirs_of (work_set ~config ~all_matches ~op:Ws.Op.Apply ~tq applied).Ws.working_set_matches
       in
-      assert_dirs "autoplan" [ "dev/networking"; "prod/networking" ] (plan []);
+      assert_dirs [ "dev/networking"; "prod/networking" ] (plan []);
       (* The user picks one of the two with a tag query.  Nothing holds the
          other one back. *)
-      assert_dirs
-        "apply dev/networking"
-        [ "dev/networking" ]
-        (apply ~tq:(tag_query "dir:dev/networking") []);
-      assert_dirs
-        "dev/database joins prod/networking"
-        [ "dev/database"; "prod/networking" ]
-        (plan [ "dev/networking" ]);
-      assert_dirs
-        "apply dev/database"
-        [ "dev/database" ]
-        (apply ~tq:(tag_query "dir:dev/database") [ "dev/networking" ]);
-      assert_dirs
-        "dev/app joins prod/networking"
-        [ "dev/app"; "prod/networking" ]
-        (plan [ "dev/networking"; "dev/database" ]);
+      assert_dirs [ "dev/networking" ] (apply ~tq:(tag_query "dir:dev/networking") []);
+      assert_dirs [ "dev/database"; "prod/networking" ] (plan [ "dev/networking" ]);
+      assert_dirs [ "dev/database" ] (apply ~tq:(tag_query "dir:dev/database") [ "dev/networking" ]);
+      assert_dirs [ "dev/app"; "prod/networking" ] (plan [ "dev/networking"; "dev/database" ]);
       let dev = [ "dev/networking"; "dev/database"; "dev/app" ] in
       (* With dev finished, only prod/networking is ready.  Nothing ordered the
          two environments, so the user was free to interleave them. *)
-      assert_dirs "only prod/networking is left ready" [ "prod/networking" ] (plan dev);
+      assert_dirs [ "prod/networking" ] (plan dev);
       ())
 
 (* ------------------------------------------------------------------ *)
@@ -263,34 +243,25 @@ let test_next_round_ready =
       (* A plan leaves everything it planned in the run, so nothing is gained
          and the run does not plan the same layer again. *)
       Oth.Assert.true_
-        ~fail_msg:"a plan does not start a round"
         (not (ready_here ~applied:[] ~just_ran:[ "dev/networking"; "prod/networking" ]));
       (* An apply that frees a dependent does start one. *)
-      Oth.Assert.true_
-        ~fail_msg:"applying dev/networking frees dev/database"
-        (ready_here ~applied:[ "dev/networking" ] ~just_ran:[ "dev/networking" ]);
+      Oth.Assert.true_ (ready_here ~applied:[ "dev/networking" ] ~just_ran:[ "dev/networking" ]);
       (* An apply that frees nobody does not.  prod/networking was ready before
          dev/app applied and is still ready; nothing new joined it. *)
       let dev = [ "dev/networking"; "dev/database"; "dev/app" ] in
+      Oth.Assert.true_ (not (ready_here ~applied:dev ~just_ran:[ "dev/app" ]));
       Oth.Assert.true_
-        ~fail_msg:"applying dev/app frees nobody"
-        (not (ready_here ~applied:dev ~just_ran:[ "dev/app" ]));
-      Oth.Assert.true_
-        ~fail_msg:"applying prod/networking frees prod/database"
         (ready_here ~applied:("prod/networking" :: dev) ~just_ran:[ "prod/networking" ]);
       (* core/layered_runs/0008. *)
       let config = layered_run_0008 () in
       let all_matches = Tcm.match_diff_list config (changed [ "base/main.tf" ]) in
       Oth.Assert.true_
-        ~fail_msg:"0008: a partial apply of a layer frees nobody"
         (not
            (ready ~config ~all_matches ~applied:[ "base"; "database1" ] ~just_ran:[ "database1" ]));
       (* core/stacks/0004. *)
       let config = stacks_0004 () in
       let all_matches = Tcm.match_diff_list config (changed [ "tf1/main.tf"; "tf2/main.tf" ]) in
-      Oth.Assert.true_
-        ~fail_msg:"0004: apply_after frees an apply, not a plan"
-        (not (ready ~config ~all_matches ~applied:[ "tf2" ] ~just_ran:[ "tf2" ]));
+      Oth.Assert.true_ (not (ready ~config ~all_matches ~applied:[ "tf2" ] ~just_ran:[ "tf2" ]));
       ())
 
 (* An explicit tag query may name a dirspace that is already applied -- a
@@ -311,11 +282,10 @@ let test_explicit_plan_reaches_an_applied_dirspace =
              [ "dev/networking" ])
             .Ws.working_set_matches
       in
-      assert_dirs "explicit plan" [ "dev/networking" ] selected;
+      assert_dirs [ "dev/networking" ] selected;
       (* The same query under a layer selection selects nothing, because
          dev/networking has left the run. *)
       assert_dirs
-        "layer plan"
         []
         (dirs_of
            (work_set
@@ -345,10 +315,7 @@ let test_a_deleted_directory_does_not_block =
           ~dir_exists:(fun d -> not (CCString.equal "dev/networking" d))
           ~all_matches
       in
-      assert_dirs
-        "dev/database takes the place of the deleted dev/networking"
-        [ "dev/database"; "prod/networking" ]
-        (dirs_of working_set_matches);
+      assert_dirs [ "dev/database"; "prod/networking" ] (dirs_of working_set_matches);
       ())
 
 (* ------------------------------------------------------------------ *)
@@ -395,7 +362,7 @@ let assert_run
     ~outputs
     ~working
     ~remaining
-    name =
+    () =
   let all_matches = Tcm.match_diff_list config (changed diff) in
   let { Ws.working_set_matches; all_unapplied_matches; working_layer = _; pruned } =
     work_set
@@ -411,17 +378,13 @@ let assert_run
   CCOption.iter
     (fun expected ->
       assert_dirs
-        (name ^ ": pruned")
         expected
         (CCList.map
            (fun { Terrat_dirspace.dir; workspace = _ } -> dir)
            (Terrat_data.Dirspace_set.to_list pruned)))
     expected_pruned;
-  assert_dirs (name ^ ": runs now") working (dirs_of working_set_matches);
-  assert_dirs
-    (name ^ ": left in the run")
-    remaining
-    (dirs_of (CCList.flatten all_unapplied_matches))
+  assert_dirs working (dirs_of working_set_matches);
+  assert_dirs remaining (dirs_of (CCList.flatten all_unapplied_matches))
 
 let chain_of_two () =
   synthesize_dirs [ ("ds1", dir ()); ("ds2", dir ~depends_on:"a in outputs:ds1" ()) ]
@@ -436,7 +399,7 @@ let test_rfd_2110_pr_1 =
         ~pruned:[ "ds2" ]
         ~working:[]
         ~remaining:[]
-        "PR-1";
+        ();
       ())
 
 let test_rfd_2110_pr_2 =
@@ -448,7 +411,7 @@ let test_rfd_2110_pr_2 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 2}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2" ]
-        "PR-2";
+        ();
       ())
 
 let chain_of_three ds3_depends_on =
@@ -469,7 +432,7 @@ let test_rfd_2110_pr_3 =
         ~pruned:[ "ds2"; "ds3" ]
         ~working:[]
         ~remaining:[]
-        "PR-3";
+        ();
       ())
 
 let test_rfd_2110_pr_4 =
@@ -484,7 +447,7 @@ let test_rfd_2110_pr_4 =
         ~outputs:[ ("ds1", Some {|{"a": 1, "c": 1}|}, Some {|{"a": 1, "c": 2}|}) ]
         ~working:[ "ds3" ]
         ~remaining:[ "ds3" ]
-        "PR-4";
+        ();
       ())
 
 let test_rfd_2110_pr_5 =
@@ -496,7 +459,7 @@ let test_rfd_2110_pr_5 =
         ~outputs:[ ("ds1", Some {|{"a": 1, "c": 1}|}, Some {|{"a": 1, "c": 1}|}) ]
         ~working:[]
         ~remaining:[]
-        "PR-5";
+        ();
       ())
 
 (* A5: output pruning removes only a change that comes from [depends_on]. *)
@@ -512,7 +475,7 @@ let test_rfd_2110_pr_6 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 1}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2" ]
-        "PR-6";
+        ();
       ())
 
 (* The RFD writes this query with [and].  A [depends_on] is evaluated against one
@@ -535,7 +498,7 @@ let test_rfd_2110_pr_7 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 2}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2"; "ds3" ]
-        "PR-7";
+        ();
       (* Not pruned either when [a] did not change: [b] can still change when
          [ds2] applies. *)
       assert_run
@@ -545,7 +508,7 @@ let test_rfd_2110_pr_7 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 1}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2"; "ds3" ]
-        "PR-7 with a not changed";
+        ();
       ())
 
 (* A4: a dependency with no baseline has a baseline of [null]. *)
@@ -558,7 +521,7 @@ let test_rfd_2110_pr_8 =
         ~outputs:[ ("ds1", None, Some {|{"a": "x"}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2" ]
-        "PR-8";
+        ();
       ())
 
 let test_rfd_2110_pr_9 =
@@ -581,7 +544,7 @@ let test_rfd_2110_pr_9 =
           ]
         ~working:[ "ds5" ]
         ~remaining:[ "ds5" ]
-        "PR-9";
+        ();
       ())
 
 let test_rfd_2110_pr_10 =
@@ -607,7 +570,7 @@ let test_rfd_2110_pr_10 =
         ~outputs:[]
         ~working:[ "st/ds1" ]
         ~remaining:[ "st/ds1"; "st/ds2" ]
-        "PR-10 before the apply";
+        ();
       assert_run
         ~config
         ~diff:[ "st/ds1/main.tf" ]
@@ -615,7 +578,7 @@ let test_rfd_2110_pr_10 =
         ~outputs:[ ("st/ds1", Some {|{"a": 1}|}, Some {|{"a": 1}|}) ]
         ~working:[]
         ~remaining:[]
-        "PR-10";
+        ();
       ())
 
 (* RFD 2110, "Explicit planning".  An explicit [terrateam plan dir:...] brings a
@@ -636,7 +599,7 @@ let test_rfd_2110_pr_11 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 1}|}) ]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2" ]
-        "PR-11";
+        ();
       ())
 
 (* The revived dirspace is not applied yet, thus its [outputs:] terms mean the
@@ -652,7 +615,7 @@ let test_rfd_2110_pr_12 =
         ~pruned:[]
         ~working:[ "ds2" ]
         ~remaining:[ "ds2"; "ds3" ]
-        "PR-12";
+        ();
       ())
 
 let test_rfd_2110_pr_13 =
@@ -672,7 +635,7 @@ let test_rfd_2110_pr_13 =
           ]
         ~working:[]
         ~remaining:[]
-        "PR-13";
+        ();
       ())
 
 let test_rfd_2110_pr_14 =
@@ -692,7 +655,7 @@ let test_rfd_2110_pr_14 =
           ]
         ~working:[ "ds3" ]
         ~remaining:[ "ds3" ]
-        "PR-14";
+        ();
       ())
 
 (* Only a dirspace of the unpruned run can be revived.  [ds4] is in the
@@ -719,7 +682,7 @@ let test_rfd_2110_pr_15 =
         ~outputs:[ ("ds1", Some {|{"a": 1}|}, Some {|{"a": 1}|}) ]
         ~working:[]
         ~remaining:[]
-        "PR-15";
+        ();
       ())
 
 (* RFD 2110, revdate 2026-10-03: a plan that is a no-op counts as applied and
@@ -735,7 +698,7 @@ let test_rfd_2110_pr_16 =
         ~pruned:[ "ds2" ]
         ~working:[]
         ~remaining:[]
-        "PR-16";
+        ();
       ())
 
 let test =

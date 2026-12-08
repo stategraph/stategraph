@@ -13,12 +13,7 @@ let assert_roundtrip ?variables sql =
 
 (* The lexer signals failure by exception, so what matters is that [of_string]
    returns an [Error] rather than raising -- the endpoint turns it into a 400. *)
-let assert_parse_error sql =
-  ignore
-    (Oth.Assert.error
-       ~fail_msg:(Printf.sprintf "expected %S to be rejected" sql)
-       (Mql.Ast.of_string sql)
-      : Mql.Ast.err)
+let assert_parse_error sql = ignore (Oth.Assert.error (Mql.Ast.of_string sql) : Mql.Ast.err)
 
 (* A comment is discarded by the lexer, so the query it decorates renders as if
    the comment were never there.  [expected] is that bare rendering. *)
@@ -1343,12 +1338,7 @@ let test =
              parses only when its feature is named. *)
           let refused sql = assert_parse_error (build_str [ sql ]) in
           let accepted ~features sql =
-            ignore
-              (Oth.Assert.ok
-                 ~fail_msg:
-                   (Printf.sprintf "expected %S to parse with its feature" (build_str [ sql ]))
-                 (Mql.Ast.of_string ~features (build_str [ sql ]))
-                : Mql.Ast.t)
+            ignore (Oth.Assert.ok (Mql.Ast.of_string ~features (build_str [ sql ])) : Mql.Ast.t)
           in
           (* A CTE holds a data-modifying statement.  The CTE must RETURNING for
              the outer select to read it, as PostgreSQL requires. *)
@@ -1501,29 +1491,12 @@ let test =
           let module A = Mql_ast in
           let parsed sql = Oth.Assert.ok_pp ~pp:Mql.Ast.pp_err @@ Mql.Ast.expr_of_string sql in
           let id n = A.Identifier (A.ident n) in
-          let same ~msg expected actual =
-            Oth.Assert.true_ ~fail_msg:msg (A.equal_expr expected actual)
-          in
-          same
-            ~msg:"not a = b must read as not (a = b)"
-            (A.Not (A.Eq (id "a", id "b")))
-            (parsed "not a = b");
-          same
-            ~msg:"not a is null must read as not (a is null)"
-            (A.Not (A.Is (id "a", A.Null)))
-            (parsed "not a is null");
-          same
-            ~msg:"not a in (1) must read as not (a in (1))"
-            (A.Not (A.In (id "a", [ A.Int 1 ])))
-            (parsed "not a in (1)");
-          same
-            ~msg:"not a and b must read as (not a) and b"
-            (A.And (A.Not (id "a"), id "b"))
-            (parsed "not a and b");
-          same
-            ~msg:"not not a must read as not (not a)"
-            (A.Not (A.Not (id "a")))
-            (parsed "not not a");
+          let same expected actual = Oth.Assert.true_ (A.equal_expr expected actual) in
+          same (A.Not (A.Eq (id "a", id "b"))) (parsed "not a = b");
+          same (A.Not (A.Is (id "a", A.Null))) (parsed "not a is null");
+          same (A.Not (A.In (id "a", [ A.Int 1 ]))) (parsed "not a in (1)");
+          same (A.And (A.Not (id "a"), id "b")) (parsed "not a and b");
+          same (A.Not (A.Not (id "a"))) (parsed "not not a");
           CCList.iter
             (fun sql -> assert_roundtrip @@ build_str [ sql ])
             [
@@ -1674,10 +1647,7 @@ let test =
       Oth.test ~name:"Multi query composes with variables" (fun _ ->
           let sql = build_str [ "select * from a where x = $p; select * from b limit $n" ] in
           assert_roundtrip_multi ~variables:true sql;
-          ignore
-            (Oth.Assert.error ~fail_msg:"variables must stay gated in the multi entry point"
-             @@ Mql.Ast.of_string_multi sql
-              : Mql.Ast.err);
+          ignore (Oth.Assert.error @@ Mql.Ast.of_string_multi sql : Mql.Ast.err);
           ());
     ]
 

@@ -237,7 +237,6 @@ let test_installation_retention_default =
       in
       let retention = Terrat_config.installation_retention config in
       Oth.Assert.true_
-        ~fail_msg:"mode is not off"
         (match R.mode retention with
         | R.Off -> true
         | R.Schedule | R.Delete -> false);
@@ -257,7 +256,6 @@ let test_installation_retention_delete =
       in
       let retention = Terrat_config.installation_retention config in
       Oth.Assert.true_
-        ~fail_msg:"mode is not delete"
         (match R.mode retention with
         | R.Delete -> true
         | R.Off | R.Schedule -> false);

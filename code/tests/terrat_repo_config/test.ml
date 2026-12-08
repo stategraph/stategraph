@@ -202,9 +202,7 @@ let test_notifications_summary_enabled_unset_round_trip =
       let t = Oth.Assert.ok (Ns.of_yojson (`Assoc [])) in
       match Ns.to_yojson t with
       | `Assoc kvs ->
-          Oth.Assert.not_true
-            ~fail_msg:"enabled property is present"
-            (CCList.exists (fun (k, _) -> CCString.equal k "enabled") kvs)
+          Oth.Assert.not_true (CCList.exists (fun (k, _) -> CCString.equal k "enabled") kvs)
       | _ -> Oth.Assert.false_ "Expected an object")
 
 let test_notifications_summary_rejects_unknown_mode =
@@ -219,21 +217,16 @@ let test_batch_runs_merge_steps_round_trip =
       let json = `Assoc [ ("merge_steps", `String "setup_and_plan") ] in
       match Br.of_yojson json with
       | Ok t -> (
-          Oth.Assert.true_
-            ~fail_msg:"t.Br.merge_steps = `Setup_and_plan"
-            (t.Br.merge_steps = `Setup_and_plan);
+          Oth.Assert.true_ (t.Br.merge_steps = `Setup_and_plan);
           match Br.of_yojson (Br.to_yojson t) with
-          | Ok t' ->
-              Oth.Assert.true_
-                ~fail_msg:"t'.Br.merge_steps = `Setup_and_plan"
-                (t'.Br.merge_steps = `Setup_and_plan)
+          | Ok t' -> Oth.Assert.true_ (t'.Br.merge_steps = `Setup_and_plan)
           | Error msg -> failwith msg)
       | Error msg -> failwith msg)
 
 let test_batch_runs_merge_steps_default =
   Oth.test ~name:"Batch_runs: merge_steps defaults to setup" (fun _ ->
       match Br.of_yojson (`Assoc []) with
-      | Ok t -> Oth.Assert.true_ ~fail_msg:"t.Br.merge_steps = `Setup" (t.Br.merge_steps = `Setup)
+      | Ok t -> Oth.Assert.true_ (t.Br.merge_steps = `Setup)
       | Error msg -> failwith msg)
 
 (* [by_phase] joined the enum after the four rungs of the ladder.  The decoder of the
@@ -243,12 +236,9 @@ let test_batch_runs_merge_steps_by_phase_round_trip =
       let json = `Assoc [ ("merge_steps", `String "by_phase") ] in
       match Br.of_yojson json with
       | Ok t -> (
-          Oth.Assert.true_ ~fail_msg:"t.Br.merge_steps = `By_phase" (t.Br.merge_steps = `By_phase);
+          Oth.Assert.true_ (t.Br.merge_steps = `By_phase);
           match Br.of_yojson (Br.to_yojson t) with
-          | Ok t' ->
-              Oth.Assert.true_
-                ~fail_msg:"t'.Br.merge_steps = `By_phase"
-                (t'.Br.merge_steps = `By_phase)
+          | Ok t' -> Oth.Assert.true_ (t'.Br.merge_steps = `By_phase)
           | Error msg -> failwith msg)
       | Error msg -> failwith msg)
 

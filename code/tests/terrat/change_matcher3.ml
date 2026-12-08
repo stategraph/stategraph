@@ -2931,9 +2931,7 @@ let test_layers_of_dependency_outside_subset =
         dirs_of_layers
         @@ Terrat_change_match3.layers_of config (dirspace_configs_of_dirs config [ "b"; "a" ])
       in
-      Oth.Assert.true_
-        ~fail_msg:"layers = [ [ \"b\" ]; [ \"a\" ] ]"
-        (CCList.equal (CCList.equal CCString.equal) layers [ [ "b" ]; [ "a" ] ]);
+      Oth.Assert.true_ (CCList.equal (CCList.equal CCString.equal) layers [ [ "b" ]; [ "a" ] ]);
       ())
 
 let test_layers_of_dependency_inside_subset =
@@ -2945,7 +2943,6 @@ let test_layers_of_dependency_inside_subset =
       in
       (* The number of layers is the depth of the subset. *)
       Oth.Assert.true_
-        ~fail_msg:"layers = [ [ \"c\" ]; [ \"b\" ]; [ \"a\" ] ]"
         (CCList.equal (CCList.equal CCString.equal) layers [ [ "c" ]; [ "b" ]; [ "a" ] ]);
       ())
 
@@ -3044,9 +3041,7 @@ let test_layers_of_contracts_through_a_missing_dirspace =
         dirs_of_layers
         @@ Terrat_change_match3.layers_of config (dirspace_configs_of_dirs config [ "c"; "a" ])
       in
-      Oth.Assert.true_
-        ~fail_msg:"layers = [ [ \"c\" ]; [ \"a\" ] ]"
-        (CCList.equal (CCList.equal CCString.equal) layers [ [ "c" ]; [ "a" ] ]);
+      Oth.Assert.true_ (CCList.equal (CCList.equal CCString.equal) layers [ [ "c" ]; [ "a" ] ]);
       ())
 
 (* Two environments, [dev] and [prod], each [networking -> database -> app] by
@@ -3156,7 +3151,6 @@ let test_apply_layers_of_counts_apply_after =
         @@ Terrat_change_match3.match_diff_list config two_environment_networking_diff
       in
       Oth.Assert.true_
-        ~fail_msg:"the plan layering interleaves the environments"
         (CCList.equal
            (CCList.equal CCString.equal)
            plan_layers
@@ -3166,7 +3160,6 @@ let test_apply_layers_of_counts_apply_after =
              [ "dev/app"; "prod/app" ];
            ]);
       Oth.Assert.true_
-        ~fail_msg:"the apply layering is one dirspace per round"
         (CCList.equal
            (CCList.equal CCString.equal)
            (dirs_of_layers @@ Terrat_change_match3.apply_layers_of config matches)
@@ -3208,7 +3201,6 @@ let test_layers_of_frees_a_branch_after_an_apply =
       in
       let layers = dirs_of_layers @@ Terrat_change_match3.layers_of config remaining in
       Oth.Assert.true_
-        ~fail_msg:"the first layer is dev/database and prod/networking"
         (CCList.equal
            CCString.equal
            (CCOption.get_or ~default:[] (CCList.head_opt layers))
@@ -3391,7 +3383,6 @@ let test_depends_on_cycle_names_the_rule =
                  edges
           in
           Oth.Assert.true_
-            ~fail_msg:("cycle edges = " ^ CCString.concat ", " named)
             (CCList.equal
                CCString.equal
                named
@@ -3456,10 +3447,8 @@ let test_layers_of_agrees_with_match_diff_list_through_an_empty_stack =
       in
       let matched = Terrat_change_match3.match_diff_list config diff in
       Oth.Assert.true_
-        ~fail_msg:"the run is [a] and [c] only"
         (CCList.equal (CCList.equal CCString.equal) (dirs_of_layers matched) [ [ "a" ]; [ "c" ] ]);
       Oth.Assert.true_
-        ~fail_msg:"re-layering the same dirspaces gives the same layers"
         (CCList.equal
            (CCList.equal CCString.equal)
            (dirs_of_layers (Terrat_change_match3.layers_of config (CCList.flatten matched)))
@@ -3522,12 +3511,8 @@ let test_layers_of_contraction_is_not_quadratic =
       let start = Unix.gettimeofday () in
       let layers = Terrat_change_match3.layers_of config subset in
       let elapsed = Unix.gettimeofday () -. start in
-      Oth.Assert.true_
-        ~fail_msg:(Printf.sprintf "layers = %d, expected %d" (CCList.length layers) (levels / 2))
-        (CCList.length layers = levels / 2);
-      Oth.Assert.true_
-        ~fail_msg:(Printf.sprintf "contraction took %f seconds" elapsed)
-        (elapsed < 1.0);
+      Oth.Assert.true_ (CCList.length layers = levels / 2);
+      Oth.Assert.true_ (elapsed < 1.0);
       ())
 
 (* [synthesize_config] compares every pair of dirspaces to build the topology, so
@@ -3629,15 +3614,7 @@ let test_synthesize_config_skips_dirspaces_that_declare_nothing =
       (* With the skip the ratio is about 250; without it, when both shapes walk
          every pair, it is about 20.  Fifty sits between the two with room on each
          side. *)
-      Oth.Assert.true_
-        ~fail_msg:
-          (Printf.sprintf
-             "declaring nothing (%f s, fastest of %d) must be far cheaper than declaring \
-              everything (%f s)"
-             no_dir_declares
-             samples
-             every_dir_declares)
-        (no_dir_declares *. 50.0 < every_dir_declares);
+      Oth.Assert.true_ (no_dir_declares *. 50.0 < every_dir_declares);
       ())
 
 (* RFD 2110, "Unit tests: dependency graph build".  No outputs exist when the
@@ -3683,11 +3660,8 @@ module Rfd_2110 = struct
               dirspace.Terrat_dirspace.dir))
     |> CCList.map (CCList.sort CCString.compare)
 
-  let assert_layers name ~expected actual =
-    let show l = "[" ^ CCString.concat "; " (CCList.map (CCString.concat ", ") l) ^ "]" in
-    Oth.Assert.true_
-      ~fail_msg:(Printf.sprintf "%s: expected %s, got %s" name (show expected) (show actual))
-      (CCList.equal (CCList.equal CCString.equal) expected actual)
+  let assert_layers ~expected actual =
+    Oth.Assert.true_ (CCList.equal (CCList.equal CCString.equal) expected actual)
 
   let two = [ "ds1/main.tf"; "ds2/main.tf" ]
 
@@ -3695,14 +3669,12 @@ module Rfd_2110 = struct
     Oth.test ~tags ~name:"DG-1: path in outputs: builds the graph as dir:" (fun _ ->
         let expected = [ [ "ds1" ]; [ "ds2" ] ] in
         assert_layers
-          "DG-1"
           ~expected
           (layers
              ~file_list:two
              ~changed:[ "ds1/main.tf" ]
              [ ("ds2", dir "foo.bar in outputs:ds1") ]);
         assert_layers
-          "DG-1 dir: twin"
           ~expected
           (layers ~file_list:two ~changed:[ "ds1/main.tf" ] [ ("ds2", dir "dir:ds1") ]);
         ())
@@ -3710,7 +3682,6 @@ module Rfd_2110 = struct
   let test_dg_2 =
     Oth.test ~tags ~name:"DG-2: outputs: builds the graph as dir:" (fun _ ->
         assert_layers
-          "DG-2"
           ~expected:[ [ "ds1" ]; [ "ds2" ] ]
           (layers ~file_list:two ~changed:[ "ds1/main.tf" ] [ ("ds2", dir "outputs:ds1") ]);
         ())
@@ -3720,14 +3691,12 @@ module Rfd_2110 = struct
         let file_list = [ "app/ds1/main.tf"; "app/ds2/main.tf"; "other/ds1/main.tf" ] in
         let expected = [ [ "app/ds1" ]; [ "app/ds2" ] ] in
         assert_layers
-          "DG-3"
           ~expected
           (layers
              ~file_list
              ~changed:[ "app/ds1/main.tf" ]
              [ ("app/ds2", dir "relative_outputs:../ds1") ]);
         assert_layers
-          "DG-3 relative_dir: twin"
           ~expected
           (layers
              ~file_list
@@ -3738,7 +3707,6 @@ module Rfd_2110 = struct
   let test_dg_4 =
     Oth.test ~tags ~name:"DG-4: a chain of outputs: terms gives one layer each" (fun _ ->
         assert_layers
-          "DG-4"
           ~expected:[ [ "ds1" ]; [ "ds2" ]; [ "ds3" ] ]
           (layers
              ~file_list:[ "ds1/main.tf"; "ds2/main.tf"; "ds3/main.tf" ]
@@ -3760,7 +3728,6 @@ module Rfd_2110 = struct
   let test_dg_6 =
     Oth.test ~tags ~name:"DG-6: prune_on_no_change takes precedence" (fun _ ->
         assert_layers
-          "DG-6"
           ~expected:[ [ "ds1" ] ]
           (layers
              ~file_list:two
@@ -3771,7 +3738,6 @@ module Rfd_2110 = struct
   let test_dg_7 =
     Oth.test ~tags ~name:"DG-7: a change to the dependent does not run the dependency" (fun _ ->
         assert_layers
-          "DG-7"
           ~expected:[ [ "ds2" ] ]
           (layers ~file_list:two ~changed:[ "ds2/main.tf" ] [ ("ds2", dir "a in outputs:ds1") ]);
         ())

@@ -7,7 +7,7 @@ let decision ?(status = 429) ?(now = 1000.0) headers =
   Terrat_vcs_api_gitlab.rate_limit_decision ~headers ~status ~now ~max_wait
 
 let assert_wait ~expected = function
-  | `Wait w -> Oth.Assert.true_ ~fail_msg:"unexpected wait" (CCFloat.abs (w -. expected) < 0.001)
+  | `Wait w -> Oth.Assert.true_ (CCFloat.abs (w -. expected) < 0.001)
   | `Fail _ -> Oth.Assert.false_ "expected `Wait, got `Fail"
   | `No_wait -> Oth.Assert.false_ "expected `Wait, got `No_wait"
 

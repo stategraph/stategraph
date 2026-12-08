@@ -20,11 +20,7 @@ let commit reach = { C.empty with C.commit = { C.modified = reach; pulled_in = r
 let preview reach = { C.empty with C.preview = { C.modified = reach; pulled_in = reach } }
 
 (* The judgment: [left] and [right] allow the same atoms. *)
-let check_equivalent left right =
-  Oth.Assert.true_
-    ~fail_msg:(Format.asprintf "@[<v>left:  %a@,right: %a@]" C.pp left C.pp right)
-    (C.equivalent left right)
-
+let check_equivalent left right = Oth.Assert.true_ (C.equivalent left right)
 let print_caps caps = Format.asprintf "%a" C.pp caps
 let print_reach reach = Format.asprintf "%a" R.pp reach
 

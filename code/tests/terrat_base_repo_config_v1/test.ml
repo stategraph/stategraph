@@ -1054,7 +1054,7 @@ let assert_bad_glob ~expected_glob ~expected_pattern = function
       Oth.Assert.eq ~eq:CCString.equal ~pp:CCString.pp expected_glob glob;
       Oth.Assert.eq ~eq:CCString.equal ~pp:CCString.pp expected_pattern pattern;
       Oth.Assert.String.contains ~haystack:location ~needle:expected_glob;
-      Oth.Assert.not_true ~fail_msg:"the parser message is empty" (CCString.is_empty err)
+      Oth.Assert.not_true (CCString.is_empty err)
   | err ->
       Oth.Assert.false_
         (Printf.sprintf "Expected Bad_glob_err, got %s" (V1.show_of_version_1_json_err err))
@@ -1406,10 +1406,7 @@ let test_work_manifests_start_timeout_round_trip =
 let test_work_manifests_old_key_rejected =
   Oth.test ~name:"of_version_1_json: work_manifests.start_timeout is rejected" (fun _ ->
       let json = `Assoc [ ("work_manifests", `Assoc [ ("start_timeout", `Int 45) ]) ] in
-      ignore
-        (Oth.Assert.error
-           ~fail_msg:"work_manifests.start_timeout was accepted"
-           (V1.of_version_1_json json)))
+      ignore (Oth.Assert.error (V1.of_version_1_json json)))
 
 (* [work_manifests.stale_timeout_sec] is the age past which the hourly sweep aborts a run that is
    still running (RFD 2826).  The default is one day. *)
@@ -1491,10 +1488,7 @@ let test_work_manifests_stale_timeout_round_trip =
 let test_work_manifests_stale_old_key_rejected =
   Oth.test ~name:"of_version_1_json: work_manifests.stale_timeout is rejected" (fun _ ->
       let json = `Assoc [ ("work_manifests", `Assoc [ ("stale_timeout", `Int 45) ]) ] in
-      ignore
-        (Oth.Assert.error
-           ~fail_msg:"work_manifests.stale_timeout was accepted"
-           (V1.of_version_1_json json)))
+      ignore (Oth.Assert.error (V1.of_version_1_json json)))
 
 let test_work_manifests_default_omitted =
   Oth.test ~name:"to_version_1: a default work_manifests block stays out" (fun _ ->
@@ -1504,9 +1498,7 @@ let test_work_manifests_default_omitted =
              ~show:V1.show_of_version_1_json_err
              (V1.of_version_1_json (`Assoc [])))
       in
-      Oth.Assert.none
-        ~fail_msg:"a default work_manifests was written out"
-        v1.Repo.Version_1.work_manifests)
+      Oth.Assert.none v1.Repo.Version_1.work_manifests)
 
 (* [work_manifests.concurrent_runs] is the number of work manifests that one job may run at the
    same time (RFD 2903).  The default is ten. *)
@@ -1789,11 +1781,7 @@ let test_prechecks_not_inherited_by_a_dir =
       in
       let cfg = config_of_json json in
       ignore (Oth.Assert.List.length_one (V1.when_modified cfg).V1.When_modified.prechecks);
-      let dir =
-        Oth.Assert.some
-          ~fail_msg:"Expected a dir named infra"
-          (Sln_map.String.find_opt "infra" (V1.dirs cfg))
-      in
+      let dir = Oth.Assert.some (Sln_map.String.find_opt "infra" (V1.dirs cfg)) in
       Sln_map.String.iter
         (fun _name { V1.Dirs.Workspace.when_modified; _ } ->
           Oth.Assert.List.empty when_modified.V1.When_modified.prechecks)
@@ -1819,11 +1807,7 @@ let test_autoplan_off_reaches_a_dir_with_its_own_when_modified =
       in
       let cfg = config_of_json json in
       Oth.Assert.Eq.bool ~expected:false ~actual:(V1.when_modified cfg).V1.When_modified.autoplan;
-      let dir =
-        Oth.Assert.some
-          ~fail_msg:"Expected a dir named database"
-          (Sln_map.String.find_opt "database" (V1.dirs cfg))
-      in
+      let dir = Oth.Assert.some (Sln_map.String.find_opt "database" (V1.dirs cfg)) in
       let workspaces = Sln_map.String.to_list dir.V1.Dirs.Dir.workspaces in
       ignore (Oth.Assert.List.non_empty workspaces);
       CCList.iter
@@ -2032,7 +2016,6 @@ let test_parameters_alias_every_action_decodes =
           match Sln_map.String.find_opt "debug" (parameters_of_json json).V1.Parameters.aliases with
           | Some a ->
               Oth.Assert.true_
-                ~fail_msg:("the action " ^ action ^ " did not decode")
                 (match a.V1.Parameters.Alias.action with
                 | `Apply -> CCString.equal action "apply"
                 | `Apply_autoapprove -> CCString.equal action "apply-autoapprove"

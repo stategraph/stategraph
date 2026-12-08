@@ -280,14 +280,7 @@ let test =
                        table
                        column));
               let lower = CCString.lowercase_ascii column in
-              Oth.Assert.List.exists
-                ~fail_msg:
-                  (Printf.sprintf
-                     "deny exception %s.%s matches no deny pattern -- remove the pointless entry"
-                     table
-                     column)
-                (fun p -> CCString.mem ~sub:p lower)
-                deny_patterns)
+              Oth.Assert.List.exists (fun p -> CCString.mem ~sub:p lower) deny_patterns)
             deny_exceptions;
           (* The exception is pair-scoped: the same column name under any
              other table must still trip the deny pattern. *)

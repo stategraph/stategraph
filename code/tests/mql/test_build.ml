@@ -132,11 +132,7 @@ let test =
           match Mql.Ast.to_string tree with
           | Error (`Error (_, _, msg)) ->
               Oth.Assert.Eq.string ~expected:"a partition takes no partition clause" ~actual:msg
-          | Ok rendered ->
-              Oth.Assert.true_
-                ~fail_msg:
-                  (Printf.sprintf "a partition of a table rendered a partition clause: %s" rendered)
-                false);
+          | Ok _ -> Oth.Assert.true_ false);
     ]
 
 let () =

@@ -9,7 +9,7 @@ module Q = QCheck2
 module Gen = Sg_caps_gen
 module Scope = Sg_caps_trie_scope
 
-let scope texts = Oth.Assert.ok ~fail_msg:"not a scope" (Scope.of_strings texts)
+let scope texts = Oth.Assert.ok (Scope.of_strings texts)
 
 let reach ~tenants ~states ~addresses =
   Sg_caps_reach.make ~tenants:(scope tenants) ~states:(scope states) ~addresses:(scope addresses)

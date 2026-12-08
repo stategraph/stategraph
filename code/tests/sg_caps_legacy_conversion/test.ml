@@ -108,10 +108,7 @@ let both_actions reach = { New_caps.modified = reach; pulled_in = reach }
    not the shape they are stored in. *)
 let check_conversion_equivalence stored expected =
   let actual = convert stored in
-  Oth.Assert.true_
-    ~fail_msg:
-      (Format.asprintf "@[<v>read:     %a@,expected: %a@]" New_caps.pp actual New_caps.pp expected)
-    (New_caps.equivalent actual expected)
+  Oth.Assert.true_ (New_caps.equivalent actual expected)
 
 let check_allows converted atom = Oth.Assert.true_ (New_caps.authorizes converted atom)
 let check_refuses converted atom = Oth.Assert.not_true (New_caps.authorizes converted atom)

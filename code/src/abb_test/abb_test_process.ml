@@ -23,10 +23,7 @@ module Make (Abb : Abb_intf.S) = struct
         spawn "true" [ "true" ]
         >>= function
         | Error _ -> Oth.Assert.false_ "the child did not start"
-        | Ok t ->
-            Abb.Process.wait t
-            >>| fun exit_code ->
-            Oth_abb.Assert.Exit_code.zero ~fail_msg:"the child must exit 0" exit_code)
+        | Ok t -> Abb.Process.wait t >>| fun exit_code -> Oth_abb.Assert.Exit_code.zero exit_code)
 
   (* The signal the case sends, and the constructor both schedulers must answer for it. SIGUSR1 is
      the one signal whose two encodings differ by more than a sign: libuv reports the platform [10]
@@ -43,10 +40,7 @@ module Make (Abb : Abb_intf.S) = struct
         | Ok t -> (
             Abb.Process.wait t
             >>| function
-            | Exit_code.Signaled signal ->
-                Oth.Assert.true_
-                  ~fail_msg:(Printf.sprintf "the child answered %s" (Signal.show signal))
-                  (Signal.equal signal Signal.SIGUSR1)
+            | Exit_code.Signaled signal -> Oth.Assert.true_ (Signal.equal signal Signal.SIGUSR1)
             | Exit_code.Exited _ | Exit_code.Stopped _ ->
                 Oth.Assert.false_ "the child reported no signal"))
 

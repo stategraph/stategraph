@@ -32,9 +32,6 @@ let () =
     (fails (fun () -> Oth.Assert.List.str_mem ~searched:"d" [ "a"; "b"; "c" ]));
   check "the empty list fails" (fails (fun () -> Oth.Assert.List.str_mem ~searched:"a" []));
   check
-    "a message does not change the answer"
-    (fails (fun () -> Oth.Assert.List.str_mem ~fail_msg:"why" ~searched:"d" [ "a" ]));
-  check
     "an absent string passes str_not_mem"
     (not (fails (fun () -> Oth.Assert.List.str_not_mem ~searched:"d" [ "a"; "b"; "c" ])));
   check
@@ -43,9 +40,6 @@ let () =
   check
     "a member fails str_not_mem"
     (fails (fun () -> Oth.Assert.List.str_not_mem ~searched:"b" [ "a"; "b"; "c" ]));
-  check
-    "a message does not change the answer of str_not_mem"
-    (fails (fun () -> Oth.Assert.List.str_not_mem ~fail_msg:"why" ~searched:"a" [ "a" ]));
 
   let module L = Oth.Assert.String_list in
   L.eq ~expected:[] ~actual:[];
@@ -113,20 +107,15 @@ let () =
     "UUID membership rejects present values"
     (fails (fun () -> U.none_mem ~haystack:[ u1 ] ~needles:[ u1_copy ]));
 
-  (* [decode_base64] is the one assertion that APPENDS [fail_msg] to its built-in reason rather than
-     substituting it, which is what keeps the decoder's own diagnosis of the input. The padding is
-     also not cosmetic: an unpadded or over-padded value is a payload that lost bytes, so it must
-     fail here. The cases below are the reason those two [oth.mli] claims can be read as facts.
-     Fixtures are literals, because the encodings are RFC 4648 and never change. *)
+  (* [decode_base64] reports the decoder's own diagnosis of the input. The padding is not cosmetic:
+     an unpadded or over-padded value is a payload that lost bytes, so it must fail here. The cases
+     below are the reason that [oth.mli] claim can be read as a fact. Fixtures are literals, because
+     the encodings are RFC 4648 and never change. *)
   check "padded base64 decodes" (CCString.equal (Oth.Assert.decode_base64 "aGVsbG8=") "hello");
   (* [decode_base64] returns the bytes it decodes, so the failing cases discard that value to fit
      the [unit]-returning shape of [fails] and [failure_message]. *)
   check "an unpadded input fails" (fails (fun () -> ignore (Oth.Assert.decode_base64 "aGVsbG8")));
   check "over-padding fails" (fails (fun () -> ignore (Oth.Assert.decode_base64 "aGVsbG8==")));
   check "a foreign character fails" (fails (fun () -> ignore (Oth.Assert.decode_base64 "!!!!")));
-  let msg =
-    failure_message (fun () ->
-        ignore (Oth.Assert.decode_base64 ~fail_msg:"the stored result" "aGVsbG8"))
-  in
-  check "the decoder's own reason survives" (CCString.mem ~sub:"Expected padded base64" msg);
-  check "the caller's label is appended" (CCString.mem ~sub:"the stored result" msg)
+  let msg = failure_message (fun () -> ignore (Oth.Assert.decode_base64 "aGVsbG8")) in
+  check "the decoder's own reason survives" (CCString.mem ~sub:"Expected padded base64" msg)

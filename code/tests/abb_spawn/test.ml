@@ -38,7 +38,7 @@ let test_search_of_a_child_environment_without_path =
 
 let test_search_without_a_child_environment =
   Oth.test ~name:"the search without a child environment reads the PATH of this process" (fun _ ->
-      let path = Oth.Assert.some ~fail_msg:"PATH must be set" (Sys.getenv_opt "PATH") in
+      let path = Oth.Assert.some (Sys.getenv_opt "PATH") in
       assert_search
         ~expected:
           {

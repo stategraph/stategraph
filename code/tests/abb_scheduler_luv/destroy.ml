@@ -62,7 +62,7 @@ let test_a_sigterm_ignoring_child_is_killed =
                 ready := Some r)
       in
       assert_determined state;
-      let handle = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      let handle = Oth.Assert.some !child in
       (* The child says when its trap is installed. A fixed sleep would race a loaded machine and let
          the first signal end it, which is the failure this case exists to catch. [select] bounds
          the wait: a child that never speaks must fail the case, not hang the suite. *)
@@ -122,9 +122,9 @@ let test_a_reported_exit_code_survives_the_teardown =
                 Abb.Process.wait handle >>| fun exit_code -> reported := Some exit_code)
       in
       assert_determined state;
-      let handle = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      let handle = Oth.Assert.some !child in
       (match !reported with
-      | Some code -> Oth_abb.Assert.Exit_code.zero ~fail_msg:"the child must exit 0" code
+      | Some code -> Oth_abb.Assert.Exit_code.zero code
       | None -> Oth.Assert.false_ "the child must be waited for");
       Abb.Scheduler.destroy sched;
       match Abb.Future.state (Abb.Process.wait handle) with
@@ -162,7 +162,7 @@ let test_a_spent_budget_still_reaps_a_reported_child =
             | Ok handle -> child := Some (handle, stdin_w, out_r))
       in
       assert_determined state;
-      let handle, stdin_w, out_r = Oth.Assert.some ~fail_msg:"the child must start" !child in
+      let handle, stdin_w, out_r = Oth.Assert.some !child in
       (* The child exits once its stdin closes. Its output ends when it has exited, and its exit code
          is then settled: the [SIGTERM] and the [SIGKILL] of the teardown cannot change it. [select]
          bounds the wait: a child that never exits must fail the case, not hang the suite. *)
