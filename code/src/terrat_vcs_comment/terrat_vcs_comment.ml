@@ -10,14 +10,17 @@ module type S = sig
   type t
   type el [@@deriving ord, show]
   type comment_id [@@deriving ord, show]
+  type rendered
 
   val query_comment_id : t -> el -> (comment_id option, [> `Error ]) result Abb.Future.t
   val query_els_for_comment_id : t -> comment_id -> (el list, [> `Error ]) result Abb.Future.t
   val upsert_comment_id : t -> el list -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
   val delete_comment : t -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
   val minimize_comment : t -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
-  val post_comment : t -> el list -> (comment_id, [> `Error ]) result Abb.Future.t
-  val rendered_length : t -> el list -> int
+  val render : t -> el list -> rendered
+  val post_comment : t -> rendered -> (comment_id, [> `Error ]) result Abb.Future.t
+  val mark : t -> string -> (unit -> 'a Abb.Future.t) -> 'a Abb.Future.t
+  val rendered_length : rendered -> int
   val dirspace : el -> Terrat_dirspace.t
   val strategy : el -> Strategy.t
   val compact : el -> el
@@ -45,8 +48,28 @@ module Make (M : S) = struct
     let compare el1 el2 = Terrat_dirspace.compare (M.dirspace el1) (M.dirspace el2)
   end)
 
+  (* A comment to remove before the new bodies go up: a superseded comment is minimized, and a
+     comment of an element that went away is deleted. *)
+  type removal =
+    | Delete
+    | Minimize
+
+  (* One rendered body with the elements it reports, the two that the tracking row records. *)
+  type body = {
+    els : M.el list;
+    rendered : M.rendered;
+  }
+
+  type step =
+    | Remove of removal * M.comment_id
+    | Post of body
+
+  type plan = step list
+
   let partition_by_strategy els = By_strategy.group els
-  let compact t e = if M.rendered_length t [ e ] < M.max_comment_length then e else M.compact e
+
+  let compact t e =
+    if M.rendered_length (M.render t [ e ]) < M.max_comment_length then e else M.compact e
 
   let find_existing_comments_for_el t els =
     let open Abbs_fc.Infix_result_monad in
@@ -67,26 +90,42 @@ module Make (M : S) = struct
     list
 
   let split_by_size t els =
-    let combine (groups, curr_acc) r =
-      if M.rendered_length t (r :: curr_acc) < M.max_comment_length then (groups, r :: curr_acc)
-      else (CCList.rev curr_acc :: groups, [ r ])
+    let group curr_acc rendered =
+      match rendered with
+      | Some rendered -> { els = CCList.rev curr_acc; rendered }
+      | None ->
+          let els = CCList.rev curr_acc in
+          { els; rendered = M.render t els }
     in
-    let groups, rest = CCList.fold_left combine ([], []) els in
-    CCList.rev (CCList.rev rest :: groups) |> CCList.filter CCFun.(CCList.is_empty %> not)
+    let step (groups, curr_acc, rendered) el =
+      let candidate = M.render t (CCList.rev (el :: curr_acc)) in
+      if CCList.is_empty curr_acc || M.rendered_length candidate < M.max_comment_length then
+        (groups, el :: curr_acc, Some candidate)
+      else (group curr_acc rendered :: groups, [ el ], None)
+    in
+    match CCList.fold_left step ([], [], None) els with
+    | groups, [], _ -> CCList.rev groups
+    | groups, curr_acc, rendered -> CCList.rev (group curr_acc rendered :: groups)
 
-  let fetch_and_apply fn t els =
+  let append_plan t els =
     let open Abbs_fc.Infix_result_monad in
-    let module Alr = Abbs_fc.List_result in
-    find_existing_comments_for_el t els
-    >>= fun cids ->
-    Alr.iter ~f:fn cids
-    >>= fun () ->
-    find_all_els_from t cids
+    M.mark t "COMPACT" (fun () -> Abbs_fc.return_ok (CCList.map (compact t) els))
+    >>= fun compressed ->
+    M.mark t "SORT" (fun () -> Abbs_fc.return_ok (CCList.sort M.compare_el compressed))
+    >>= fun sorted ->
+    M.mark t "SIZE_SPLIT" (fun () -> Abbs_fc.return_ok (split_by_size t sorted))
+    >>| fun split -> CCList.map (fun body -> Post body) split
+
+  let removal_plan removal t els =
+    let open Abbs_fc.Infix_result_monad in
+    M.mark t "ELEMENT_SELECT" (fun () -> find_existing_comments_for_el t els)
+    >>= fun comment_ids ->
+    find_all_els_from t comment_ids
     >>= fun els' ->
     (* Do not confuse "els" with "els'", the first being new changes and the
-       latter being "every element that may be related to the new" stuff. 
+       latter being "every element that may be related to the new" stuff.
 
-       When assembling a new comment we need to make sure we are not forgetting 
+       When assembling a new comment we need to make sure we are not forgetting
        old outputs as well. So even if you do a "terrateam plan dir:tf1", we
        we also need to pull off old plans for 'dir:tf2' and 'dir:tf2' (example)
        and add them back to the new VCS comment. *)
@@ -97,35 +136,37 @@ module Make (M : S) = struct
         og_els
         els'
     in
-    let compressed = El_set.map (compact t) union in
-    let sorted = CCList.sort M.compare_el (El_set.to_list compressed) in
-    let split = split_by_size t sorted in
-    Alr.iter
-      ~f:(fun es -> M.post_comment t es >>= fun new_cid -> M.upsert_comment_id t es new_cid)
-      split
+    M.mark t "COMPACT" (fun () -> Abbs_fc.return_ok (El_set.map (compact t) union))
+    >>= fun compressed ->
+    M.mark t "SORT" (fun () ->
+        Abbs_fc.return_ok (CCList.sort M.compare_el (El_set.to_list compressed)))
+    >>= fun sorted ->
+    M.mark t "SIZE_SPLIT" (fun () -> Abbs_fc.return_ok (split_by_size t sorted))
+    >>| fun split ->
+    CCList.map (fun comment_id -> Remove (removal, comment_id)) comment_ids
+    @ CCList.map (fun body -> Post body) split
 
-  let append t els =
+  let plan_of_group t = function
+    | Strategy.Append, els -> append_plan t els
+    | Strategy.Delete, els -> removal_plan Delete t els
+    | Strategy.Minimize, els -> removal_plan Minimize t els
+
+  let prepare t els =
     let open Abbs_fc.Infix_result_monad in
-    let module Alr = Abbs_fc.List_result in
-    let append_single t els = M.post_comment t els >>= fun cid -> M.upsert_comment_id t els cid in
-    let compressed = CCList.map (compact t) els in
-    let sorted = CCList.sort M.compare_el compressed in
-    let split = split_by_size t sorted in
-    Alr.iter ~f:(append_single t) split
+    match partition_by_strategy els with
+    | [] -> Abbs_fc.return_ok [ Post { els = []; rendered = M.render t [] } ]
+    | groups -> Abbs_fc.List_result.map ~f:(plan_of_group t) groups >>| CCList.flatten
 
-  let delete t els = fetch_and_apply (M.delete_comment t) t els
-  let minimize t els = fetch_and_apply (M.minimize_comment t) t els
+  let apply_step t = function
+    | Remove (Delete, comment_id) -> M.delete_comment t comment_id
+    | Remove (Minimize, comment_id) -> M.minimize_comment t comment_id
+    | Post { els; rendered } ->
+        let open Abbs_fc.Infix_result_monad in
+        M.post_comment t rendered >>= fun comment_id -> M.upsert_comment_id t els comment_id
+
+  let apply t plan = Abbs_fc.List_result.iter ~f:(apply_step t) plan
 
   let run t els =
     let open Abbs_fc.Infix_result_monad in
-    let groups = partition_by_strategy els in
-    match groups with
-    | [] -> M.post_comment t [] >>| fun _ -> ()
-    | _ ->
-        Abbs_fc.List_result.iter
-          ~f:(function
-            | Strategy.Append, els -> append t els
-            | Strategy.Delete, els -> delete t els
-            | Strategy.Minimize, els -> minimize t els)
-          groups
+    prepare t els >>= apply t
 end

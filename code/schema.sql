@@ -1276,7 +1276,8 @@ CREATE TABLE orchestration.github_unified_comments (
     pull_number bigint NOT NULL,
     dirty bigint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    output_details boolean DEFAULT false NOT NULL
+    output_details boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 0 NOT NULL
 );
 
 

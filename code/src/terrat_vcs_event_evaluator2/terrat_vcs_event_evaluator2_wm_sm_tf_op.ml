@@ -16,6 +16,11 @@ struct
   let time_it s l f =
     Abbs_time_it.run (fun time -> Logs.info (fun m -> l m (Builder.log_id s) time)) f
 
+  (* A named step of the pass.  The line shape of a marker is fixed here so that every step of every
+     message reports the same columns. *)
+  let mark s wm_id name f =
+    time_it s (fun m log_id time -> m "%s : %s : wm=%a : time=%f" log_id name Uuidm.pp wm_id time) f
+
   module Bs = Builder.Bs
   module Wm_sm = Terrat_vcs_event_evaluator2_wm_sm.Make (S) (Keys)
   module Wm = Terrat_work_manifest3
@@ -751,11 +756,12 @@ struct
 
   (* A step of the report of a result whose error must not stop the report: it gives [default].
      The output of a result is posted after the server reads the heads and compares the files, and
-     the caller makes a [default] there stale.  The steps after the output only show the result or
-     follow it, and an error there would roll back the stored result with them.  A [`Suspend_eval]
-     is an error here too, because a result never waits for data.  An error of an SQL statement is
-     not kept out this way: PostgreSQL aborts the transaction, thus the next statement fails and the
-     result is handled as an error. *)
+     the caller makes a [default] there stale.  The output and the steps after it only show the
+     result or follow it, and an error there would roll back the stored result with them.  The
+     output is one of them: a comment the forge refuses must not discard the result and the owed mark
+     that the next refresh reads.  A [`Suspend_eval] is an error here too, because a result never
+     waits for data.  An error of an SQL statement is not kept out this way: PostgreSQL aborts the
+     transaction, thus the next statement fails and the result is handled as an error. *)
   let or_default s work_manifest ~what ~default fut =
     let open Abb.Future.Infix_monad in
     fut
@@ -886,9 +892,9 @@ struct
      at the new head (RFD 2356).  The job is only made here, in the evaluation of the result, which
      works on the commit of the work manifest; [run_next_layer] runs it in an evaluation of its own
      that reads the branch again.  A result can be handled twice, thus a job that already has its
-     restart gets no second one.  Two deliveries of one result do not both make a restart: the
-     transaction of each result locks the compute node of the work manifest, thus the second one
-     reads the restart that the first one made. *)
+     restart gets no second one.  Two deliveries of one result do not both make a restart: the pass
+     holds the row of the job before it reads the restarts, thus the second one reads the restart
+     that the first one made. *)
   let restart_drift s { Bs.Fetcher.fetch } =
     let module Tjc = Terrat_job_context in
     let open Irm in
@@ -920,6 +926,8 @@ struct
               parameters;
             } )) -> (
         Builder.run_db s ~f:(fun db ->
+            S.Job_context.Job.lock ~request_id:(Builder.log_id s) db ~job_id
+            >>= fun () ->
             S.Db.query_job_restart ~request_id:(Builder.log_id s) ~job_id db
             >>= fun restart ->
             if CCOption.is_some restart then Abbs_fc.return_ok `Exists
@@ -1183,29 +1191,48 @@ struct
             fetch Keys.job
             >>= fun job ->
             Builder.run_db s ~f:(fun db ->
-                S.Db.query_plan_superseded
-                  ~request_id:(Builder.log_id s)
-                  ~job_id:job.Terrat_job_context.Job.id
-                  ~work_manifest_id:work_manifest.Wm.id
-                  db)
+                mark s work_manifest.Wm.id "SUPERSEDED" (fun () ->
+                    S.Db.query_plan_superseded
+                      ~request_id:(Builder.log_id s)
+                      ~job_id:job.Terrat_job_context.Job.id
+                      ~work_manifest_id:work_manifest.Wm.id
+                      db))
             >>| function
             | true -> `Superseded
             | false -> `Current)
         | P2.Target.Pr _, ([] | _ :: _) | P2.Target.Drift _, _ -> Abbs_fc.return_ok `Current
       in
+      (* Hold the row of the node that performed this work manifest until the pass transaction
+         ends.  Every input of the comment is read before this, and the read that finds the node
+         holds no row, so this is the one shared row the pass takes before it writes.  Nothing is
+         read under the hold. *)
+      let hold_node () =
+        let open Irm in
+        fetch Keys.compute_node
+        >>= function
+        | None -> Abbs_fc.return_ok ()
+        | Some compute_node ->
+            Builder.run_db s ~f:(fun db ->
+                mark s work_manifest.Wm.id "LOCK_WAIT : COMPUTE_NODE" (fun () ->
+                    S.Job_context.Compute_node.lock
+                      ~request_id:(Builder.log_id s)
+                      ~compute_node_id:compute_node.Terrat_job_context.Compute_node.id
+                      db))
+      in
       let publish_output compared decision =
         let open Irm in
-        fetch Keys.matches
+        mark s work_manifest.Wm.id "MATCHES_GATHER" (fun () -> fetch Keys.matches)
         >>= fun matches ->
         fetch Keys.account_status
         >>= fun account_status ->
         (* TODO: HUGE HACK, redo this later *)
         let run =
           let open Irm in
-          Ee2_fc.all3
-            (fetch Keys.client)
-            (fetch Keys.repo_config_with_provenance)
-            (fetch Keys.repo_tree_branch)
+          mark s work_manifest.Wm.id "RENDER_INPUTS" (fun () ->
+              Ee2_fc.all3
+                (fetch Keys.client)
+                (fetch Keys.repo_config_with_provenance)
+                (fetch Keys.repo_tree_branch))
           >>= fun (_client, (_provenance, repo_config), repo_tree) ->
           fetch Keys.dest_branch_name
           >>= fun dest_branch_name ->
@@ -1213,18 +1240,20 @@ struct
           >>= fun branch_name ->
           fetch Keys.repo_index_branch
           >>= fun index ->
-          Abb.Thread.run (fun () ->
-              Terrat_base_repo_config_v1.derive
-                ~ctx:
-                  (Terrat_base_repo_config_v1.Ctx.make
-                     ~dest_branch:(S.Api.Ref.to_string dest_branch_name)
-                     ~branch:(S.Api.Ref.to_string branch_name)
-                     ())
-                ~index
-                ~file_list:repo_tree
-                repo_config)
+          mark s work_manifest.Wm.id "CONFIG_DERIVE" (fun () ->
+              Abb.Thread.run (fun () ->
+                  Terrat_base_repo_config_v1.derive
+                    ~ctx:
+                      (Terrat_base_repo_config_v1.Ctx.make
+                         ~dest_branch:(S.Api.Ref.to_string dest_branch_name)
+                         ~branch:(S.Api.Ref.to_string branch_name)
+                         ())
+                    ~index
+                    ~file_list:repo_tree
+                    repo_config))
           >>= fun repo_config ->
-          Abb.Future.return (Terrat_change_match3.synthesize_config ~index repo_config)
+          mark s work_manifest.Wm.id "SYNTHESIZE" (fun () ->
+              Abb.Future.return (Terrat_change_match3.synthesize_config ~index repo_config))
           >>| fun synthesized_config -> (repo_config, synthesized_config)
         in
         run
@@ -1240,6 +1269,8 @@ struct
         (* TODO: HUGE HACK, redo this later *)
         fetch Keys.publish_comment
         >>= fun publish_comment ->
+        fetch Keys.prepare_classic
+        >>= fun prepare_classic ->
         let is_layered_run =
           CCList.length
             (Terrat_change_match3.apply_layers_of
@@ -1247,6 +1278,44 @@ struct
                (CCList.flatten matches.Keys.Matches.all_matches))
           > 1
         in
+        let tf_op_result2 ~db =
+          {
+            Msg.Tf_op_result2.account_status;
+            config = Builder.State.config s;
+            db;
+            is_layered_run;
+            num_remaining_layers =
+              CCList.length
+                (Terrat_change_match3.apply_layers_of
+                   matches_config
+                   (CCList.flatten matches.Keys.Matches.all_unapplied_matches));
+            repo_config;
+            result;
+            stale =
+              (match decision with
+              | Staleness.Pr_result.Fresh -> None
+              | Staleness.Pr_result.(Stale_files_changed _ | Stale_files_unknown) ->
+                  Some (stale_report ~is_layered_run compared work_manifest decision));
+            synthesized_config;
+            work_manifest;
+          }
+        in
+        (* The classic comment is prepared with no shared row held, so the work the hold does not
+           need runs first. *)
+        Builder.run_db s ~f:(fun db ->
+            time_it
+              s
+              (fun m log_id time ->
+                m
+                  "%s : PREPARE_COMMENT : TF_OP_RESULT2 : wm=%a : time=%f"
+                  log_id
+                  Uuidm.pp
+                  work_manifest.Wm.id
+                  time)
+              (fun () -> publish_comment' prepare_classic (tf_op_result2 ~db)))
+        >>= fun classic ->
+        hold_node ()
+        >>= fun () ->
         Builder.run_db s ~f:(fun db ->
             time_it
               s
@@ -1258,29 +1327,7 @@ struct
                   work_manifest.Wm.id
                   time)
               (fun () ->
-                publish_comment'
-                  publish_comment
-                  (Msg.Tf_op_result2
-                     {
-                       account_status;
-                       config = Builder.State.config s;
-                       db;
-                       is_layered_run;
-                       num_remaining_layers =
-                         CCList.length
-                           (Terrat_change_match3.apply_layers_of
-                              matches_config
-                              (CCList.flatten matches.Keys.Matches.all_unapplied_matches));
-                       result;
-                       repo_config;
-                       stale =
-                         (match decision with
-                         | Staleness.Pr_result.Fresh -> None
-                         | Staleness.Pr_result.(Stale_files_changed _ | Stale_files_unknown) ->
-                             Some (stale_report ~is_layered_run compared work_manifest decision));
-                       synthesized_config;
-                       work_manifest;
-                     })))
+                publish_comment' publish_comment (Msg.Tf_op_result2 (tf_op_result2 ~db, classic))))
       in
       (* Store the state of every dirspace of the pull request at [check_ref].  The states of this
          result decide the dirspaces the run touched.  [Terrat_vcs_event_evaluator2_tasks_base.Kept]
@@ -1368,13 +1415,15 @@ struct
                   work_manifest.Wm.id);
             record_result_heads s fetcher work_manifest >>| fun _ -> ()
         | `Current -> (
-            result_staleness s fetcher work_manifest
+            mark s work_manifest.Wm.id "RESULT_STALENESS" (fun () ->
+                result_staleness s fetcher work_manifest)
             >>= fun (impact, compared) ->
             let decision = Staleness.Pr_result.decide impact in
             (* The refs and the states of the dirspaces come before the comment: the comment of a
                plan or of an apply carries the output of the plans that still count, and the render
                reads that output from the states at the head. *)
-            check_refs fetcher work_manifest ~run_ref:compared.from_ref decision
+            mark s work_manifest.Wm.id "LIVE_HEAD_READS" (fun () ->
+                check_refs fetcher work_manifest ~run_ref:compared.from_ref decision)
             >>= fun (check_ref, stale) ->
             let run =
               if
@@ -1389,41 +1438,49 @@ struct
             (match work_manifest.Wm.target with
               | P2.Target.Pr _ ->
                   or_default s work_manifest ~what:"DIRSPACE_SUMMARIES_ERR" ~default:()
-                  @@ store_dirspace_summaries
-                       s
-                       fetcher
-                       work_manifest
-                       work_manifest_result
-                       ~run
-                       ~decision
-                       ~check_ref
+                  @@ mark s work_manifest.Wm.id "DIRSPACE_SUMMARIES" (fun () ->
+                      store_dirspace_summaries
+                        s
+                        fetcher
+                        work_manifest
+                        work_manifest_result
+                        ~run
+                        ~decision
+                        ~check_ref)
               | P2.Target.Drift _ -> Abbs_fc.return_ok ())
             >>= fun () ->
             (* A drift has no pull request to comment on. *)
             (match work_manifest.Wm.target with
-              | P2.Target.Pr _ -> publish_output compared decision
+              | P2.Target.Pr _ ->
+                  (* The comment is the last thing the run says, and the one step that fails on the
+                     far side.  An error here would roll back the stored result and the owed mark
+                     that the next refresh reads, so it is logged and the report carries on: the
+                     unified comment carries the run, and the mark stays owed. *)
+                  or_default s work_manifest ~what:"PUBLISH_COMMENT_ERR" ~default:()
+                  @@ publish_output compared decision
               | P2.Target.Drift _ -> Abbs_fc.return_ok ())
             >>= fun () ->
-            fetch Keys.repo
-            >>= fun repo ->
-            fetch Keys.create_commit_checks
-            >>= fun create_commit_checks ->
-            fetch Keys.status_checks_enabled
-            >>= fun status_checks_enabled ->
-            fetch Keys.repo_config
-            >>= fun repo_config ->
-            create_op_commit_checks_of_result
-              ~fail_if_set
-              ?stale
-              ~apply_requirements:(Terrat_base_repo_config_v1.apply_requirements repo_config)
-              create_commit_checks
-              status_checks_enabled
-              (Builder.State.config s)
-              work_manifest.Wm.account
-              repo
-              check_ref
-              work_manifest
-              work_manifest_result
+            mark s work_manifest.Wm.id "COMMIT_CHECKS" (fun () ->
+                fetch Keys.repo
+                >>= fun repo ->
+                fetch Keys.create_commit_checks
+                >>= fun create_commit_checks ->
+                fetch Keys.status_checks_enabled
+                >>= fun status_checks_enabled ->
+                fetch Keys.repo_config
+                >>= fun repo_config ->
+                create_op_commit_checks_of_result
+                  ~fail_if_set
+                  ?stale
+                  ~apply_requirements:(Terrat_base_repo_config_v1.apply_requirements repo_config)
+                  create_commit_checks
+                  status_checks_enabled
+                  (Builder.State.config s)
+                  work_manifest.Wm.account
+                  repo
+                  check_ref
+                  work_manifest
+                  work_manifest_result)
             >>= fun () ->
             match work_manifest.Wm.target with
             | P2.Target.Pr _ ->
@@ -1481,99 +1538,103 @@ struct
       let force_fail = not (CCList.is_empty fail_if_set) in
       fetch Keys.job
       >>= fun job ->
-      Builder.run_db s ~f:(fun db ->
-          S.Job_context.Job.set_force_fail
-            ~request_id:(Builder.log_id s)
-            db
-            ~job_id:job.Terrat_job_context.Job.id
-            ~force_fail)
-      >>= fun () ->
-      match result with
-      | Wmr.Work_manifest_tf_operation_result2 result ->
-          let work_manifest_result =
-            let work_manifest_result = S.Work_manifest.result2 result in
-            if force_fail then
-              Terrat_vcs_event_evaluator2_force_fail.force_fail_result work_manifest_result
-            else work_manifest_result
-          in
-          Builder.run_db s ~f:(fun db ->
-              time_it
-                s
-                (fun m log_id time ->
-                  m
-                    "%s : STORE_TF_OPERATION_RESULT2 : wm=%a : time=%f"
-                    log_id
-                    Uuidm.pp
-                    work_manifest.Wm.id
-                    time)
-                (fun () ->
-                  S.Db.store_tf_operation_result2
-                    ~request_id:(Builder.log_id s)
-                    ~force_fail
-                    db
-                    work_manifest.Wm.id
-                    result))
-          >>= fun () ->
-          (* The heads go with the result, for every result that is stored, thus a later
+      (match result with
+        | Wmr.Work_manifest_tf_operation_result2 result ->
+            let work_manifest_result =
+              let work_manifest_result = S.Work_manifest.result2 result in
+              if force_fail then
+                Terrat_vcs_event_evaluator2_force_fail.force_fail_result work_manifest_result
+              else work_manifest_result
+            in
+            Builder.run_db s ~f:(fun db ->
+                time_it
+                  s
+                  (fun m log_id time ->
+                    m
+                      "%s : STORE_TF_OPERATION_RESULT2 : wm=%a : time=%f"
+                      log_id
+                      Uuidm.pp
+                      work_manifest.Wm.id
+                      time)
+                  (fun () ->
+                    S.Db.store_tf_operation_result2
+                      ~request_id:(Builder.log_id s)
+                      ~force_fail
+                      db
+                      work_manifest.Wm.id
+                      result))
+            >>= fun () ->
+            (* The heads go with the result, for every result that is stored, thus a later
              evaluation compares the same commits as this one.  The report records them after it
              posts the output. *)
-          if work_manifest.Wm.state <> Wm.State.Aborted then
-            (* In the case of an abort, we do not report back to the user, we
+            if work_manifest.Wm.state <> Wm.State.Aborted then
+              (* In the case of an abort, we do not report back to the user, we
                 just want to store the results. *)
-            report_result2 ~fail_if_set work_manifest result work_manifest_result s fetcher
-          else record_result_heads s fetcher work_manifest >>| fun _ -> ()
-      | Wmr.Work_manifest_tf_operation_result result ->
-          let open Irm in
-          let work_manifest_result =
-            let work_manifest_result = S.Work_manifest.result result in
-            if force_fail then
-              Terrat_vcs_event_evaluator2_force_fail.force_fail_result work_manifest_result
-            else work_manifest_result
-          in
-          Builder.run_db s ~f:(fun db ->
-              time_it
-                s
-                (fun m log_id time ->
-                  m
-                    "%s : STORE_TF_OPERATION_RESULT : wm=%a : time=%f"
-                    log_id
-                    Uuidm.pp
-                    work_manifest.Wm.id
-                    time)
-                (fun () ->
-                  S.Db.store_tf_operation_result
-                    ~request_id:(Builder.log_id s)
-                    ~force_fail
-                    db
-                    work_manifest.Wm.id
-                    result))
-          >>= fun () ->
-          if work_manifest.Wm.state <> Wm.State.Aborted then
-            fetch Keys.repo
-            >>= fun repo ->
-            fetch Keys.branch_ref
-            >>= fun branch_ref ->
-            fetch Keys.create_commit_checks
-            >>= fun create_commit_checks ->
-            fetch Keys.status_checks_enabled
-            >>= fun status_checks_enabled ->
-            create_op_commit_checks_of_result
-              ~fail_if_set
-              ~apply_requirements:(Terrat_base_repo_config_v1.apply_requirements repo_config)
-              create_commit_checks
-              status_checks_enabled
-              (Builder.State.config s)
-              work_manifest.Wm.account
-              repo
-              branch_ref
-              work_manifest
-              work_manifest_result
-            >>| fun () -> ()
-          else Abbs_fc.return_ok ()
-      | Wmr.Work_manifest_index_result _ -> assert false
-      | Wmr.Work_manifest_build_config_result _ -> assert false
-      | Wmr.Work_manifest_build_result_failure _ -> assert false
-      | Wmr.Work_manifest_build_tree_result _ -> assert false
+              report_result2 ~fail_if_set work_manifest result work_manifest_result s fetcher
+            else record_result_heads s fetcher work_manifest >>| fun _ -> ()
+        | Wmr.Work_manifest_tf_operation_result result ->
+            let open Irm in
+            let work_manifest_result =
+              let work_manifest_result = S.Work_manifest.result result in
+              if force_fail then
+                Terrat_vcs_event_evaluator2_force_fail.force_fail_result work_manifest_result
+              else work_manifest_result
+            in
+            Builder.run_db s ~f:(fun db ->
+                time_it
+                  s
+                  (fun m log_id time ->
+                    m
+                      "%s : STORE_TF_OPERATION_RESULT : wm=%a : time=%f"
+                      log_id
+                      Uuidm.pp
+                      work_manifest.Wm.id
+                      time)
+                  (fun () ->
+                    S.Db.store_tf_operation_result
+                      ~request_id:(Builder.log_id s)
+                      ~force_fail
+                      db
+                      work_manifest.Wm.id
+                      result))
+            >>= fun () ->
+            if work_manifest.Wm.state <> Wm.State.Aborted then
+              fetch Keys.repo
+              >>= fun repo ->
+              fetch Keys.branch_ref
+              >>= fun branch_ref ->
+              fetch Keys.create_commit_checks
+              >>= fun create_commit_checks ->
+              fetch Keys.status_checks_enabled
+              >>= fun status_checks_enabled ->
+              create_op_commit_checks_of_result
+                ~fail_if_set
+                ~apply_requirements:(Terrat_base_repo_config_v1.apply_requirements repo_config)
+                create_commit_checks
+                status_checks_enabled
+                (Builder.State.config s)
+                work_manifest.Wm.account
+                repo
+                branch_ref
+                work_manifest
+                work_manifest_result
+              >>| fun () -> ()
+            else Abbs_fc.return_ok ()
+        | Wmr.Work_manifest_index_result _ -> assert false
+        | Wmr.Work_manifest_build_config_result _ -> assert false
+        | Wmr.Work_manifest_build_result_failure _ -> assert false
+        | Wmr.Work_manifest_build_tree_result _ -> assert false)
+      >>= fun () ->
+      (* The verdict is written at the tail of the pass and not before the store, so the row of
+           the job is written after the holds of the report and not before them.  The value is the
+           one decided above, which the stored row, the checks, the comment and the summary read. *)
+      Builder.run_db s ~f:(fun db ->
+          mark s work_manifest.Wm.id "LOCK_WAIT : JOB_ROW" (fun () ->
+              S.Job_context.Job.set_force_fail
+                ~request_id:(Builder.log_id s)
+                db
+                ~job_id:job.Terrat_job_context.Job.id
+                ~force_fail))
 
     let start ~sha work_manifest s ({ Bs.Fetcher.fetch } as fetcher) =
       let module Tjc = Terrat_job_context in

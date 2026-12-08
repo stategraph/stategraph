@@ -116,6 +116,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/set-cookie": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["auth/set-cookie"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/capabilities": {
         parameters: {
             query?: never;
@@ -1600,22 +1616,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/test/set-cookie": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["test/set-cookie"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/tx/session/create": {
         parameters: {
             query?: never;
@@ -2845,7 +2845,7 @@ export interface components {
                 [key: string]: components["schemas"]["mql-schema-column"];
             };
         };
-        /** @description Whether the server serves the orchestration integration (Terrateam fronted by Stategraph): the orchestration routes, the orchestration tables in MQL and the VCS login flow. Off when STATEGRAPH_ORCHESTRATION_ENABLED is unset. Modelled as an object like the other availabilities so orchestration metadata can be added later. */
+        /** @description Whether the server serves the orchestration integration (Terrateam fronted by Stategraph): the orchestration routes, the orchestration tables in MQL and the VCS login flow. Off when STATEGRAPH_ORCHESTRATION_ENABLED is false or 0. Modelled as an object like the other availabilities so orchestration metadata can be added later. */
         "orchestration-availability": {
             enabled: boolean;
         };
@@ -4423,7 +4423,7 @@ export interface components {
             var_name: string;
             var_refs: string[];
         };
-        /** @description One read of a path by a block of a module body at one call path (RFD 1008 Phase 2, A read). The collector fields are those of Sg_tf_eval_files.File_ref.wire, except the path, which is the path of the file_set that holds the read. */
+        /** @description One read of a path by a block of a module body at one call path (RFD 1008 Phase 2, A read). The collector fields are those of Sg_tf_eval_files.File_ref.Wire.t, except the path, which is the path of the file_set that holds the read. */
         file_read: {
             /** @description The call key of the read (Sg_tf_eval_files.compute_call_key). With the block, it names the use site. */
             call_key: string;
@@ -4752,6 +4752,34 @@ export interface operations {
                 content?: never;
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "auth/set-cookie": {
+        parameters: {
+            query: {
+                /** @description The session token to set as the authentication cookie. */
+                "session-id": string;
+                /** @description An optional application-relative path to redirect to after setting the cookie; omitted to return without redirecting. */
+                redirect?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9303,25 +9331,6 @@ export interface operations {
                 };
             };
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "test/set-cookie": {
-        parameters: {
-            query: {
-                "session-id": string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

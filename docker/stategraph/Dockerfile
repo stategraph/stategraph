@@ -334,6 +334,7 @@ ARG USERNAME
 # dune build runs.
 COPY --chown=${USERNAME}:${USERNAME} ./dune-project ./dune /tmp/mono/
 COPY --chown=${USERNAME}:${USERNAME} ./api_schemas /tmp/mono/api_schemas
+COPY --chown=${USERNAME}:${USERNAME} ./scripts/check_migrations_frozen.sh /tmp/mono/scripts/check_migrations_frozen.sh
 COPY --chown=${USERNAME}:${USERNAME} ./scripts/check_migrations_registered.sh /tmp/mono/scripts/check_migrations_registered.sh
 COPY --chown=${USERNAME}:${USERNAME} ./code/Makefile ./code/dune ./code/dune.stategraph.inc /tmp/mono/code/
 COPY --chown=${USERNAME}:${USERNAME} ./code/src/hermes /tmp/mono/code/src/hermes

@@ -1,7 +1,7 @@
 -- The partition-health metrics of the repo tree tables, for the /metrics endpoint.  One row per
 -- parent table: the number of its partitions, their total disk size, and the disk size of the
--- [_default] partition among them.  The parents live only in the Terrat connection's catalog, so
--- the scan runs there, not through the FDW.  [count(*)] is [int8]; [sum] over [int8] is
+-- [_default] partition among them.  The scan runs on the orchestration pool, whose path names the
+-- schema of the parents.  [count(*)] is [int8]; [sum] over [int8] is
 -- [numeric], so the size sums are cast to [bigint].
 select
     parent.relname as table_name,

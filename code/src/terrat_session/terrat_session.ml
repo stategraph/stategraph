@@ -175,7 +175,7 @@ type err =
   ]
 
 let show_err = function
-  | `No_encryption_keys_err -> "the terrateam database has no encryption keys: run the migrations"
+  | `No_encryption_keys_err -> "the schema orchestration has no encryption keys: run the migrations"
   | #Pgsql_pool.err as err -> Pgsql_pool.show_err err
   | #Pgsql_io.err as err -> Pgsql_io.show_err err
 

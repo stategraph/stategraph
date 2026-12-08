@@ -39,6 +39,14 @@ module S = struct
 
   type comment_id = Api.Comment.Id.t [@@deriving ord, show]
 
+  (* One rendered comment body with the elements it reports.  The length is the length the VCS
+     measures: the body as a JSON string. *)
+  type rendered = {
+    els : el list;
+    body : string;
+    length : int;
+  }
+
   module Cmp = struct
     type t = bool * bool * Terrat_dirspace.t [@@deriving ord]
   end
@@ -68,155 +76,100 @@ module S = struct
     let module N = Terrat_base_repo_config_v1.Notifications in
     N.Summary.enabled (Terrat_base_repo_config_v1.notifications t.repo_config).N.summary
 
-  let post_comment t els =
-    let open Abb.Future.Infix_monad in
+  (* The body of one comment view.  [compacted_dirspaces] names the dirspaces whose step output the
+     comment drops, and [by_scope] is the content it renders. *)
+  let render_body t els ~view ~compacted_dirspaces ~by_scope =
     let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
     (* TODO: Stop using the result, move gates to to t *)
     let gates = t.result.R2.gates in
-    let summary = summary_enabled t in
-    let pull_request_ref = pull_request_ref t in
-    let dirspace_run_urls = dirspace_run_urls t els in
-    let by_dirspace = CCList.map (fun el -> (Scope.Dirspace el.dirspace, el.steps)) els in
-    let by_scope = t.hooks @ by_dirspace in
+    Publisher_tools.create_run_output
+      ?stale:t.stale
+      ~broadcasts:t.broadcasts
+      ~brand:t.brand
+      ~view
+      ~compacted_dirspaces
+      ~summary:(summary_enabled t)
+      ~pull_request_ref:(pull_request_ref t)
+      ~dirspace_run_urls:(dirspace_run_urls t els)
+      ~fail_if_set:t.fail_if_set
+      t.request_id
+      t.account_status
+      t.tier_runs
+      t.config
+      t.is_layered_run
+      t.num_remaining_layers
+      by_scope
+      gates
+      t.work_manifest
+
+  (* Only the elements that are themselves oversized lose their step output. Previously any single
+     oversized element forced the compact view on the whole comment, so a large plan diff on one
+     dirspace erased the error text on every other one (#1540). *)
+  let compacted_dirspaces els =
+    CCList.filter_map (fun { compact; dirspace; _ } -> if compact then Some dirspace else None) els
+
+  let scope_of t els = t.hooks @ CCList.map (fun el -> (Scope.Dirspace el.dirspace, el.steps)) els
+
+  let render t els =
     let compact = CCList.exists (fun { compact; _ } -> compact) els in
-    (* Only the elements that are themselves oversized lose their step output. Previously any single
-       oversized element forced the compact view on the whole comment, so a large plan diff on one
-       dirspace erased the error text on every other one (#1540). *)
-    let compacted_dirspaces =
-      CCList.filter_map
-        (fun { compact; dirspace; _ } -> if compact then Some dirspace else None)
-        els
-    in
     let body =
-      Publisher_tools.create_run_output
-        ?stale:t.stale
-        ~broadcasts:t.broadcasts
-        ~brand:t.brand
+      render_body
+        t
+        els
         ~view:(if compact then `Compact else `Full)
-        ~compacted_dirspaces
-        ~summary
-        ~pull_request_ref
-        ~dirspace_run_urls
-        ~fail_if_set:t.fail_if_set
-        t.request_id
-        t.account_status
-        t.tier_runs
-        t.config
-        t.is_layered_run
-        t.num_remaining_layers
-        by_scope
-        gates
-        t.work_manifest
+        ~compacted_dirspaces:(compacted_dirspaces els)
+        ~by_scope:(scope_of t els)
     in
-    let content_length = CCString.length body in
     Logs.info (fun m ->
-        m "%s : RENDERED_LENGTH %i : COMPACTED %b" t.request_id content_length compact);
+        m "%s : RENDERED_LENGTH %i : COMPACTED %b" t.request_id (CCString.length body) compact);
+    { els; body; length = CCString.length (Yojson.Safe.to_string (`String body)) }
+
+  (* A body the VCS never answered for, or refused for a rate limit, is not a body that is too big,
+     so rendering a smaller one buys nothing but another call timeout or another refusal. *)
+  let post_comment t rendered =
+    let open Abb.Future.Infix_monad in
     let request_id = t.request_id in
-    Api.comment_on_pull_request ~request_id t.client t.pull_request body
+    let post body = Api.comment_on_pull_request ~request_id t.client t.pull_request body in
+    (* A body that the VCS refused for its size is replaced by a smaller one.  The first smaller
+       view compacts every dirspace, and the second one drops the step output as well. *)
+    let post_compact ~by_scope =
+      let body =
+        render_body
+          t
+          rendered.els
+          ~view:`Compact
+          ~compacted_dirspaces:(CCList.map (fun { dirspace; _ } -> dirspace) rendered.els)
+          ~by_scope
+      in
+      Logs.info (fun m ->
+          m "%s : RENDERED_LENGTH %i : COMPACTED true" request_id (CCString.length body));
+      post body
+    in
+    post rendered.body
     >>= function
     | Ok comment_id -> Abbs_fc.return_ok comment_id
-    (* A body the VCS never answered for, or refused for a rate limit, is not a
-       body that is too big, so rendering a smaller one buys nothing but another
-       call timeout or another refusal. *)
     | Error (`Vcs_api_rate_limit_err _ | `Vcs_api_timeout_err _) -> Abbs_fc.return_err `Error
     | Error `Error -> (
-        let body =
-          Publisher_tools.create_run_output
-            ?stale:t.stale
-            ~broadcasts:t.broadcasts
-            ~brand:t.brand
-            ~view:`Compact
-            ~compacted_dirspaces:(CCList.map (fun { dirspace; _ } -> dirspace) els)
-            ~summary
-            ~pull_request_ref
-            ~dirspace_run_urls
-            ~fail_if_set:t.fail_if_set
-            t.request_id
-            t.account_status
-            t.tier_runs
-            t.config
-            t.is_layered_run
-            t.num_remaining_layers
-            by_scope
-            gates
-            t.work_manifest
-        in
-        let content_length = CCString.length body in
-        Logs.info (fun m ->
-            m "%s : RENDERED_LENGTH %i : COMPACTED %b" t.request_id content_length compact);
-        Api.comment_on_pull_request ~request_id t.client t.pull_request body
+        post_compact ~by_scope:(scope_of t rendered.els)
         >>= function
         | Ok comment_id -> Abbs_fc.return_ok comment_id
         | Error (`Vcs_api_rate_limit_err _ | `Vcs_api_timeout_err _) -> Abbs_fc.return_err `Error
-        | Error `Error ->
-            let by_scope = [] in
-            let body =
-              Publisher_tools.create_run_output
-                ?stale:t.stale
-                ~broadcasts:t.broadcasts
-                ~brand:t.brand
-                ~view:`Compact
-                ~compacted_dirspaces:(CCList.map (fun { dirspace; _ } -> dirspace) els)
-                ~summary
-                ~pull_request_ref
-                ~dirspace_run_urls
-                ~fail_if_set:t.fail_if_set
-                t.request_id
-                t.account_status
-                t.tier_runs
-                t.config
-                t.is_layered_run
-                t.num_remaining_layers
-                by_scope
-                gates
-                t.work_manifest
-            in
-            let content_length = CCString.length body in
-            Logs.info (fun m ->
-                m "%s : RENDERED_LENGTH %i : COMPACTED %b" t.request_id content_length compact);
-            Terrat_vcs_api.collapse_call_err (fun () ->
-                Api.comment_on_pull_request ~request_id t.client t.pull_request body))
+        | Error `Error -> Terrat_vcs_api.collapse_call_err (fun () -> post_compact ~by_scope:[]))
 
-  let rendered_length t els =
-    let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
-    let gates = t.result.R2.gates in
-    let summary = summary_enabled t in
-    let pull_request_ref = pull_request_ref t in
-    let dirspace_run_urls = dirspace_run_urls t els in
-    let by_dirspace = CCList.map (fun el -> (Scope.Dirspace el.dirspace, el.steps)) els in
-    let by_scope = t.hooks @ by_dirspace in
-    let compact = CCList.exists (fun { compact; _ } -> compact) els in
-    (* Only the elements that are themselves oversized lose their step output. Previously any single
-       oversized element forced the compact view on the whole comment, so a large plan diff on one
-       dirspace erased the error text on every other one (#1540). *)
-    let compacted_dirspaces =
-      CCList.filter_map
-        (fun { compact; dirspace; _ } -> if compact then Some dirspace else None)
-        els
-    in
-    let body =
-      Publisher_tools.create_run_output
-        ?stale:t.stale
-        ~broadcasts:t.broadcasts
-        ~brand:t.brand
-        ~view:(if compact then `Compact else `Full)
-        ~compacted_dirspaces
-        ~summary
-        ~pull_request_ref
-        ~dirspace_run_urls
-        ~fail_if_set:t.fail_if_set
-        t.request_id
-        t.account_status
-        t.tier_runs
-        t.config
-        t.is_layered_run
-        t.num_remaining_layers
-        by_scope
-        gates
-        t.work_manifest
-    in
-    CCString.length @@ Yojson.Safe.to_string @@ `String body
+  let mark t name f =
+    Abbs_time_it.run
+      (fun time ->
+        Logs.info (fun m ->
+            m
+              "%s : %s : wm=%a : time=%f"
+              t.request_id
+              name
+              Uuidm.pp
+              t.work_manifest.Terrat_work_manifest3.id
+              time))
+      f
 
+  let rendered_length rendered = rendered.length
   let dirspace el = el.dirspace
 
   (* TODO: Remove this once proper GitLab migrations are also merged *)

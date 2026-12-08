@@ -42,6 +42,11 @@ module Make (S : Terrat_vcs_provider2.S) = struct
       (* A failure the user has already been told about.  Publishing anything
          further would be noise, or would fail for the same reason. *)
     | `Silent_failure (* The VCS has no sha for this branch: it was deleted or renamed. *)
+    | `Publish_failure
+      (* A comment did not reach the forge.  It is not [`Silent_failure]: the work the comment
+         reported stands, the transaction that holds it commits, and the user is told on the
+         operation-failed comment surface.  A handler that answers it after attempting the
+         announcement makes it silent for the handlers above it. *)
     | `Branch_not_found_err of string (* A VCS API call failed.  The payload names the call. *)
     | `Vcs_api_err of string (* Gave up after this many work manifests aborted without a result. *)
     | `Compute_aborted_err of int
@@ -587,6 +592,20 @@ module Make (S : Terrat_vcs_provider2.S) = struct
 
   let publish_comment : (msg -> (unit, [ `Error ]) result Abb.Future.t) Key.t =
     Hmap.Key.create "publish_comment"
+
+  (* The payload of the result message, fully applied. *)
+  type tf_op_result2 =
+    ( S.Api.Account.t,
+      S.Db.t,
+      (unit S.Api.Pull_request.t, S.Api.Repo.t) P2.Target.t,
+      S.Api.Config.t )
+    P2.Msg.Tf_op_result2.t
+
+  (* The classic comment of a result, prepared before the publish takes the rows of the result.  The
+     answer carries the connection that applies it. *)
+  let prepare_classic :
+      (tf_op_result2 -> (S.Db.t P2.Classic_comment.t, [ `Error ]) result Abb.Future.t) Key.t =
+    Hmap.Key.create "prepare_classic"
 
   let create_commit_checks :
       (S.Api.Ref.t ->

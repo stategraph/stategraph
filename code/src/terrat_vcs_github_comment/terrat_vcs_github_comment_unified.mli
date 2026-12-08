@@ -1,12 +1,14 @@
 (** GitHub implementation of the unified pull request summary comment.
 
-    The flow has two halves. While a work manifest result is being processed (inside its
-    transaction), {!mark_dirty} bumps the dirty counter of the pull request's tracking row so the
-    refresh is committed atomically with the results. After the transaction commits, {!drain} runs
-    on a fresh connection: it takes an advisory lock so only one publisher runs per pull request,
-    recomputes the state of every dirspace, renders it, updates the tracked comment in place
-    (posting a new one if it disappeared), and clears the dirty counter it observed. If new results
-    arrived while publishing, the counter no longer matches and it retries. *)
+    A publish has a gathering step and an applying step. {!mark_dirty}, called inside a work
+    manifest result's transaction, bumps the generation of the pull request's tracking row, so the
+    promise to render is committed atomically with the results. After the transaction commits,
+    {!drain} makes one attempt at a time: the gathering step reads the deciding state, fetches the
+    token and the brand, and renders the body with no lock, no row write and no external effect,
+    then the applying step takes an advisory lock, re-reads the state under it and either writes the
+    comment and clears the mark or refuses. A refusal means a result marked the comment after the
+    gathering step, so the applying step writes nothing and leaves that mark owed for the publish
+    that owns it. A clear that moves no row means the same. *)
 
 (** The state of one dirspace in the comment. [active] is a run of the dirspace in flight on the
     head, [aborted] an aborted run of it on the head without results, and [summary_state] the state
@@ -51,6 +53,10 @@ val publish_at_start :
   Uuidm.t ->
   (unit, [> `Error ]) result Abb.Future.t
 
+(** One refresh of the unified comment of [work_manifest_id], retried a bounded number of times when
+    a result marks the comment while an attempt runs. Nothing happens when the pull request tracks
+    no unified comment or no result owes a render. Best effort: every failure is logged and
+    consumed, so the owed mark is left for the next drain. *)
 val drain :
   request_id:string ->
   fetch_brand:

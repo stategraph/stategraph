@@ -29,7 +29,7 @@
 -- module is in [body_source] and [body_version].  The foreign key to [hcl] holds
 -- for a block of the root only, through [root_id]; the foreign key to
 -- [tf_module_hcl] holds for a block of a body.  Each row holds its read: the
--- call key and the collector fields of [Sg_tf_eval_files.File_ref.wire].  The
+-- call key and the collector fields of [Sg_tf_eval_files.File_ref.Wire.t].  The
 -- unique key gets the call path, the module and the call key, because one block
 -- reads one path at each call with each of its call sites, and a call whose
 -- source moves reads through a block of another module while the apply removes

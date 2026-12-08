@@ -1,7 +1,7 @@
 (** The terrat config service: the {!Terrat_config.t} that every terrat service runs with and the
-    pool of the terrateam database, {!Terrat_storage.t}, as a service in the manager. Its start
-    reads the config from the Stategraph environment ({!Sgs_terrat_config.create}), creates the pool
-    from it, and settles the GitHub App in the config, which reads the pool.
+    orchestration pool, {!Terrat_storage.t}, as a service in the manager. Its start reads the config
+    from the Stategraph environment ({!Sgs_terrat_config.create}), creates the pool from it, and
+    settles the GitHub App in the config, which reads the pool.
 
     The GitHub App of the environment wins, and it must have a webhook secret that is not empty.
     Without one, the App stored in the database is used and marked loaded; a row that cannot be
@@ -21,5 +21,5 @@ type 'a Sgs_service.ty += Ty : t Sgs_service.ty
 (** The config, with the GitHub App the process runs. *)
 val config : t -> Terrat_config.t
 
-(** The pool of the terrateam database. *)
+(** The orchestration pool. *)
 val storage : t -> Terrat_storage.t

@@ -118,4 +118,20 @@ let () =
   check "over-padding fails" (fails (fun () -> ignore (Oth.Assert.decode_base64 "aGVsbG8==")));
   check "a foreign character fails" (fails (fun () -> ignore (Oth.Assert.decode_base64 "!!!!")));
   let msg = failure_message (fun () -> ignore (Oth.Assert.decode_base64 "aGVsbG8")) in
-  check "the decoder's own reason survives" (CCString.mem ~sub:"Expected padded base64" msg)
+  check "the decoder's own reason survives" (CCString.mem ~sub:"Expected padded base64" msg);
+
+  (* [String.non_empty] is the mirror of [String.empty]; its [fail_msg] is appended to the built-in
+     reason, so the content check of an imported row can carry both the row and the expectation. *)
+  check
+    "a non-empty string passes non_empty"
+    (not (fails (fun () -> Oth.Assert.String.non_empty "a")));
+  check "the empty string fails non_empty" (fails (fun () -> Oth.Assert.String.non_empty ""));
+  check
+    "the failure names the expectation"
+    (CCString.mem
+       ~sub:"Expected string to be non-empty"
+       (failure_message (fun () -> Oth.Assert.String.non_empty "")));
+  check
+    "the caller's label is appended to the reason"
+    (let msg = failure_message (fun () -> Oth.Assert.String.non_empty ~fail_msg:"row content" "") in
+     CCString.mem ~sub:"row content" msg && CCString.mem ~sub:"Expected string to be non-empty" msg)

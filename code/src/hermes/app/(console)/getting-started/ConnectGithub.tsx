@@ -200,8 +200,7 @@ export function ConnectGithub({ onBack, onRepositories, onConnected }: ConnectGi
   // decides. A grant revoked mid-session still lands here, and the list is then
   // unreachable, so the step says so instead of looking empty.
   const [forbidden, setForbidden] = useState(false);
-  // 503 from the list endpoint: the server runs without orchestration, so the
-  // terrateam read FDW this whole path depends on was never built.
+  // 503 from the list endpoint: the server runs without orchestration.
   const [unavailable, setUnavailable] = useState(false);
   // 412 from the self-serve endpoints: the proof is missing, expired, or was
   // minted for another user or tenant, so the handshake has to run again.

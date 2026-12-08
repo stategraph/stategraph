@@ -2,10 +2,10 @@
 
 ## Schema
 
-`code/schema.sql` is the current schema of the Stategraph database: its tables, columns,
-constraints, indexes and functions, as `pg_dump` prints a fresh database migrated to HEAD. Read it to
-learn the schema instead of replaying the migrations in `code/src/sgs_migrations/migrations/`.
-Terrateam's database (`code/src/terrat/migrations/`) has no such file.
+`code/schema.sql` is the current schema of the database: the Stategraph tables in the schema
+`public` and the orchestration tables in the schema `orchestration`, with their columns,
+constraints, indexes and functions, as `pg_dump` prints a fresh database migrated to HEAD.
+Read it to learn the schema instead of replaying the migrations.
 
 When changing the database, check that the change is idiomatic with respect to the existing schema.
 Compare it with the existing tables in `code/schema.sql`: naming (of tables, columns, indexes and
@@ -46,7 +46,9 @@ Files in `code/src/sgs_migrations/migrations/` and updates to `sgs_migrations.ml
     `code/src/terrat/migrations/2026-11-07-add-repo-tree-partitions.sql`.
 - Prefer CHECK constraints over triggers (see `code/src/sgs_migrations/migrations/2026-01-23-add-password-authentication.sql`)
 - No stray semicolons - only use semicolons to terminate statements
-- Are registered by hand in the package's migration module (`sgs_migrations.ml` for `code/src/sgs_migrations`, `terrat_migrations.ml` for `code/src/terrat`). A file without a registration never runs; `dune build @check-migrations` (wired into the `@code/terrat` and `@code/stategraph` aliases and into CI) fails on the drift.
+- Go in `code/src/sgs_migrations/migrations/`, whatever schema they change, and are registered by hand at the end of `migrations` in `sgs_migrations.ml`, after the frozen lists (RFD 3223, "Where a new migration goes"). A file without a registration never runs; `dune build @check-migrations` (wired into the `@code/terrat` and `@code/stategraph` aliases and into CI) fails on the drift.
+  - A migration runs with `search_path = public`. It names an orchestration object with its schema (`alter table orchestration.work_manifests ...`), and may name objects of both schemas.
+  - Never add a migration to `terrat_migrations.ml` or `code/src/terrat/migrations/`: that history is frozen at 4.0.0. An entry appended there lands before the migrations added since, in the one list, and every database migrated by 4.0.0 or later then fails at migrate time with `Consistency_err`. `dune build @check-migrations` fails when a name is added to, removed from, or moved in a frozen list (`scripts/check_migrations_frozen.sh`).
 - Are appended to the end of the registry list. The consistency check compares the recorded names positionally (`code/src/data_mig/data_mig.ml`), so an entry inserted anywhere but last makes every already-upgraded database fail at migrate time with `Consistency_err` and `exit 1`. The date in a file name is a convention no tooling checks: the registry already carries out-of-order dates, so a date-order check cannot land without whitelisting that history.
 - Must parse with MQL. `Sgs_migrations.run_sql` (and `Terrat_migrations.run_sql`)
   read the file with `Mql.Ast.of_string_multi ~features:Mql.Feature.all` and

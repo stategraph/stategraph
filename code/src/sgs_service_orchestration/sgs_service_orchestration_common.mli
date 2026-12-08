@@ -1,9 +1,8 @@
 (** Checks and answers shared by the orchestration endpoints. *)
 
 (** Answer, and log, [503] [ORCHESTRATION_UNAVAILABLE]: with [STATEGRAPH_ORCHESTRATION_ENABLED] off,
-    an orchestration endpoint fails this way instead of erroring on the missing terrateam schema.
-    [src] is the log source, and it defaults to this module's [src]; prefer passing the endpoint's
-    own. *)
+    an orchestration endpoint answers this. [src] is the log source, and it defaults to this
+    module's [src]; prefer passing the endpoint's own. *)
 val respond_orchestration_unavailable :
   ?src:Logs.src -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
 

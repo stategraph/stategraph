@@ -45,7 +45,7 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_USER` | required | Database user |
 | `DB_PASS` | required | Database password |
-| `DB_NAME` | required | Database name. It holds the Stategraph tables in the schema `public` and the Orchestration tables in the schema `orchestration`. `stategraph` in the deployment guides. After a [migration from Terrateam](/docs/admin/self-hosting/migrate-from-terrateam) or an [upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases), `terrateam` by default |
+| `DB_NAME` | required | Database name. It holds the Stategraph tables in the schema `public` and the Orchestration tables in the schema `orchestration`. `stategraph` in the deployment guides. After a [migration from Terrateam](/docs/admin/self-hosting/migrate-from-terrateam), the name of that database, `terrateam` by default. An [upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases) keeps the name |
 | `DB_CONNECT_TIMEOUT` | `120` | Connection timeout in seconds. Orchestration reads it too, same default |
 | `DB_MAX_POOL_SIZE` | `100` | Maximum connections in the pool. Orchestration reads it too |
 | `DB_IDLE_TX_TIMEOUT` | `180s` | Idle-in-transaction timeout. Orchestration reads it too |

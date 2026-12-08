@@ -5,6 +5,7 @@ module Work_set : module type of Terrat_vcs_event_evaluator2_work_set
 module Staleness : module type of Terrat_vcs_event_evaluator2_staleness
 module Repo_tree_gate : module type of Terrat_vcs_event_evaluator2_repo_tree_gate
 module Force_fail : module type of Terrat_vcs_event_evaluator2_force_fail
+module Publish_failure : module type of Terrat_vcs_event_evaluator2_publish_failure
 module Ee2_fc : module type of Terrat_vcs_event_evaluator2_fc
 module Merge_steps : module type of Terrat_vcs_event_evaluator2_merge_steps
 module Status_checks : module type of Terrat_vcs_event_evaluator2_status_checks
@@ -18,6 +19,13 @@ val create_exec : slots:int -> unit -> Exec.t Abb.Future.t
     result of the arm must not wait for the drain and must not carry its error. *)
 val wake_pending_compute :
   drain:(unit -> 'a Abb.Future.t) -> (unit -> 'b Abb.Future.t) -> 'b Abb.Future.t
+
+(** [run_unified_comment_drain drain] runs [drain ()] in a task named [drain-unified-comment] and
+    ignores its outcome. The drain rewrites one unified comment from stored state, so the name
+    groups every drain under one line in a server log. The caller's own result must not wait for the
+    drain and must not carry its error, so the returned future determines when the task starts and
+    not when the drain completes. *)
+val run_unified_comment_drain : (unit -> 'a Abb.Future.t) -> unit Abb.Future.t
 
 module Make (S : Terrat_vcs_provider2.S) : sig
   type err = Terrat_vcs_event_evaluator2_builder.Make(S).err

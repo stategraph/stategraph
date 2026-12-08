@@ -2,6 +2,7 @@ module Api = Terrat_vcs_api_github
 module Tmpl = Terrat_vcs_github_comment_templates.Tmpl
 module Ui = Terrat_vcs_github_comment_ui.Ui
 module Unified = Terrat_vcs_comment_unified
+module Fence = Unified.Fence
 
 let src = Logs.Src.create "vcs_github_comment_unified"
 
@@ -37,7 +38,7 @@ module Sql = struct
 
   let select_unified_comment_state_sql = Mql_sql.read [%blob "sql/select_unified_comment_state.sql"]
 
-  let select_unified_comment_state =
+  let select_unified_comment_state () =
     Pgsql_io.Typed_sql.(
       sql
       //
@@ -64,6 +65,9 @@ module Sql = struct
       //
       (* output_details *)
       Ret.boolean
+      //
+      (* version *)
+      Ret.bigint
       /^ select_unified_comment_state_sql
       /% Var.uuid "work_manifest")
 
@@ -151,7 +155,7 @@ module Sql = struct
       /^ clear_unified_comment_dirty_sql
       /% Var.bigint "repository"
       /% Var.bigint "pull_number"
-      /% Var.bigint "dirty")
+      /% Var.bigint "version")
 
   let try_advisory_lock_sql =
     Mql_sql.read
@@ -228,7 +232,6 @@ module S = struct
     account : Api.Account.t;
     brand : Terrat_brand.t;
     client : Githubc2_abb.t;
-    comment_id : Api.Comment.Id.t option;
     config : Api.Config.t;
     db : Pgsql_io.t;
     output_details : bool;
@@ -290,8 +293,6 @@ module S = struct
            has run for it -- the state a run-start publish leaves every dirspace the run does not
            cover in. *)
         | None, None -> if aborted then St.Failed else St.Pending)
-
-  let query_comment_id t = Abbs_fc.return_ok t.comment_id
 
   let query_els t =
     let open Abb.Future.Infix_monad in
@@ -567,9 +568,77 @@ module S = struct
   let max_comment_length = 65536 / 2
 end
 
+(* One read of the tracking row of the pull request.  The database keeps the comment id as a
+   number and the adapter carries the typed id, so the row function converts it once. *)
+module State = struct
+  type t = {
+    comment_id : Api.Comment.Id.t option;
+    dirty : int64;
+    installation_id : int64;
+    output_details : bool;
+    pull_number : int64;
+    repo_name : string;
+    repo_owner : string;
+    repository : int64;
+    version : int64;
+  }
+
+  let of_row
+      repository
+      pull_number
+      installation_id
+      repo_owner
+      repo_name
+      comment_id
+      dirty
+      output_details
+      version =
+    {
+      comment_id = CCOption.flat_map CCFun.(Int64.to_string %> Api.Comment.Id.of_string) comment_id;
+      dirty;
+      installation_id;
+      output_details;
+      pull_number;
+      repo_name;
+      repo_owner;
+      repository;
+      version;
+    }
+end
+
+(* [None] means the pull request tracks no unified comment. *)
+let retrieve_state db work_manifest_id =
+  let open Abb.Future.Infix_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    db
+    (Sql.select_unified_comment_state ())
+    ~f:State.of_row
+    work_manifest_id
+  >>= function
+  | Ok (state :: _) -> Abb.Future.return (Ok (Some state))
+  | Ok [] -> Abb.Future.return (Ok None)
+  | Error _ as err -> Abb.Future.return err
+
 module Publisher = Unified.Make (S)
 
 let status_of_row = S.status_of_row
+
+(* What one publish attempt carries from its gather to its apply. *)
+module Ready = struct
+  type t = {
+    key : string;
+    version : int64;
+    publisher : S.t;
+    prepared : Publisher.prepared;
+  }
+end
+
+(* [Idle] is a gather that found nothing to render, so its apply writes nothing. *)
+module Gathered = struct
+  type t =
+    | Idle
+    | Ready of Ready.t
+end
 
 let mark_dirty ~request_id ~output_details db work_manifest_id =
   let open Abb.Future.Infix_monad in
@@ -589,113 +658,123 @@ let mark_dirty_if_tracked ~request_id db work_manifest_id =
       Logs.err (fun m -> m "%s : ERROR : %a" request_id Pgsql_io.pp_err err);
       Abbs_fc.return_err `Error
 
-(* One publish attempt against an open transaction on [db].  [lock] is the
-   advisory-lock statement serializing publishers of one pull request: the
-   non-blocking try-lock is used by result drains, where a concurrent
-   publisher (or the next result) covers our dirty mark, and the blocking
-   lock by run-start publishes, which must not skip -- they are what creates
-   the comment before any result comment posts.  Returns [`Skip] when
-   [lock] did not wait and another publisher holds the lock, [`Done] when the
-   comment was published (or there was nothing to do), and [`Race] when the
-   observed dirty counter moved while publishing. *)
-let publish_core ~request_id ~fetch_brand ~lock config db work_manifest_id =
+(* Step one of one publish: the deciding read, the token fetch, the brand fetch and the render.  It
+   takes no lock, writes no row and makes no external call, so a caller can run it outside the
+   transaction that serializes publishers. *)
+let gather ~request_id ~fetch_brand config db work_manifest_id =
   let open Abbs_fc.Infix_result_monad in
-  Pgsql_io.Prepared_stmt.fetch
-    db
-    Sql.select_unified_comment_state
-    ~f:(fun
-        repository
-        pull_number
-        installation_id
-        repo_owner
-        repo_name
-        comment_id
-        dirty
-        output_details
-      ->
-      ( repository,
-        pull_number,
-        installation_id,
-        repo_owner,
-        repo_name,
-        comment_id,
-        dirty,
-        output_details ))
-    work_manifest_id
+  retrieve_state db work_manifest_id
   >>= function
-  | [] | (_, _, _, _, _, _, 0L, _) :: _ -> Abbs_fc.return_ok `Done
-  | ( repository,
-      pull_number,
-      installation_id,
-      repo_owner,
-      repo_name,
-      comment_id,
-      dirty,
-      output_details )
-    :: _ -> (
-      let key = Printf.sprintf "%Ld:%Ld" repository pull_number in
-      Pgsql_io.Prepared_stmt.fetch db lock ~f:CCFun.id key
+  | None -> Abbs_fc.return_ok Gathered.Idle
+  | Some state ->
+      if Int64.compare state.State.dirty 0L <= 0 then
+        (* No result owes a render. *)
+        Abbs_fc.return_ok Gathered.Idle
+      else
+        let account = Api.Account.make (CCInt64.to_int state.State.installation_id) in
+        Api.create_client ~request_id config account db
+        >>= fun client ->
+        Abbs_fc.Result.map_err
+          ~f:(fun (#Terrat_vcs_api.call_err as err) -> err)
+          (fetch_brand
+             client
+             (Api.Repo.make
+                ~id:(CCInt64.to_int state.State.repository)
+                ~name:state.State.repo_name
+                ~owner:state.State.repo_owner
+                ()))
+        >>= fun brand ->
+        let publisher =
+          {
+            S.account;
+            brand;
+            client = Api.Client.to_native client;
+            config;
+            db;
+            output_details = state.State.output_details;
+            pull_number = state.State.pull_number;
+            repo_name = state.State.repo_name;
+            repo_owner = state.State.repo_owner;
+            repository = state.State.repository;
+            request_id;
+            work_manifest_id;
+          }
+        in
+        Publisher.prepare publisher
+        >>= fun prepared ->
+        Abbs_fc.return_ok
+          (Gathered.Ready
+             {
+               Ready.key = Printf.sprintf "%Ld:%Ld" state.State.repository state.State.pull_number;
+               version = state.State.version;
+               publisher;
+               prepared;
+             })
+
+(* Step two of one publish, in the caller's transaction under [lock]: the advisory-lock statement
+   that serializes the publishers of one pull request.  The non-blocking try-lock is used by result
+   drains, where a concurrent publisher or the next result covers our dirty mark, and the blocking
+   lock by run-start publishes, which must not skip.  Returns [`Skip] when [lock] did not wait and
+   another publisher holds it, [`Done] when the comment is written or nothing is owed, and [`Race]
+   when the state moved under us. *)
+let apply ~lock ~gathered db =
+  match gathered with
+  | Gathered.Idle ->
+      (* Nothing to render, so the lock would guard no write. *)
+      Abbs_fc.return_ok `Done
+  | Gathered.Ready ready -> (
+      let open Abbs_fc.Infix_result_monad in
+      Pgsql_io.Prepared_stmt.fetch db lock ~f:CCFun.id ready.Ready.key
       >>= function
       | [ false ] ->
-          (* Another drain is publishing; it will pick up our dirty
-             mark or the next result will. *)
+          (* Another drain is publishing; it will pick up our dirty mark or the next result will. *)
           Abbs_fc.return_ok `Skip
       | _ -> (
-          let account = Api.Account.make (CCInt64.to_int installation_id) in
-          Api.create_client ~request_id config account db
-          >>= fun client ->
-          Abbs_fc.Result.map_err
-            ~f:(fun (#Terrat_vcs_api.call_err as err) -> err)
-            (fetch_brand
-               client
-               (Api.Repo.make ~id:(CCInt64.to_int repository) ~name:repo_name ~owner:repo_owner ()))
-          >>= fun brand ->
-          let t =
-            {
-              S.account;
-              brand;
-              client = Api.Client.to_native client;
-              comment_id =
-                CCOption.flat_map CCFun.(Int64.to_string %> Api.Comment.Id.of_string) comment_id;
-              config;
-              db;
-              output_details;
-              pull_number;
-              repo_name;
-              repo_owner;
-              repository;
-              request_id;
-              work_manifest_id;
-            }
-          in
-          Publisher.run t
-          >>= fun () ->
-          Pgsql_io.Prepared_stmt.fetch
-            db
-            Sql.clear_unified_comment_dirty
-            ~f:CCFun.id
-            repository
-            pull_number
-            dirty
+          retrieve_state db ready.Ready.publisher.S.work_manifest_id
           >>= function
-          | [] -> Abbs_fc.return_ok `Race
-          | _ :: _ -> Abbs_fc.return_ok `Done))
+          | None ->
+              (* The tracking row went away between the gather and the lock. *)
+              Abbs_fc.return_ok `Race
+          | Some locked -> (
+              let locked_mark =
+                { Fence.dirty = locked.State.dirty; version = locked.State.version }
+              in
+              match Fence.decide ~gathered:ready.Ready.version ~locked:locked_mark with
+              | Fence.Refused ->
+                  (* A result marked the comment after the gather, so this publish must not clear
+                     that mark: leave it owed for the publish that owns it. *)
+                  Abbs_fc.return_ok `Race
+              | Fence.Satisfied ->
+                  (* The mark is clear, so this publish owes no render. *)
+                  Abbs_fc.return_ok `Done
+              | Fence.Apply -> (
+                  Publisher.apply
+                    ~comment_id:locked.State.comment_id
+                    ready.Ready.publisher
+                    ready.Ready.prepared
+                  >>= fun () ->
+                  Pgsql_io.Prepared_stmt.fetch
+                    db
+                    Sql.clear_unified_comment_dirty
+                    ~f:CCFun.id
+                    locked.State.repository
+                    locked.State.pull_number
+                    locked.State.version
+                  >>= function
+                  | [] -> Abbs_fc.return_ok `Race
+                  | _ :: _ -> Abbs_fc.return_ok `Done))))
 
-(* One refresh attempt.  Runs in its own transaction on its own connection so
-   the advisory lock and the GitHub API calls never extend a result
-   transaction.  Returns [`Race] when new results marked the comment dirty
-   while we were publishing, in which case the caller retries. *)
+(* One refresh attempt.  The gather runs on the pooled connection with no transaction, so the
+   element query and the brand fetch never hold the publisher lock; only the apply -- the lock, the
+   under-lock re-read, the post and the clear -- runs in a transaction of its own.  Returns [`Race]
+   when the state moved under us, in which case the caller retries. *)
 let refresh ~request_id ~fetch_brand config storage work_manifest_id =
   let open Abb.Future.Infix_monad in
   Pgsql_pool.with_conn storage ~f:(fun db ->
-      Pgsql_io.tx db ~f:(fun () ->
-          publish_core
-            ~request_id
-            ~fetch_brand
-            ~lock:Sql.try_advisory_lock
-            config
-            db
-            work_manifest_id))
+      gather ~request_id ~fetch_brand config db work_manifest_id
+      >>= function
+      | Error _ as err -> Abb.Future.return err
+      | Ok gathered -> Pgsql_io.tx db ~f:(fun () -> apply ~lock:Sql.try_advisory_lock ~gathered db))
   >>= function
   | Ok (`Done | `Skip) -> Abbs_fc.return_ok `Done
   | Ok `Race -> Abbs_fc.return_ok `Race
@@ -738,7 +817,9 @@ let publish_at_start ~request_id ~fetch_brand ~config ~output_details db work_ma
             >>= fun _locked ->
             mark_dirty ~request_id ~output_details db work_manifest_id
             >>= fun () ->
-            publish_core ~request_id ~fetch_brand ~lock:Sql.advisory_lock config db work_manifest_id
+            gather ~request_id ~fetch_brand config db work_manifest_id
+            >>= fun gathered ->
+            apply ~lock:Sql.advisory_lock ~gathered db
             >>= function
             | `Done | `Skip -> Abbs_fc.return_ok ()
             | `Race -> attempt (n - 1)

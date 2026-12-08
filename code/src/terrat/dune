@@ -80,3 +80,21 @@
    %{workspace_root}/scripts/check_migrations_registered.sh
    terrat_migrations.ml
    migrations)))
+
+; Guard: the list `migrations` of terrat_migrations.ml is frozen at release 4.0.0 (RFD
+; 3223). A database that ran 4.0.0 holds its names in this order, and a start
+; refuses a database whose names are not a prefix of the one list.
+
+(rule
+ (alias check-migrations)
+ (deps
+  terrat_migrations.ml
+  terrat_migrations.frozen
+  %{workspace_root}/scripts/check_migrations_frozen.sh)
+ (action
+  (run
+   bash
+   %{workspace_root}/scripts/check_migrations_frozen.sh
+   terrat_migrations.ml
+   migrations
+   terrat_migrations.frozen)))

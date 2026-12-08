@@ -489,6 +489,15 @@ module Work_manifest_stale = struct
   [@@deriving yojson, show, eq]
 end
 
+(* A classic comment that a result carries.  [Hidden] names a run whose configuration shows no
+   classic comment; [Prepared] carries the plan to publish it.  The apply takes the connection, so
+   the prepare and the publish can run in different transactions. *)
+module Classic_comment = struct
+  type 'db t =
+    | Hidden
+    | Prepared of ('db -> (unit, [ `Error ]) result Abb.Future.t)
+end
+
 module Msg = struct
   type access_control_denied =
     [ `All_dirspaces of Terrat_access_control2.R.Deny.t list
@@ -529,6 +538,27 @@ module Msg = struct
           it allows none *)
     ]
   [@@deriving show]
+
+  (* The payload of a result message: everything the classic comment of a result reads. *)
+  module Tf_op_result2 = struct
+    type ('account, 'db, 'target, 'config) t = {
+      account_status : Account_status.t;
+      db : 'db;
+      config : 'config;
+      is_layered_run : bool;
+      num_remaining_layers : int;
+          (* How many rounds the run still needs, counted with [apply_after] as an
+             edge.  A plan layering would say something smaller, because
+             [apply_after] holds an apply back without holding the plan back. *)
+      repo_config : Terrat_base_repo_config_v1.derived Terrat_base_repo_config_v1.t;
+      result : Terrat_api_components_work_manifest_tf_operation_result2.t;
+      stale : Work_manifest_stale.t option;
+          (* The commits of the run moved and its files changed.  The output shows it as a
+             warning.  When no output comment is posted, the warning is posted alone. *)
+      synthesized_config : Terrat_change_match3.Config.t;
+      work_manifest : ('account, 'target) Terrat_work_manifest3.Existing.t;
+    }
+  end
 
   type ('account, 'db, 'pull_request, 'target, 'apply_requirements, 'config) t =
     | Access_control_denied of (string * access_control_denied)
@@ -580,23 +610,7 @@ module Msg = struct
     | Str_template_err of Str_template.err
     | Synthesize_config_err of Terrat_change_match3.synthesize_config_err
     | Tag_query_err of Terrat_tag_query_ast.err
-    | Tf_op_result2 of {
-        account_status : Account_status.t;
-        db : 'db;
-        config : 'config;
-        is_layered_run : bool;
-        num_remaining_layers : int;
-            (* How many rounds the run still needs, counted with [apply_after] as an
-               edge.  A plan layering would say something smaller, because
-               [apply_after] holds an apply back without holding the plan back. *)
-        repo_config : Terrat_base_repo_config_v1.derived Terrat_base_repo_config_v1.t;
-        result : Terrat_api_components_work_manifest_tf_operation_result2.t;
-        stale : Work_manifest_stale.t option;
-            (* The commits of the run moved and its files changed.  The output shows it as a
-               warning.  When no output comment is posted, the warning is posted alone. *)
-        synthesized_config : Terrat_change_match3.Config.t;
-        work_manifest : ('account, 'target) Terrat_work_manifest3.Existing.t;
-      }
+    | Tf_op_result2 of ('account, 'db, 'target, 'config) Tf_op_result2.t * 'db Classic_comment.t
     | Tag_query_dropped_dirspaces of {
         (* The bare command, ["apply"] or ["plan"], with no trigger word in
            front of it.  The trigger word is brand-dependent, so it belongs in
@@ -1374,6 +1388,17 @@ module type Shared = sig
       Msg.t ->
       (unit, [> `Error ]) result Abb.Future.t
 
+    (** Prepare the classic comment of a result: the visibility gate, the render of its bodies and
+        the read of the elements that back them. It writes nothing and calls nothing external, so
+        the caller can run it before it holds the rows that the publish writes under. *)
+    val prepare_classic :
+      request_id:string ->
+      brand:Terrat_brand.t ->
+      Api.Client.t ->
+      'diff Api.Pull_request.t ->
+      (Api.Account.t, Db.t, 'target, Api.Config.t) Msg.Tf_op_result2.t ->
+      (Db.t Classic_comment.t, [> `Error ]) result Abb.Future.t
+
     (** Refresh the unified summary comment of the pull request the given work manifest belongs to,
         if it has been marked dirty. Runs on its own connections after the result transaction
         commits and is best effort: it must log and swallow its errors. *)
@@ -1687,6 +1712,12 @@ module type Shared = sig
         result
         Abb.Future.t
 
+      (** [lock] holds the row of the job until the transaction of the caller ends. It reads
+          nothing: the row is the mutex for the callers that decide one thing from the rows of the
+          job, so each contender reads what the winner committed. *)
+      val lock :
+        request_id:string -> Db.t -> job_id:Uuidm.t -> (unit, [> `Error ]) result Abb.Future.t
+
       (** The job that started the run that [job_id] is a layer of: the job at the head of its chain
           of continuations. A job that continues nothing is its own origin. [None] when no job has
           the id. *)
@@ -1809,6 +1840,16 @@ module type Shared = sig
         compute_node_id:Uuidm.t ->
         Db.t ->
         (Terrat_job_context.Compute_node.t option, [> `Error ]) result Abb.Future.t
+
+      (* Hold the row of the node until the transaction of the caller ends.  It
+         reads nothing: the row is the mutex for the callers that write from what
+         they read of the node, so each contender reads what the winner
+         committed. *)
+      val lock :
+        request_id:string ->
+        compute_node_id:Uuidm.t ->
+        Db.t ->
+        (unit, [> `Error ]) result Abb.Future.t
 
       (* The compute node that owns a work manifest.  The database chooses the id
          of a node, so that id says nothing about the work manifests of the node

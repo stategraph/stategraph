@@ -28,8 +28,8 @@ const SESSION_EXPIRED = "Your session expired. Signing you back in…";
 export type GithubConnectRefusal = "capability" | "orchestration" | null;
 
 /**
- * 503 is the server running without orchestration: the terrateam read FDW this path depends on was
- * never built, so no amount of retrying or re-installing helps. 403 is the capability gate, which
+ * 503 is the server running without orchestration, so no amount of retrying or re-installing
+ * helps. 403 is the capability gate, which
  * answers with no body, so "403 Forbidden" alone would not say which grant is missing.
  *
  * 401 is deliberately neither. It means only "no session" -- it is answered by the session

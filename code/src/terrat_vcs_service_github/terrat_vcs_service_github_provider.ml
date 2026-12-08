@@ -4004,9 +4004,14 @@ end
 module Comment = struct
   module Result = struct
     module Publisher3 = struct
-      module Gcm = Terrat_vcs_comment.Make (Terrat_vcs_github_comment.S)
+      module Tcm = Terrat_vcs_github_comment
+      module Gcm = Terrat_vcs_comment.Make (Tcm.S)
 
-      let post_comment
+      (* The state the render read and the plan to publish.  [apply] rebinds the connection, so the
+         prepare runs before the publish takes the rows of the result. *)
+      type prepared = Tcm.S.t * Gcm.plan
+
+      let prepare
           ~fail_if_set
           request_id
           brand
@@ -4022,7 +4027,6 @@ module Comment = struct
           pull_request
           synthesized_config
           work_manifest =
-        let module Tcm = Terrat_vcs_github_comment in
         let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
         let open Abb.Future.Infix_monad in
         (* The comment is best effort: if we cannot load the tier's runs usage,
@@ -4073,7 +4077,12 @@ module Comment = struct
               | Scope.Run _, _ -> None)
             by_scope
         in
-        Gcm.run t els
+        Gcm.prepare t els
+        >>= function
+        | Ok plan -> Abbs_fc.return_ok (t, plan)
+        | Error _ -> Abbs_fc.return_err `Error
+
+      let apply ~db ((t, plan) : prepared) = Gcm.apply { t with Tcm.S.db } plan
     end
   end
 
@@ -5748,11 +5757,12 @@ module Comment = struct
              "TAG_QUERY_ERR"
              (Tmpl.tag_query_error brand)
              kv
-    | Msg.Tf_op_result2
-        {
-          account_status;
-          config;
+    | Msg.Tf_op_result2 (payload, classic) -> (
+        let open Abb.Future.Infix_monad in
+        let {
+          Msg.Tf_op_result2.account_status;
           db;
+          config;
           is_layered_run;
           num_remaining_layers;
           repo_config;
@@ -5760,23 +5770,28 @@ module Comment = struct
           stale;
           synthesized_config;
           work_manifest;
-        } -> (
-        let open Abb.Future.Infix_monad in
+        } =
+          payload
+        in
         let module V1 = Terrat_base_repo_config_v1 in
         let module N = V1.Notifications in
-        let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
-        let module Wm = Terrat_work_manifest3 in
-        (* The names the comment reports, and the verdict the visibility gate reads, come from one
-           derivation: a run whose parameter set forces it to fail shows the comment a failed run
-           shows. *)
-        let fail_if_set =
-          Terrat_vcs_event_evaluator2.Force_fail.fail_if_set
-            (V1.parameters repo_config)
-            work_manifest.Wm.params
+        let notifications = V1.notifications repo_config in
+        let { N.summary; policies = _; plan = _; apply = _ } = notifications in
+        let { N.Summary.enabled = _; mode; output_details } = summary in
+        let unified =
+          N.Summary.enabled summary
+          &&
+          match mode with
+          | N.Summary.Mode.Pull_request -> true
+          | N.Summary.Mode.Header -> false
         in
         let post_classic () =
-          Result.Publisher3.post_comment
-            ~fail_if_set
+          let module Wm = Terrat_work_manifest3 in
+          Result.Publisher3.prepare
+            ~fail_if_set:
+              (Terrat_vcs_event_evaluator2.Force_fail.fail_if_set
+                 (V1.parameters repo_config)
+                 work_manifest.Wm.params)
             request_id
             brand
             account_status
@@ -5792,71 +5807,30 @@ module Comment = struct
             synthesized_config
             work_manifest
           >>= function
-          | Ok cid -> Abbs_fc.return_ok cid
+          | Ok prepared -> Result.Publisher3.apply ~db prepared
           | Error _ -> Abbs_fc.return_err `Error
         in
-        let notifications = V1.notifications repo_config in
-        let { N.summary; policies = _; plan = _; apply = _ } = notifications in
-        let { N.Summary.enabled = _; mode; output_details } = summary in
-        let unified =
-          N.Summary.enabled summary
-          &&
-          match mode with
-          | N.Summary.Mode.Pull_request -> true
-          | N.Summary.Mode.Header -> false
+        (* A run whose configuration shows no classic comment leaves the stale warning as its only
+           output. *)
+        let post_carried () =
+          match classic with
+          | Terrat_vcs_provider2.Classic_comment.Prepared apply -> (
+              apply db
+              >>= function
+              | Ok () -> Abbs_fc.return_ok ()
+              | Error `Error -> Abbs_fc.return_err `Error)
+          | Terrat_vcs_provider2.Classic_comment.Hidden ->
+              Abbs_fc.Infix_result_monad.when_some stale publish_stale
         in
-        (* The run's [visible_on] setting decides whether the classic comment
-           posts, whatever the summary is set to: the two are configured
-           independently, so a repository with no summary at all can hide a
-           comment.  Gates and access control denials have no other surface, so
-           results carrying them always post the classic comment. *)
-        let run =
-          match CCList.last_opt work_manifest.Wm.steps with
-          | Some (Wm.Step.Apply | Wm.Step.Unsafe_apply) -> `Apply
-          | None | Some (Wm.Step.Build_config | Wm.Step.Build_tree | Wm.Step.Index | Wm.Step.Plan)
-            -> `Plan
-        in
-        (* Overall success of the result's steps, the same rule the comment
-           renderers use: a step succeeds unless it failed and was not marked
-           ignore_errors. *)
-        let success = CCList.is_empty fail_if_set && Scope.steps_success result.R2.steps in
-        (* A plan step whose payload carries no [has_changes] counts as having changes. *)
-        let module O = Terrat_api_components.Workflow_step_output in
-        let has_changes =
-          CCList.exists
-            (fun { O.step; payload; success = _; ignore_errors = _; scope = _ } ->
-              match step with
-              | "tf/plan" | "pulumi/plan" | "custom/plan" | "fly/plan" | "stategraph/plan" -> (
-                  match O.Payload.to_yojson payload with
-                  | `Assoc fields -> (
-                      match Sln_list.String.assoc_opt "has_changes" fields with
-                      | Some (`Bool has_changes) -> has_changes
-                      | _ -> true)
-                  | _ -> true)
-              | _ -> false)
-            result.R2.steps
-        in
-        let gates_or_denials =
-          (match result.R2.gates with
-            | Some (_ :: _) -> true
-            | None | Some [] -> false)
-          || not (CCList.is_empty work_manifest.Wm.denied_dirspaces)
-        in
-        (* A stale result whose output is hidden gets its stale warning as a comment of its own. *)
-        let post_classic_if_visible () =
-          if N.classic_comment_visible notifications ~run ~success ~has_changes ~gates_or_denials
-          then post_classic ()
-          else Abbs_fc.Infix_result_monad.when_some stale publish_stale
-        in
-        if not unified then post_classic_if_visible ()
+        if not unified then post_carried ()
         else
           Terrat_vcs_github_comment_unified.mark_dirty
             ~request_id
             ~output_details:output_details.N.Summary.Output_details.enabled
             db
-            work_manifest.Wm.id
+            work_manifest.Terrat_work_manifest3.id
           >>= function
-          | Ok () -> post_classic_if_visible ()
+          | Ok () -> post_carried ()
           | Error `Error ->
               (* If the refresh cannot be tracked, fall back to the classic
                  comment rather than losing the output entirely. *)
@@ -5961,6 +5935,99 @@ module Comment = struct
         Abbs_fc.return_ok ()
     | Error `Error -> Abbs_fc.return_err `Error
 
+  (* The classic comment of a result: the visibility gate and the render of its bodies.  Neither
+     writes nor calls out, so a caller may run them before the publish holds the rows of the
+     result. *)
+  let prepare_classic ~request_id ~brand client pull_request payload =
+    let module V1 = Terrat_base_repo_config_v1 in
+    let module N = V1.Notifications in
+    let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
+    let module Wm = Terrat_work_manifest3 in
+    let {
+      Terrat_vcs_provider2.Msg.Tf_op_result2.account_status;
+      config;
+      db;
+      is_layered_run;
+      num_remaining_layers;
+      repo_config;
+      result;
+      stale;
+      synthesized_config;
+      work_manifest;
+    } =
+      payload
+    in
+    let notifications = V1.notifications repo_config in
+    (* The names the comment reports, and the verdict the visibility gate reads, come from one
+       derivation: a run whose parameter set forces it to fail shows the comment a failed run
+       shows. *)
+    let fail_if_set =
+      Terrat_vcs_event_evaluator2.Force_fail.fail_if_set
+        (V1.parameters repo_config)
+        work_manifest.Wm.params
+    in
+    (* The run's [visible_on] setting decides whether the classic comment posts, whatever the
+       summary is set to: the two are configured independently, so a repository with no summary at
+       all can hide a comment.  Gates and access control denials have no other surface, so results
+       carrying them always post the classic comment. *)
+    let run =
+      match CCList.last_opt work_manifest.Wm.steps with
+      | Some (Wm.Step.Apply | Wm.Step.Unsafe_apply) -> `Apply
+      | None | Some (Wm.Step.Build_config | Wm.Step.Build_tree | Wm.Step.Index | Wm.Step.Plan) ->
+          `Plan
+    in
+    (* Overall success of the result's steps, the same rule the comment renderers use: a step
+       succeeds unless it failed and was not marked ignore_errors. *)
+    let success = CCList.is_empty fail_if_set && Scope.steps_success result.R2.steps in
+    (* A plan step whose payload carries no [has_changes] counts as having changes. *)
+    let module O = Terrat_api_components.Workflow_step_output in
+    let has_changes =
+      CCList.exists
+        (fun { O.step; payload; success = _; ignore_errors = _; scope = _ } ->
+          match step with
+          | "tf/plan" | "pulumi/plan" | "custom/plan" | "fly/plan" | "stategraph/plan" -> (
+              match O.Payload.to_yojson payload with
+              | `Assoc fields -> (
+                  match Sln_list.String.assoc_opt "has_changes" fields with
+                  | Some (`Bool has_changes) -> has_changes
+                  | _ -> true)
+              | _ -> true)
+          | _ -> false)
+        result.R2.steps
+    in
+    let gates_or_denials =
+      (match result.R2.gates with
+        | Some (_ :: _) -> true
+        | None | Some [] -> false)
+      || not (CCList.is_empty work_manifest.Wm.denied_dirspaces)
+    in
+    if not (N.classic_comment_visible notifications ~run ~success ~has_changes ~gates_or_denials)
+    then Abbs_fc.return_ok Terrat_vcs_provider2.Classic_comment.Hidden
+    else
+      let open Abb.Future.Infix_monad in
+      Result.Publisher3.prepare
+        ~fail_if_set
+        request_id
+        brand
+        account_status
+        config
+        client
+        db
+        is_layered_run
+        num_remaining_layers
+        repo_config
+        result
+        stale
+        pull_request
+        synthesized_config
+        work_manifest
+      >>= function
+      | Ok prepared ->
+          Abbs_fc.return_ok
+            (Terrat_vcs_provider2.Classic_comment.Prepared
+               (fun db -> Result.Publisher3.apply ~db prepared))
+      | Error _ -> Abbs_fc.return_err `Error
+
   let drain_unified_comment ~request_id ~fetch_brand config storage work_manifest_id =
     Terrat_vcs_github_comment_unified.drain ~request_id ~fetch_brand config storage work_manifest_id
 
@@ -6057,13 +6124,16 @@ module Repo_config = struct
       end)
 
   let fetch_brand ~request_id client repo =
-    Brand.fetch
-      ~request_id
-      ~fetch_branch_sha:(Api.fetch_branch_sha_cached ~request_id)
-      ~config_brand:(Terrat_vcs_service_github_repo_config.fetch_config_brand ~request_id)
-      ~centralized:Brand.no_centralized
-      client
-      repo
+    Abbs_time_it.run
+      (fun time -> Logs.info (fun m -> m "%s : BRAND_FETCH : time=%f" request_id time))
+      (fun () ->
+        Brand.fetch
+          ~request_id
+          ~fetch_branch_sha:(Api.fetch_branch_sha_cached ~request_id)
+          ~config_brand:(Terrat_vcs_service_github_repo_config.fetch_config_brand ~request_id)
+          ~centralized:Brand.no_centralized
+          client
+          repo)
 
   let fetch_with_provenance ?system_defaults ?built_config request_id client repo ref_ =
     let module V1 = Terrat_base_repo_config_v1 in
@@ -7460,6 +7530,17 @@ module Job_context = struct
         /% Var.ud (Var.option (Var.text "initiator")) (CCOption.map string_of_initiator)
         /% Var.option (Var.uuid "continuation_of"))
 
+    let lock_job_sql = Mql_sql.read [%blob "sql/lock_job.sql"]
+
+    let lock_job =
+      Pgsql_io.Typed_sql.(
+        sql
+        //
+        (* id *)
+        Ret.uuid
+        /^ lock_job_sql
+        /% Var.uuid "job_id")
+
     let select_job_origin_sql = Mql_sql.read [%blob "sql/select_job_origin.sql"]
 
     let select_job_origin =
@@ -7893,6 +7974,19 @@ module Job_context = struct
           Logs.err (fun m -> m "%s : JOB : CREATE : %a" request_id Pgsql_io.pp_err err);
           Abbs_fc.return_err `Error
 
+    (* Hold the row of the job until the transaction of the caller ends.  A
+       caller that decides one thing from the rows of the job reads under this
+       hold, so two callers do not both decide from the state before the other's
+       write.  Nothing is read under it. *)
+    let lock ~request_id db ~job_id =
+      let open Abb.Future.Infix_monad in
+      Pgsql_io.Prepared_stmt.fetch db Sql.lock_job ~f:CCFun.id job_id
+      >>= function
+      | Ok _ -> Abbs_fc.return_ok ()
+      | Error (#Pgsql_io.err as err) ->
+          Logs.err (fun m -> m "%s : JOB : LOCK : %a" request_id Pgsql_io.pp_err err);
+          Abbs_fc.return_err `Error
+
     let query ~request_id db ~job_id =
       let run =
         let open Abbs_fc.Infix_result_monad in
@@ -8160,6 +8254,22 @@ module Job_context = struct
       | Ok (compute_node :: _) -> Abbs_fc.return_ok (Some compute_node)
       | Error (#Pgsql_io.err as err) ->
           Logs.err (fun m -> m "%s : COMPUTE_NODE : CREATE : %a" request_id Pgsql_io.pp_err err);
+          Abbs_fc.return_err `Error
+
+    (* Hold the row of the node until the transaction of the caller ends.  The
+       read that finds a node holds no row, so a caller that writes from what it
+       read of the node takes this hold first.  Nothing is read under it. *)
+    let lock ~request_id ~compute_node_id db =
+      let open Abb.Future.Infix_monad in
+      Pgsql_io.Prepared_stmt.fetch
+        db
+        (Sql.select_compute_node ())
+        ~f:(fun id _state _capabilities _created_at _updated_at -> id)
+        compute_node_id
+      >>= function
+      | Ok _ -> Abbs_fc.return_ok ()
+      | Error (#Pgsql_io.err as err) ->
+          Logs.err (fun m -> m "%s : COMPUTE_NODE : LOCK : %a" request_id Pgsql_io.pp_err err);
           Abbs_fc.return_err `Error
 
     let query_by_work_manifest ~request_id ~work_manifest_id db =

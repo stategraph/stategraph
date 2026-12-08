@@ -3331,14 +3331,17 @@ struct
              [`Suspend_eval]/[`Rerun] are not failures but must not complete: completing
              aborts the job's live work manifests. [`Silent_failure] must not complete
              either -- the verdict was reached and the comment did not land, so a later
-             event has to publish it. *)
+             event has to publish it.  [`Publish_failure] does not complete for the same
+             reason: the announcement was attempted and did not land, thus the owed mark
+             waits for the drain. *)
           let complete_when_nothing_to_do (err : Builder.err) =
             match err with
             | `Noop ->
                 let open Irm in
                 fetch Keys.job
                 >>= fun job -> Builder.run_db s ~f:(fun db -> write_end_state s job db)
-            | `Suspend_eval _ | `Rerun _ | `Silent_failure -> Abbs_fc.return_ok ()
+            | `Suspend_eval _ | `Rerun _ | `Silent_failure | `Publish_failure ->
+                Abbs_fc.return_ok ()
             | #Terrat_base_repo_config_v1.of_version_1_err
             | #Terrat_change_match3.synthesize_config_err
             | #Str_template.err
@@ -3415,7 +3418,9 @@ struct
                 ~default:(Abbs_fc.return_ok ())
                 maybe_publish_msg
                 (Tasks_base.msg_of_err err)
-              >>= fun _ -> complete_when_nothing_to_do err >>= fun _ -> Abbs_fc.return_err err)
+              >>= fun _ ->
+              complete_when_nothing_to_do err
+              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
 
     let eval_work_manifest_failure =
       let module Wm = Terrat_work_manifest3 in

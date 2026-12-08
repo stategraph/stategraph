@@ -314,7 +314,7 @@ module Account = struct
                   let open Abb.Future.Infix_monad in
                   Sgs_user_session.Session.to_token ~key session
                   >>= fun token ->
-                  if url then Printf.printf "/api/v1/test/set-cookie?session-id=%s\n" token
+                  if url then Printf.printf "/api/v1/auth/set-cookie?session-id=%s\n" token
                   else Printf.printf "%s\n" token;
                   Abbs_fc.return_ok 0))
         in

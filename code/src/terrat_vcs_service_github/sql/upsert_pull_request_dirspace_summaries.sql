@@ -48,7 +48,8 @@ stored as (
   returning 1
 )
 update github_unified_comments as guc
-set dirty = guc.dirty + 1
+set dirty = guc.dirty + 1,
+    version = guc.version + 1
 from context as c
 where guc.repository = c.repository
   and guc.pull_number = c.pull_number

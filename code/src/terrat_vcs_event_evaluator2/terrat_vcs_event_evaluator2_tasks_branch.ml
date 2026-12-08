@@ -237,6 +237,11 @@ struct
     let publish_comment =
       run ~name:"publish_comment" (fun _ _ -> Abbs_fc.return_ok (fun _ -> Abbs_fc.return_ok ()))
 
+    (* A branch run comments on no pull request, so it prepares no classic comment. *)
+    let prepare_classic =
+      run ~name:"prepare_classic" (fun _ _ ->
+          Abbs_fc.return_ok (fun _ -> Abbs_fc.return_ok P2.Classic_comment.Hidden))
+
     (* The branch flow publishes the setup checks: a push that does the work must say so.  The
        plan and apply checks keep their own gate ([status_checks_enabled]), so the writer itself
        stays generic. *)
@@ -320,6 +325,7 @@ struct
     |> Hmap.add (coerce Keys.dirspace_outputs) Tasks.dirspace_outputs
     |> Hmap.add (coerce Keys.intra_pr_selection) Tasks.intra_pr_selection
     |> Hmap.add (coerce Keys.out_of_change_applies) Tasks.out_of_change_applies
+    |> Hmap.add (coerce Keys.prepare_classic) Tasks.prepare_classic
     |> Hmap.add (coerce Keys.publish_comment) Tasks.publish_comment
     |> Hmap.add (coerce Keys.working_branch_name) Tasks.working_branch_name
     |> Hmap.add (coerce Keys.working_branch_ref) Tasks.working_branch_ref

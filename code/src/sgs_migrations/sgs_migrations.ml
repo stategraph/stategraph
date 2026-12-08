@@ -552,7 +552,7 @@ let stategraph_migrations =
     ( "quote-foreach-index-keys",
       run_sql [%blob "./migrations/2026-08-11-quote-foreach-index-keys.sql"] );
     (* Terrateam VCS installation -> tenant mapping: the anchor for tenant-scoping MQL reads of
-       terrateam tables over the FDW bridge. *)
+       the orchestration tables. *)
     ( "add-tenant-vcs-installations",
       run_sql [%blob "./migrations/2026-08-09-add-tenant-vcs-installations.sql"] );
     (* A collected file's on-disk permission bits. [archive_file] hashes each zip member's mode along
@@ -793,6 +793,8 @@ let migrations =
       ( "pin-orchestration-trigger-search-path",
         run_sql [%blob "./migrations/2026-11-16-pin-orchestration-trigger-search-path.sql"] );
       ("drop-terrateam-admin", run_sql [%blob "./migrations/2026-11-16-drop-terrateam-admin.sql"]);
+      ( "add-unified-comment-version",
+        run_sql [%blob "./migrations/2026-12-04-add-unified-comment-version.sql"] );
     ]
 
 let names = CCList.map fst migrations
