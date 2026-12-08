@@ -11,12 +11,19 @@ module Make
     Builder.Bs.Fetcher.t ->
     ('v, Builder.err) result Abb.Future.t
 
-  (** Publish a comment, turning a publish failure into [`Silent_failure] so that error handlers do
-      not answer a failed publish by publishing again. *)
+  (** Publish a comment, naming a failure as [`Publish_failure] so that the handler above can tell
+      the user that the comment, and not the evaluation, is what failed. The success value passes
+      through unchanged, so the seam stays polymorphic in it: the classic prepare that routes
+      through this seam answers a [Classic_comment.t], not [unit]. *)
   val publish_comment' :
-    ('msg -> (unit, [ `Error ]) result Abb.Future.t) ->
+    ('msg -> ('a, [ `Error ]) result Abb.Future.t) ->
     'msg ->
-    (unit, [> `Silent_failure ]) result Abb.Future.t
+    ('a, [> `Publish_failure ]) result Abb.Future.t
+
+  (** The error a handler answers once it has tried to publish what {!msg_of_err} says about [err]:
+      [`Silent_failure] for a failed publish, whose announcement was just attempted, so a handler
+      above does not announce it again. *)
+  val announced : Builder.err -> Builder.err
 
   (** Create commit checks, skipping the call entirely when there is nothing to create so that the
       commit checks are not dirtied. *)

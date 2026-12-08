@@ -168,6 +168,7 @@ end
 
 module Comment = struct
   let publish_comment ~request_id ~brand client user pull_request msg = raise (Failure "nyi")
+  let prepare_classic ~request_id ~brand client pull_request payload = raise (Failure "nyi")
 
   let drain_unified_comment ~request_id ~fetch_brand config storage work_manifest_id =
     raise (Failure "nyi")
@@ -291,6 +292,7 @@ module Job_context = struct
   module Job = struct
     let create ~request_id ?continuation_of db type_ context initiator = raise (Failure "nyi")
     let query ~request_id db ~job_id = raise (Failure "nyi")
+    let lock ~request_id:_ _db ~job_id:_ = raise (Failure "nyi")
     let query_origin ~request_id db ~job_id () = raise (Failure "nyi")
     let query_all_by_context_id ~request_id db ~context_id () = raise (Failure "nyi")
     let query_pending_by_context_id ~request_id db ~context_id () = raise (Failure "nyi")
@@ -307,6 +309,7 @@ module Job_context = struct
   module Compute_node = struct
     let create ~request_id ~capabilities db = raise (Failure "nyi")
     let query ~request_id ~compute_node_id db = raise (Failure "nyi")
+    let lock ~request_id:_ ~compute_node_id:_ _db = raise (Failure "nyi")
     let query_by_work_manifest ~request_id ~work_manifest_id db = raise (Failure "nyi")
     let query_work ~request_id ~compute_node_id db = raise (Failure "nyi")
     let update_state ~request_id ~compute_node_id db state = raise (Failure "nyi")

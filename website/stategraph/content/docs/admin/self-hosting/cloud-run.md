@@ -378,7 +378,20 @@ Cloud Run moves traffic to the new revision when its startup probe passes. See [
 
 ### Upgrade from two databases
 
-A service that ran Orchestration on an earlier release has a second database, `terrateam`, on the Cloud SQL instance. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the Stategraph database, and keeps running on it. Cloud Run starts the new revision while the old one still runs, so stop the instances of the old revision before the new one starts. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
+A service that ran Orchestration on an earlier release has a second database, `terrateam`, on the Cloud SQL instance. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the Stategraph database, and keeps running on it. Cloud Run starts the new revision while the old one still runs, so stop the service before the upgrade:
+
+```bash
+gcloud run services update stategraph --region="$REGION" --scaling=0
+gcloud run services describe stategraph --region="$REGION"
+```
+
+`describe` shows `Scaling: Manual (Instances: 0)`. Requests that are in progress complete, and new requests fail. In the Cloud console, **Cloud Run > stategraph > Metrics** shows the instance count, a few minutes late. When it is 0, deploy the new image. When the new revision serves the traffic, return to automatic scaling:
+
+```bash
+gcloud run services update stategraph --region="$REGION" --scaling=auto
+```
+
+See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 
 ## Monitoring
 

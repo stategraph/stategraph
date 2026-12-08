@@ -111,6 +111,12 @@ struct
           pull_request
           msg)
 
+  (* The classic comment is prepared outside the hold of the result's publish, so the gate, the
+     render and the read of the elements run before the shared rows are taken. *)
+  let prepare_classic s client brand pull_request payload =
+    Terrat_vcs_api.collapse_call_err (fun () ->
+        S.Comment.prepare_classic ~request_id:(Builder.log_id s) ~brand client pull_request payload)
+
   let query_pull_request_out_of_change_applies s db pull_request =
     time_it
       s
@@ -481,6 +487,20 @@ struct
           fetch Keys.pull_request
           >>= fun pull_request ->
           fetch Keys.user >>| fun user -> fun msg -> publish_comment s client user pull_request msg)
+
+    let prepare_classic =
+      run ~name:"prepare_classic" (fun s { Bs.Fetcher.fetch } ->
+          let open Irm in
+          fetch Keys.client
+          >>= fun client ->
+          fetch Keys.pull_request
+          >>= fun pull_request ->
+          Terrat_vcs_api.collapse_call_err (fun () ->
+              S.Repo_config.fetch_brand
+                ~request_id:(Builder.log_id s)
+                client
+                (S.Api.Pull_request.repo pull_request))
+          >>| fun brand -> fun payload -> prepare_classic s client brand pull_request payload)
 
     let commit_checks =
       run ~name:"commit_checks" (fun s { Bs.Fetcher.fetch } ->
@@ -2446,7 +2466,7 @@ struct
                 ~default:(Abbs_fc.return_ok ())
                 maybe_publish_msg
                 (Tasks_base.msg_of_err err)
-              >>= fun _ -> Abbs_fc.return_err err)
+              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
 
     let can_run_apply =
       run ~name:"can_run_apply" (fun s { Bs.Fetcher.fetch } ->
@@ -2503,7 +2523,7 @@ struct
                 ~default:(Abbs_fc.return_ok ())
                 maybe_publish_msg
                 (Tasks_base.msg_of_err err)
-              >>= fun _ -> Abbs_fc.return_err err)
+              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
 
     let get_context_for_pull_request =
       run ~name:"get_context_for_pull_request" (fun s { Bs.Fetcher.fetch } ->
@@ -2626,7 +2646,9 @@ struct
                 eval
                 >>= function
                 | Ok _ as r -> Abb.Future.return r
-                | Error err -> maybe_publish_err err >>= fun _ -> Abb.Future.return (Error err)))
+                | Error err ->
+                    maybe_publish_err err
+                    >>= fun _ -> Abb.Future.return (Error (Tasks_base.announced err))))
           >>= fun job_type ->
           match job_type with
           | Some job_type ->
@@ -2951,6 +2973,7 @@ struct
     |> Hmap.add (coerce Keys.dirspace_outputs) Tasks.dirspace_outputs
     |> Hmap.add (coerce Keys.intra_pr_selection) Tasks.intra_pr_selection
     |> Hmap.add (coerce Keys.out_of_change_applies) Tasks.out_of_change_applies
+    |> Hmap.add (coerce Keys.prepare_classic) Tasks.prepare_classic
     |> Hmap.add (coerce Keys.publish_comment) Tasks.publish_comment
     |> Hmap.add (coerce Keys.publish_help) Tasks.publish_help
     |> Hmap.add (coerce Keys.publish_index_complete) Tasks.publish_index_complete

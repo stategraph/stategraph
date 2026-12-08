@@ -32,6 +32,10 @@ module H = struct
   type el = Eh.el [@@deriving show]
   type comment_id = Eh.comment_id [@@deriving ord, show]
 
+  (* The fake renders nothing: a body is the elements it reports, so a case scripts the elements
+     that reach [post_comment] and no text. *)
+  type rendered = el list
+
   module Cmp = struct
     type t = bool * Terrat_dirspace.t [@@deriving ord]
   end
@@ -98,7 +102,11 @@ module H = struct
         Printf.printf "\n\tPOST COMMENT LOG: %s%!\n" (Eh.show_commands es);
         Oth.Assert.false_ "test: unexpected value"
 
-  let rendered_length _ els = CCList.fold_left (fun acc el -> acc + el.Eh.rendered_length) 0 els
+  let render _t els = els
+  let rendered_length els = CCList.fold_left (fun acc el -> acc + el.Eh.rendered_length) 0 els
+
+  (* The fake measures nothing, so a case logs the command order it already scripts. *)
+  let mark _t _name f = f ()
   let dirspace el = el.Eh.dirspace
   let strategy el = el.Eh.strategy
   let compact el = { el with Eh.rendered_length = 1 }
@@ -525,8 +533,8 @@ let test_minimize_strategy =
                 [
                   (* Check that C1 is already posted, minimize it *)
                   Eh.Query_comment_id (el3, Ok (Some cid1));
-                  Eh.Minimize_comment (cid1, Ok ());
                   Eh.Query_els_for_comment_id (cid1, Ok []);
+                  Eh.Minimize_comment (cid1, Ok ());
                   Eh.Post_comment ([ el3 ], Ok cid3);
                   Eh.Upsert_comment_id ([ el3 ], cid3, Ok ());
                 ]
@@ -614,8 +622,8 @@ let test_minimize_strategy =
                 [
                   Eh.Query_comment_id (el1t, Ok (Some cid1));
                   Eh.Query_comment_id (el3t, Ok (Some cid1));
-                  Eh.Minimize_comment (cid1, Ok ());
                   Eh.Query_els_for_comment_id (cid1, Ok [ el2c ]);
+                  Eh.Minimize_comment (cid1, Ok ());
                   Eh.Post_comment (els2c, Ok cid2);
                   Eh.Upsert_comment_id (els2c, cid2, Ok ());
                 ]
@@ -689,7 +697,6 @@ module Ehu = struct
 
   type t =
     | Query_els of (el list, [ `Error ]) result
-    | Query_comment_id of (comment_id option, [ `Error ]) result
     | Update_comment of comment_id * string * (unit, [ `Not_found | `Error ]) result
     | Post_comment of string * (comment_id, [ `Error ]) result
     | Upsert_comment_id of comment_id * (unit, [ `Error ]) result
@@ -703,10 +710,14 @@ module Hu = struct
 
   type t = {
     commands : Ehu.commands ref;
+    (* The comment the fake storage holds for the pull request.  The adapter reads the id under the
+       publisher lock and hands it to [apply], so the harness carries it the same way. *)
+    comment_id : Ehu.comment_id option;
     output_details : bool;
   }
 
-  let t ?(output_details = true) commands = { commands = ref commands; output_details }
+  let t ?(output_details = true) ?comment_id commands =
+    { commands = ref commands; comment_id; output_details }
 
   type el = Ehu.el [@@deriving ord, show]
   type comment_id = Ehu.comment_id [@@deriving ord, show]
@@ -721,16 +732,6 @@ module Hu = struct
         (abb_result : ('a, [ `Error ]) result Abb.Future.t :> ('a, [> `Error ]) result Abb.Future.t)
     | es ->
         Printf.printf "\n\tQUERY ELS LOG: %s%!\n" (Ehu.show_commands es);
-        Oth.Assert.false_ "test: unexpected value"
-
-  let query_comment_id t =
-    match !(t.commands) with
-    | Ehu.Query_comment_id cmd_result :: rest ->
-        t.commands := rest;
-        let abb_result = Abb.Future.return cmd_result in
-        (abb_result : ('a, [ `Error ]) result Abb.Future.t :> ('a, [> `Error ]) result Abb.Future.t)
-    | es ->
-        Printf.printf "\n\tQUERY COMMENT_ID LOG: %s%!\n" (Ehu.show_commands es);
         Oth.Assert.false_ "test: unexpected value"
 
   let tier_label = function
@@ -817,15 +818,23 @@ module Make_unified_wrapper = struct
   let run t =
     let open Abb.Future.Infix_monad in
     let module Cm = Terrat_vcs_comment_unified.Make (Hu) in
-    Cm.run t
+    let assert_no_commands () =
+      match !(t.Hu.commands) with
+      | [] -> Abbs_fc.return_ok ()
+      | es ->
+          Printf.printf "\n\tT: %s%!\n" (Ehu.show_commands es);
+          Oth.Assert.false_ "test: unexpected value"
+    in
+    (* The adapter gathers, then applies under the publisher lock with the comment id the state read
+       under that lock. *)
+    Cm.prepare t
     >>= function
-    | Ok () -> (
-        match !(t.Hu.commands) with
-        | [] -> Abbs_fc.return_ok ()
-        | es ->
-            Printf.printf "\n\tT: %s%!\n" (Ehu.show_commands es);
-            Oth.Assert.false_ "test: unexpected value")
     | Error e -> Abbs_fc.return_err e
+    | Ok prepared -> (
+        Cm.apply ~comment_id:t.Hu.comment_id t prepared
+        >>= function
+        | Ok () -> assert_no_commands ()
+        | Error e -> Abbs_fc.return_err e)
 end
 
 let test_unified_basic =
@@ -854,10 +863,7 @@ let test_unified_basic =
         let t =
           Hu.t
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -876,12 +882,7 @@ let test_unified_basic =
         let els = [ el1 ] in
         let body = Shared_unified.expected_body (U.Tier.Details 1) els in
         let t =
-          Hu.t
-            [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok (Some 42));
-              Ehu.Update_comment (42, body, Ok ());
-            ]
+          Hu.t ~comment_id:42 [ Ehu.Query_els (Ok els); Ehu.Update_comment (42, body, Ok ()) ]
         in
         Make_unified_wrapper.run t
         >>= function
@@ -902,10 +903,7 @@ let test_unified_basic =
           Hu.t
             ~output_details:false
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -928,9 +926,9 @@ let test_unified_errors =
         let body = Shared_unified.expected_body (U.Tier.Details 1) els in
         let t =
           Hu.t
+            ~comment_id:42
             [
               Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok (Some 42));
               Ehu.Update_comment (42, body, Error `Not_found);
               Ehu.Post_comment (body, Ok 43);
               Ehu.Upsert_comment_id (43, Ok ());
@@ -954,11 +952,8 @@ let test_unified_errors =
         let body = Shared_unified.expected_body (U.Tier.Details 1) els in
         let t =
           Hu.t
-            [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok (Some 42));
-              Ehu.Update_comment (42, body, Error `Error);
-            ]
+            ~comment_id:42
+            [ Ehu.Query_els (Ok els); Ehu.Update_comment (42, body, Error `Error) ]
         in
         Make_unified_wrapper.run t
         >>= function
@@ -1016,10 +1011,7 @@ let test_unified_sorting =
         let t =
           Hu.t
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -1047,10 +1039,7 @@ let test_unified_tiers =
         let t =
           Hu.t
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -1078,10 +1067,7 @@ let test_unified_tiers =
         let t =
           Hu.t
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -1108,10 +1094,7 @@ let test_unified_tiers =
         let t =
           Hu.t
             [
-              Ehu.Query_els (Ok els);
-              Ehu.Query_comment_id (Ok None);
-              Ehu.Post_comment (body, Ok 1);
-              Ehu.Upsert_comment_id (1, Ok ());
+              Ehu.Query_els (Ok els); Ehu.Post_comment (body, Ok 1); Ehu.Upsert_comment_id (1, Ok ());
             ]
         in
         Make_unified_wrapper.run t
@@ -1148,6 +1131,57 @@ let test_unified_shows_counts =
         (CCList.map (fun (status, _) -> (status, St.shows_counts status)) expected);
       Abb.Future.return ())
 
+(* The fence decides what a gather may do with the row it re-read under the publisher lock.  The
+   version test runs first, so a version that a result bumped while the gather ran refuses the
+   publish whatever the mark says. *)
+let test_unified_fence =
+  Oth_abb.test
+    ~desc:"The version test refuses a superseded gather before the mark is consulted"
+    ~name:"[Unified] Fence decision"
+    (fun () ->
+      let module F = Terrat_vcs_comment_unified.Fence in
+      let gathered = 7L in
+      let rows =
+        [
+          ("[Unified] same version, mark owed", { F.dirty = 1L; version = 7L }, F.Apply);
+          ("[Unified] same version, mark cleared", { F.dirty = 0L; version = 7L }, F.Satisfied);
+          ("[Unified] newer version, mark owed", { F.dirty = 1L; version = 8L }, F.Refused);
+          ("[Unified] newer version, mark cleared", { F.dirty = 0L; version = 8L }, F.Refused);
+        ]
+      in
+      CCList.iter
+        (fun (desc, locked, expected) ->
+          Printf.printf "\n\tFENCE: %s%!\n" desc;
+          Oth.Assert.eq
+            ~eq:(fun o1 o2 -> F.compare_outcome o1 o2 = 0)
+            ~pp:F.pp_outcome
+            expected
+            (F.decide ~gathered ~locked))
+        rows;
+      Abb.Future.return ())
+
+(* The gather is the half that a caller runs outside the publisher lock, so it must render from the
+   element query alone: no lock statement, no write and no post is scripted, and none may run. *)
+let test_unified_prepare =
+  Oth_abb.test
+    ~desc:"prepare renders the body from the element query alone, with no lock, write or post"
+    ~name:"[Unified] Prepare has no effect"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let module U = Terrat_vcs_comment_unified in
+      let module Cm = U.Make (Hu) in
+      let els = [ Shared_unified.create_el "A" U.Status.Planned true 10 ] in
+      let expected = Shared_unified.expected_body (U.Tier.Details 1) els in
+      let t = Hu.t [ Ehu.Query_els (Ok els) ] in
+      Cm.prepare t
+      >>= function
+      | Error _ -> Oth.Assert.false_ "[Unified] Prepare has no effect: unexpected value"
+      | Ok Cm.Nothing -> Oth.Assert.false_ "[Unified] Prepare has no effect: no body"
+      | Ok (Cm.Body body) ->
+          Oth.Assert.Eq.string ~expected ~actual:body;
+          Oth.Assert.List.empty !(t.Hu.commands);
+          Abb.Future.return ())
+
 let test =
   Oth_abb.(
     parallel
@@ -1161,6 +1195,8 @@ let test =
         test_unified_errors;
         test_unified_sorting;
         test_unified_tiers;
+        test_unified_fence;
+        test_unified_prepare;
         test_unified_shows_counts;
       ])
 

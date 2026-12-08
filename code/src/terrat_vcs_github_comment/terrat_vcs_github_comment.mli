@@ -39,6 +39,14 @@ module S : sig
 
   type comment_id = Api.Comment.Id.t [@@deriving ord, show]
 
+  (** One rendered comment body with the elements it reports. A caller measures it and posts it
+      without rendering it again. *)
+  type rendered = {
+    els : el list;  (** The elements the body reports, which the tracking row records. *)
+    body : string;
+    length : int;  (** The length the VCS measures: the body as a JSON string. *)
+  }
+
   module Cmp : sig
     type t = bool * bool * Terrat_dirspace.t [@@deriving ord]
   end
@@ -56,8 +64,14 @@ module S : sig
   val upsert_comment_id : t -> el list -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
   val delete_comment : t -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
   val minimize_comment : t -> comment_id -> (unit, [> `Error ]) result Abb.Future.t
-  val post_comment : t -> el list -> (comment_id, [> `Error ]) result Abb.Future.t
-  val rendered_length : t -> el list -> int
+  val post_comment : t -> rendered -> (comment_id, [> `Error ]) result Abb.Future.t
+
+  (** [mark t name f] runs [f] and reports how long it took, for the diagnostic log of this
+      provider. It changes nothing else. *)
+  val mark : t -> string -> (unit -> 'a Abb.Future.t) -> 'a Abb.Future.t
+
+  val render : t -> el list -> rendered
+  val rendered_length : rendered -> int
   val dirspace : el -> Terrat_dirspace.t
   val strategy : el -> Terrat_vcs_comment.Strategy.t
   val compact : el -> el

@@ -180,6 +180,11 @@ module Assert = struct
       if not (CCString.is_empty s) then
         false_ (Format.asprintf "Expected string to be empty, but got: %s" s)
 
+    let non_empty ?fail_msg s =
+      if CCString.is_empty s then
+        let reason = Format.asprintf "Expected string to be non-empty, but got: %S" s in
+        false_ (CCOption.map_or ~default:reason (fun msg -> msg ^ ": " ^ reason) fail_msg)
+
     let contains ~haystack ~needle =
       if not (CCString.find ~sub:needle haystack >= 0) then
         raise

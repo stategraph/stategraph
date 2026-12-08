@@ -37,12 +37,38 @@ module Tier = struct
   [@@deriving ord, show]
 end
 
+module Fence = struct
+  (* The two fields of one state row that decide a write: [dirty] counts the results that still owe
+     a render of the comment, and [version] is the generation of the mark, which every result that
+     marks the comment bumps. *)
+  type mark = {
+    dirty : int64;
+    version : int64;
+  }
+
+  (* [Apply] writes and clears the mark, [Satisfied] finds nothing owed and writes nothing, and
+     [Refused] found a mark that a newer result made, so this publish must write nothing. *)
+  type outcome =
+    | Apply
+    | Satisfied
+    | Refused
+  [@@deriving ord, show]
+
+  (* [gathered] is the version the gather read, and [locked] the row it re-read under the publisher
+     lock.  The version test runs first, so a version that a result bumped while we gathered refuses
+     this publish whatever the mark says.  An unchanged version leaves the mark to decide: an owed
+     mark applies and a cleared mark is already satisfied. *)
+  let decide ~gathered ~locked =
+    if Int64.compare locked.version gathered > 0 then Refused
+    else if Int64.compare locked.dirty 0L > 0 then Apply
+    else Satisfied
+end
+
 module type S = sig
   type t
   type el [@@deriving ord, show]
   type comment_id [@@deriving ord, show]
 
-  val query_comment_id : t -> (comment_id option, [> `Error ]) result Abb.Future.t
   val query_els : t -> (el list, [> `Error ]) result Abb.Future.t
   val render : t -> Tier.t -> el list -> string
 
@@ -90,6 +116,12 @@ module Make (M : S) = struct
         Some (Tier.Truncated 10);
       ]
 
+  (* What one publish attempt has to write: the rendered body, or nothing when the pull request has
+     no dirspace to show. *)
+  type prepared =
+    | Nothing
+    | Body of string
+
   let fit t els =
     let rec first_fit = function
       | [] -> assert false
@@ -100,27 +132,10 @@ module Make (M : S) = struct
     in
     first_fit (tiers t els)
 
-  let publish t body =
-    let open Abbs_fc.Infix_result_monad in
-    let post_fresh () =
-      M.post_comment t body >>= fun comment_id -> M.upsert_comment_id t comment_id
-    in
-    M.query_comment_id t
-    >>= function
-    | None -> post_fresh ()
-    | Some comment_id -> (
-        let (* The raw future is opened only here: a comment the caller recorded but that no longer
-           exists is reposted, and [`Not_found] must not escape into the result type. *)
-          open
-          Abb.Future.Infix_monad
-        in
-        M.update_comment t comment_id body
-        >>= function
-        | Ok () -> Abbs_fc.return_ok ()
-        | Error `Not_found -> post_fresh ()
-        | Error `Error -> Abbs_fc.return_err `Error)
-
-  let run t =
+  (* The expensive half of a publish: the element query, the sort and the render, with no lock, no
+     write and no external effect, so a caller can run it outside the transaction that serializes
+     the publishers of the pull request. *)
+  let prepare t =
     let open Abbs_fc.Infix_result_monad in
     M.query_els t
     >>= function
@@ -128,9 +143,28 @@ module Make (M : S) = struct
         (* Nothing to say about the pull request (for example the window
            between a push and its run being created): leave the existing
            comment untouched rather than publishing an empty table. *)
-        Abbs_fc.return_ok ()
-    | els ->
-        let sorted = sort_els els in
-        let body = fit t sorted in
-        publish t body
+        Abbs_fc.return_ok Nothing
+    | els -> Abbs_fc.return_ok (Body (fit t (sort_els els)))
+
+  (* The write half.  [comment_id] is the comment the caller read under the publisher lock, and
+     [None] posts a fresh one. *)
+  let apply ~comment_id t prepared =
+    let open Abbs_fc.Infix_result_monad in
+    let post_fresh body () =
+      M.post_comment t body >>= fun comment_id -> M.upsert_comment_id t comment_id
+    in
+    (* A comment the caller recorded but that no longer exists is reposted, so [`Not_found] must not
+       escape into the result type. *)
+    match prepared with
+    | Nothing -> Abbs_fc.return_ok ()
+    | Body body -> (
+        match comment_id with
+        | None -> post_fresh body ()
+        | Some comment_id -> (
+            let open Abb.Future.Infix_monad in
+            M.update_comment t comment_id body
+            >>= function
+            | Ok () -> Abbs_fc.return_ok ()
+            | Error `Not_found -> post_fresh body ()
+            | Error `Error -> Abbs_fc.return_err `Error))
 end

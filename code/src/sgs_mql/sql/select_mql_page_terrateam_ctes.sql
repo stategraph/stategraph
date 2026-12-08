@@ -191,7 +191,7 @@ gitlab_pull_requests_map as not materialized (
   from orchestration.gitlab_pull_requests_map as gprm
   where gprm.repository_id in (select id from gitlab_installation_repositories)
 ),
--- The two *_latest_unlocks relations are remote VIEWS, not base tables: a
+-- The two *_latest_unlocks relations are views, not base tables: a
 -- max(unlocked_at) group by (repository, pull_number) over the unlock
 -- history. So each is unique on (repository, pull_number) -- a grain the
 -- scoping test's plain-table mirror cannot enforce, and one a consumer

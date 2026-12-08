@@ -47,13 +47,36 @@ module Tier : sig
   [@@deriving ord, show]
 end
 
+module Fence : sig
+  (** The two fields of one state row that decide a write. [dirty] counts the results that still owe
+      a render of the comment, and [version] is the generation of the mark, which every result that
+      marks the comment bumps. *)
+  type mark = {
+    dirty : int64;
+    version : int64;
+  }
+
+  (** What one publish attempt does with the row it re-read under the publisher lock. [Apply] writes
+      the comment and clears the mark, [Satisfied] finds nothing owed so it writes nothing, and
+      [Refused] found a mark that a newer result made, so it writes nothing and leaves that mark
+      owed. *)
+  type outcome =
+    | Apply
+    | Satisfied
+    | Refused
+  [@@deriving ord, show]
+
+  (** [decide ~gathered ~locked] answers what a gather may do with the row it re-read under the
+      publisher lock, where [gathered] is the version the gather read. The version test runs first,
+      so a version that a result bumped while the gather ran refuses the publish whatever the mark
+      says; only an unchanged version is decided by the mark. *)
+  val decide : gathered:int64 -> locked:mark -> outcome
+end
+
 module type S = sig
   type t
   type el [@@deriving ord, show]
   type comment_id [@@deriving ord, show]
-
-  (** The tracked unified comment for the pull request, if one was posted. *)
-  val query_comment_id : t -> (comment_id option, [> `Error ]) result Abb.Future.t
 
   (** Recompute the current state of every dirspace of the pull request. An empty result means the
       state could not be established (for example the window between a new push and its run being
@@ -94,5 +117,20 @@ module Make (M : S) : sig
       and the details sections agree on the order. *)
   val sort_els : M.el list -> M.el list
 
-  val run : M.t -> (unit, [> `Error ]) result Abb.Future.t
+  (** What one publish attempt writes: the rendered body, or [Nothing] when the pull request has no
+      dirspace to show, in which case {!apply} writes nothing. *)
+  type prepared =
+    | Nothing
+    | Body of string
+
+  (** Render the comment body: the element query, the sort and the largest tier that fits. It takes
+      no lock, writes no row and makes no external call, so a caller may run it outside the
+      transaction that serializes the publishers of one pull request. *)
+  val prepare : M.t -> (prepared, [> `Error ]) result Abb.Future.t
+
+  (** Write the prepared body: post a fresh comment when [comment_id] is [None], replace the comment
+      [comment_id] otherwise, and record the id of a posted comment. A [comment_id] that the caller
+      recorded but that no longer exists is reposted. *)
+  val apply :
+    comment_id:M.comment_id option -> M.t -> prepared -> (unit, [> `Error ]) result Abb.Future.t
 end

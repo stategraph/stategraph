@@ -655,7 +655,9 @@ let create_client' config { Account.installation_id } =
 let create_client ~request_id config account _db =
   let open Abb.Future.Infix_monad in
   let fetch () =
-    create_client' config account
+    Abbs_time_it.run
+      (fun time -> Logs.info (fun m -> m "%s : TOKEN_FETCH : time=%f" request_id time))
+      (fun () -> create_client' config account)
     >>= function
     | Ok _ as ret -> Abb.Future.return ret
     | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "CREATE_CLIENT"
@@ -755,12 +757,16 @@ let fetch_centralized_repo ~request_id client owner =
 
 let comment_on_pull_request ~request_id client pull_request body =
   let open Abb.Future.Infix_monad in
-  Terrat_github.publish_comment
-    ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
-    ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
-    ~pull_number:(Terrat_pull_request.id pull_request)
-    ~body:(Terrat_comment.add_self_marker body)
-    client.Client.client
+  Abbs_time_it.run
+    (fun time ->
+      Logs.info (fun m -> m "%s : EXTERNAL : COMMENT_ON_PULL_REQUEST : time=%f" request_id time))
+    (fun () ->
+      Terrat_github.publish_comment
+        ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
+        ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
+        ~pull_number:(Terrat_pull_request.id pull_request)
+        ~body:(Terrat_comment.add_self_marker body)
+        client.Client.client)
   >>= function
   | Ok id -> Abbs_fc.return_ok id
   | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "COMMENT_ON_PULL_REQUEST"
@@ -773,11 +779,15 @@ let comment_on_pull_request ~request_id client pull_request body =
 
 let delete_pull_request_comment ~request_id client pull_request comment_id =
   let open Abb.Future.Infix_monad in
-  Terrat_github.delete_comment
-    ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
-    ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
-    ~comment_id
-    client.Client.client
+  Abbs_time_it.run
+    (fun time ->
+      Logs.info (fun m -> m "%s : EXTERNAL : DELETE_PULL_REQUEST_COMMENT : time=%f" request_id time))
+    (fun () ->
+      Terrat_github.delete_comment
+        ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
+        ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
+        ~comment_id
+        client.Client.client)
   >>= function
   | Ok () -> Abbs_fc.return_ok ()
   | Error (#Terrat_github.delete_comment_err as err) ->
@@ -794,11 +804,16 @@ let delete_pull_request_comment ~request_id client pull_request comment_id =
 
 let minimize_pull_request_comment ~request_id client pull_request comment_id =
   let open Abb.Future.Infix_monad in
-  Terrat_github.minimize_comment
-    ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
-    ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
-    ~comment_id
-    client.Client.client
+  Abbs_time_it.run
+    (fun time ->
+      Logs.info (fun m ->
+          m "%s : EXTERNAL : MINIMIZE_PULL_REQUEST_COMMENT : time=%f" request_id time))
+    (fun () ->
+      Terrat_github.minimize_comment
+        ~owner:(Repo.owner (Terrat_pull_request.repo pull_request))
+        ~repo:(Repo.name (Terrat_pull_request.repo pull_request))
+        ~comment_id
+        client.Client.client)
   >>= function
   | Ok () as r -> Abb.Future.return r
   | Error (#Terrat_github.minimize_comment_err as err) ->
@@ -1100,12 +1115,16 @@ let create_commit_checks ~request_id ~brand client repo ref_ checks =
         })
       checks
   in
-  Terrat_vcs_api_github_commit_check.create
-    ~owner:(Repo.owner repo)
-    ~repo:(Repo.name repo)
-    ~ref_
-    ~checks
-    client.Client.client
+  Abbs_time_it.run
+    (fun time ->
+      Logs.info (fun m -> m "%s : EXTERNAL : CREATE_COMMIT_CHECKS : time=%f" request_id time))
+    (fun () ->
+      Terrat_vcs_api_github_commit_check.create
+        ~owner:(Repo.owner repo)
+        ~repo:(Repo.name repo)
+        ~ref_
+        ~checks
+        client.Client.client)
   >>= function
   | Ok () -> Abbs_fc.return_ok ()
   | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "CREATE_COMMIT_CHECKS"

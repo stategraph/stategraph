@@ -133,6 +133,10 @@ module type ASSERT = sig
     (** Asserts that the string is empty, otherwise fails the test. *)
     val empty : string -> unit
 
+    (** Asserts that the string is not empty, otherwise fails the test. [fail_msg] is APPENDED to
+        the built-in reason. *)
+    val non_empty : ?fail_msg:string -> string -> unit
+
     (** Asserts that [haystack] contains the substring [needle], otherwise fails the test. *)
     val contains : haystack:string -> needle:string -> unit
 

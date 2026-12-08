@@ -481,20 +481,6 @@ let test =
           Oth.Assert.List.empty
             (CCList.filter (fun t -> not (Sln_map.String.mem t on)) terrateam_tables);
           Oth.Assert.List.empty (CCList.filter (fun t -> Sln_map.String.mem t off) terrateam_tables));
-      (* #1442 PR 21: the narrow provisioning write channel lives in a separate
-         FDW schema, [terrateam_admin], holding the full gitlab_installations
-         (webhook_secret, access_token). That schema must NEVER be reachable
-         through MQL. The read surface is schema-qualified to [terrateam.*], so
-         [terrateam_admin] can only leak if a CTE or the assembled query names
-         it -- assert it appears nowhere in either. *)
-      Oth.test ~name:"MQL surface never references the terrateam_admin schema" (fun _ ->
-          Oth.Assert.String.doesnt_contain ~haystack:terrateam_ctes_sql ~needle:"terrateam_admin";
-          Oth.Assert.String.doesnt_contain
-            ~haystack:(Sgs_mql_paged.Tests.select_page_sql ~orchestration:true)
-            ~needle:"terrateam_admin";
-          Oth.Assert.String.doesnt_contain
-            ~haystack:(Sgs_mql_paged.Tests.select_page_sql ~orchestration:false)
-            ~needle:"terrateam_admin");
     ]
 
 (* RFD 1724, adversarial tests.  The queries come from [Mql_adversarial_corpus],

@@ -62,7 +62,7 @@
     },
     "file_read": {
       "additionalProperties": false,
-      "description": "One read of a path by a block of a module body at one call path (RFD 1008 Phase 2, A read). The collector fields are those of Sg_tf_eval_files.File_ref.wire, except the path, which is the path of the file_set that holds the read.",
+      "description": "One read of a path by a block of a module body at one call path (RFD 1008 Phase 2, A read). The collector fields are those of Sg_tf_eval_files.File_ref.Wire.t, except the path, which is the path of the file_set that holds the read.",
       "properties": {
         "call_key": {
           "description": "The call key of the read (Sg_tf_eval_files.compute_call_key). With the block, it names the use site.",

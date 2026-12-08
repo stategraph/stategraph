@@ -3,6 +3,7 @@
  (wrapped false)
  (libraries
   abb_fc
+  abbs
   logs
   minijinja
   pgsql_io

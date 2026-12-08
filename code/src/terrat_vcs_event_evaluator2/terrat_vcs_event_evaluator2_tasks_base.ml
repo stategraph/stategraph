@@ -12,6 +12,7 @@ module Metrics = struct
 end
 
 module Msg = Terrat_vcs_provider2.Msg
+module Publish_failure = Terrat_vcs_event_evaluator2_publish_failure
 
 module Make
     (S : Terrat_vcs_provider2.S)
@@ -76,16 +77,23 @@ struct
                  (CCString.concat ", " path));
            f (Builder.State.set_path path s) fetcher)
 
-  (* Publishing a comment is the last thing we can do for a user.  If it fails,
-     the failure is [`Silent_failure]: retrying the publish from an error
-     handler would fail for the same reason and, if it did not, would publish a
-     second comment. *)
+  (* Publishing a comment is the last thing we can do for a user.  A failure is
+     [`Publish_failure], not a silence: the comment is the only step that fails on
+     the far side, and the handler above decides what the user is told.  The rule
+     is a value transformation, so it lives in [Publish_failure] where a test
+     reads it. *)
   let publish_comment' f msg =
     let open Abb.Future.Infix_monad in
-    f msg
-    >>= function
-    | Ok () -> Abbs_fc.return_ok ()
-    | Error `Error -> Abbs_fc.return_err `Silent_failure
+    f msg >>| Publish_failure.answer
+
+  (* The handlers that announce an evaluation error are nested, so a
+     [`Publish_failure] that stayed one would be published by each of them: a
+     comment the forge refused once would become up to three.  Converted here,
+     after the announcement is attempted, the handlers above it find no message
+     in [msg_of_err]. *)
+  let announced : Builder.err -> Builder.err = function
+    | `Publish_failure -> (Publish_failure.announced `Publish_failure :> Builder.err)
+    | #Builder.err as err -> err
 
   (* Commit checks are not the user's only channel, so unlike [publish_comment']
      a failure here is worth a comment of its own.
@@ -752,7 +760,8 @@ struct
   (* The comment, if any, a user should see for an evaluation error.  [None]
      means say nothing: either nothing went wrong ([`Noop], [`Suspend_eval],
      [`Rerun]) or everything worth saying has already been said
-     ([`Silent_failure]).
+     ([`Silent_failure]).  A [`Publish_failure] is said: it names the comment that
+     did not reach the forge, which is why the job did not finish.
 
      Every constructor is listed rather than falling back on a [#Builder.err]
      catch-all, so that adding a member to [Keys.err] fails the build until
@@ -781,6 +790,7 @@ struct
     | `Work_manifest_err id ->
         Some (Msg.Operation_failed (`Internal_err ("WORK_MANIFEST:" ^ Uuidm.to_string id)))
     | `Error -> Some (Msg.Operation_failed (`Internal_err "UNKNOWN"))
+    | `Publish_failure -> Some (Msg.Operation_failed (`Vcs_api_err Publish_failure.operation))
     | `Noop | `Suspend_eval _ | `Rerun _ | `Silent_failure -> None
 
   let forward_std_keys s store =

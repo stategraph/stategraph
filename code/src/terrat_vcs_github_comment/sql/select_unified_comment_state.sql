@@ -6,7 +6,8 @@ select
     gwm.repo_name,
     guc.comment_id,
     guc.dirty,
-    guc.output_details
+    guc.output_details,
+    guc.version
 from github_work_manifests as gwm
 inner join github_unified_comments as guc
     on guc.repository = gwm.repository and guc.pull_number = gwm.pull_number

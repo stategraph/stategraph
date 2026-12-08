@@ -2684,7 +2684,7 @@ let audit_gate_tests =
                       offset = None;
                       locking = None;
                     }))
-            [ "public"; "pg_catalog"; "terrateam"; "terrateam_admin" ];
+            [ "public"; "pg_catalog"; "orchestration"; "terrateam"; "terrateam_admin" ];
           ());
       Oth.test ~name:"Audit: a recursive CTE given directly" (fun _ ->
           assert_audit_refuses
@@ -2854,7 +2854,7 @@ let schema_tests =
             ~expected:refused
             (CCList.map
                (fun qualifier -> (qualifier, "select * from " ^ qualifier ^ ".test"))
-               [ "public"; "pg_catalog"; "terrateam"; "terrateam_admin" ]);
+               [ "public"; "pg_catalog"; "orchestration"; "terrateam"; "terrateam_admin" ]);
           ());
       (* The parser removes the quotes and keeps the qualifier, thus a quoted
          qualifier is a qualifier, in each position that reads a table. *)

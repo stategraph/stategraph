@@ -66,9 +66,6 @@ type t = {
   (* STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the services of the orchestration
      engine (the nginx routes read the same variable). *)
   orchestration_enabled : bool;
-  (* Whether STATEGRAPH_ORCHESTRATION_ENABLED said so, rather than its default.  An operator who
-     asked for orchestration gets a hard failure when its services cannot start; one who got it by
-     default gets a degraded subsystem, not a server that will not start. *)
   merge_size_limit_mb : int;
   merge_fdw_host : string;
   merge_fdw_port : int;

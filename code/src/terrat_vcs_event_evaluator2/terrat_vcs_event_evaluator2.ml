@@ -5,6 +5,7 @@ module Work_set = Terrat_vcs_event_evaluator2_work_set
 module Staleness = Terrat_vcs_event_evaluator2_staleness
 module Repo_tree_gate = Terrat_vcs_event_evaluator2_repo_tree_gate
 module Force_fail = Terrat_vcs_event_evaluator2_force_fail
+module Publish_failure = Terrat_vcs_event_evaluator2_publish_failure
 module Ee2_fc = Terrat_vcs_event_evaluator2_fc
 module Fc = Abbs_fc
 module Irm = Fc.Infix_result_monad
@@ -99,6 +100,12 @@ let create_exec ~slots () = Exec.create ~logger:Exec_logger.metrics ~slots ()
 let wake_pending_compute ~drain body =
   Fc.with_finally body ~finally:(fun () ->
       Fc.ignore @@ Abb.Task.run ~name:"wake-pending-compute" (fun () -> drain ()))
+
+(* The unified comment drain rewrites one comment from stored state, so it runs
+   in a task of its own.  Its outcome is ignored, because the arm's own result
+   must not wait for the drain and must not carry its error.  The name is given
+   here once, so every drain shows under the same line in a server log. *)
+let run_unified_comment_drain drain = Fc.ignore @@ Abb.Task.run ~name:"drain-unified-comment" drain
 
 module Make (S : Terrat_vcs_provider2.S) = struct
   let src = Logs.Src.create ("vcs_event_evaluator2." ^ S.name)
@@ -585,15 +592,14 @@ module Make (S : Terrat_vcs_provider2.S) = struct
         let open Abb.Future.Infix_monad in
         (* An evaluation that starts no work manifest can still change the states of the
            dirspaces, and no work manifest result refreshes the summary comment then. *)
-        Fc.ignore
-          (Abb.Task.run ~name:"drain-unified-comment" (fun () ->
-               S.Comment.drain_unified_comment_for_pull_request
-                 ~request_id
-                 ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
-                 config
-                 storage
-                 repo
-                 pull_request_id))
+        run_unified_comment_drain (fun () ->
+            S.Comment.drain_unified_comment_for_pull_request
+              ~request_id
+              ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
+              config
+              storage
+              repo
+              pull_request_id)
         >>= fun () ->
         wake_pending_compute
           ~drain:(fun () -> run_next_pending_compute ~request_id ~config ~storage ~exec ())
@@ -678,14 +684,13 @@ module Make (S : Terrat_vcs_provider2.S) = struct
             CCOption.map_or
               ~default:(Abb.Future.return ())
               (fun work_manifest_id ->
-                Fc.ignore
-                  (Abb.Future.fork
-                     (S.Comment.drain_unified_comment
-                        ~request_id
-                        ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
-                        config
-                        storage
-                        work_manifest_id)))
+                run_unified_comment_drain (fun () ->
+                    S.Comment.drain_unified_comment
+                      ~request_id
+                      ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
+                      config
+                      storage
+                      work_manifest_id))
               work_manifest_id
             >>| fun () -> Ok ()
         | Error _ -> Abbs_fc.return_err `Error)
@@ -889,7 +894,9 @@ module Make (S : Terrat_vcs_provider2.S) = struct
               (* A run that started before this phase can still have a node with
                  no row, and the id of such a node is the id of its work
                  manifest.  A node made by this phase always has a row, so this
-                 read is for a run that crossed the release only. *)
+                 read is for a run that crossed the release only.  This is the
+                 one read of a node that holds its row: the read above holds
+                 nothing, and the pass takes its own hold at the write. *)
               S.Job_context.Compute_node.query ~request_id ~compute_node_id:work_manifest_id db
               >>? function
               | Some compute_node -> Ok compute_node
@@ -1190,14 +1197,13 @@ module Make (S : Terrat_vcs_provider2.S) = struct
         | Ok _ -> Abbs_fc.return_ok ()
         | Error _ -> Abbs_fc.return_err `Error)
       ~finally:(fun () ->
-        Fc.ignore
-          (Abb.Future.fork
-             (S.Comment.drain_unified_comment
-                ~request_id
-                ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
-                config
-                storage
-                work_manifest_id))
+        run_unified_comment_drain (fun () ->
+            S.Comment.drain_unified_comment
+              ~request_id
+              ~fetch_brand:(S.Repo_config.fetch_brand ~request_id)
+              config
+              storage
+              work_manifest_id)
         >>= fun () ->
         Fc.ignore
         @@ Abb.Future.fork

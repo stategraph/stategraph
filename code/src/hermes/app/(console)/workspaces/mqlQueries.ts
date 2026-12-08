@@ -14,12 +14,9 @@ export const WS_CAP = Math.min(1000, MQL_MAX_LIMIT);
  * every dirspace — a flat "order by created_at desc limit N" over raw rows
  * lets a few busy dirspaces crowd every other one out of its hint.
  *
- * The join-back deliberately targets the `runs` CTE, not the tables: these
- * are foreign tables, and a join whose inner side is a foreign scan turns
- * into one remote fetch per outer row as soon as the planner estimates the
- * outer side small (30 s+ on ~1000 dirspaces). Referenced twice, `runs` is
- * materialized, and everything after the first scan stays local. For the same
- * reason the run's dirspace result (`success`, null when no result row) is
+ * The join-back deliberately targets the `runs` CTE, not the tables.
+ * Referenced twice, `runs` is materialized, and the tables are scanned once.
+ * For the same reason the run's dirspace result (`success`, null when no result row) is
  * joined inside `runs`; work_manifest_results is keyed on
  * (work_manifest, path, workspace), so the left join adds no rows and the run
  * count stays exact.

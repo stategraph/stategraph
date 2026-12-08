@@ -1,8 +1,8 @@
 (** The terrat session service: terrat's session, as a wrapper of the handlers of terrat's routes
     only, as a service in the manager. The terrat services that serve routes declare it as their
     wrapper ({!Sgs_service.S.wrap}). Its start creates the wrapper from the terrat config service;
-    it refuses with [`Start_fatal_err] when the terrateam database has no encryption keys, which its
-    migrations create. It has no routes and nothing to stop. *)
+    it refuses with [`Start_fatal_err] when the schema [orchestration] has no encryption keys, which
+    the migrations create. It has no routes and nothing to stop. *)
 
 include
   Sgs_service.S

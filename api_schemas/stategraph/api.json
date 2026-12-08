@@ -2410,7 +2410,7 @@
       },
       "orchestration-availability": {
         "additionalProperties": false,
-        "description": "Whether the server serves the orchestration integration (Terrateam fronted by Stategraph): the orchestration routes, the orchestration tables in MQL and the VCS login flow. Off when STATEGRAPH_ORCHESTRATION_ENABLED is unset. Modelled as an object like the other availabilities so orchestration metadata can be added later.",
+        "description": "Whether the server serves the orchestration integration (Terrateam fronted by Stategraph): the orchestration routes, the orchestration tables in MQL and the VCS login flow. Off when STATEGRAPH_ORCHESTRATION_ENABLED is false or 0. Modelled as an object like the other availabilities so orchestration metadata can be added later.",
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -6680,6 +6680,35 @@
           },
           "400": {},
           "401": {}
+        }
+      }
+    },
+    "/api/v1/auth/set-cookie": {
+      "get": {
+        "operationId": "auth/set-cookie",
+        "parameters": [
+          {
+            "description": "The session token to set as the authentication cookie.",
+            "in": "query",
+            "name": "session-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "An optional application-relative path to redirect to after setting the cookie; omitted to return without redirecting.",
+            "in": "query",
+            "name": "redirect",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {},
+          "302": {}
         }
       }
     },
@@ -11621,24 +11650,6 @@
             }
           },
           "404": {}
-        }
-      }
-    },
-    "/api/v1/test/set-cookie": {
-      "get": {
-        "operationId": "test/set-cookie",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "session-id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {}
         }
       }
     },

@@ -21,7 +21,8 @@ stale as (
     returning 1
 )
 update github_unified_comments as guc
-set dirty = guc.dirty + 1
+set dirty = guc.dirty + 1,
+    version = guc.version + 1
 from pull_request as pr
 where guc.repository = pr.repository_id
   and guc.pull_number = pr.pull_number

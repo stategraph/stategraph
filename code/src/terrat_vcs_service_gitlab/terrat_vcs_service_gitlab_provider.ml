@@ -3860,9 +3860,14 @@ end
 module Comment = struct
   module Result = struct
     module Publisher3 = struct
-      module Gcm = Terrat_vcs_comment.Make (Terrat_vcs_gitlab_comment.S)
+      module Tcm = Terrat_vcs_gitlab_comment
+      module Gcm = Terrat_vcs_comment.Make (Tcm.S)
 
-      let post_comment
+      (* The state the render read and the plan to publish.  [apply] rebinds the connection, so the
+         prepare runs before the publish takes the rows of the result. *)
+      type prepared = Tcm.S.t * Gcm.plan
+
+      let prepare
           request_id
           brand
           account_status
@@ -3877,7 +3882,6 @@ module Comment = struct
           pull_request
           synthesized_config
           work_manifest =
-        let module Tcm = Terrat_vcs_gitlab_comment in
         let module R2 = Terrat_api_components.Work_manifest_tf_operation_result2 in
         let open Abb.Future.Infix_monad in
         (* The comment is best effort: if we cannot load the tier's runs usage,
@@ -3934,7 +3938,12 @@ module Comment = struct
               | Scope.Run _, _ -> None)
             by_scope
         in
-        Gcm.run t els
+        Gcm.prepare t els
+        >>= function
+        | Ok plan -> Abbs_fc.return_ok (t, plan)
+        | Error _ -> Abbs_fc.return_err `Error
+
+      let apply ~db ((t, plan) : prepared) = Gcm.apply { t with Tcm.S.db } plan
     end
   end
 
@@ -5557,38 +5566,17 @@ module Comment = struct
           "TAG_QUERY_ERR"
           (Tmpl.tag_query_error brand)
           kv
-    | Msg.Tf_op_result2
-        {
-          account_status;
-          config;
-          db;
-          is_layered_run;
-          num_remaining_layers;
-          repo_config;
-          result;
-          stale;
-          synthesized_config;
-          work_manifest;
-        } -> (
+    | Msg.Tf_op_result2 (payload, classic) -> (
         let open Abb.Future.Infix_monad in
-        Result.Publisher3.post_comment
-          request_id
-          brand
-          account_status
-          config
-          client
-          db
-          is_layered_run
-          num_remaining_layers
-          repo_config
-          result
-          stale
-          pull_request
-          synthesized_config
-          work_manifest
-        >>= function
-        | Ok comment_id -> Abbs_fc.return_ok comment_id
-        | Error _ -> Abbs_fc.return_err `Error)
+        let { Terrat_vcs_provider2.Msg.Tf_op_result2.db; _ } = payload in
+        (* GitLab has no visibility gate, so a prepare always answers a plan to publish. *)
+        match classic with
+        | Terrat_vcs_provider2.Classic_comment.Prepared apply -> (
+            apply db
+            >>= function
+            | Ok () -> Abbs_fc.return_ok ()
+            | Error `Error -> Abbs_fc.return_err `Error)
+        | Terrat_vcs_provider2.Classic_comment.Hidden -> Abbs_fc.return_ok ())
     | Msg.Tier_check checks ->
         let module C = Terrat_tier.Check in
         let { C.tier_name; users_per_month; runs_per_month } = checks in
@@ -5686,6 +5674,47 @@ module Comment = struct
         Logs.info (fun m -> m "%s : PUBLISH_COMMENT : RATE_LIMITED : %s" request_id operation);
         Abbs_fc.return_ok ()
     | Error `Error -> Abbs_fc.return_err `Error
+
+  (* The classic comment of a result: the render of its bodies, with no write and no external call,
+     so a caller may run it before the publish holds the rows of the result.  GitLab has no
+     visibility gate, so every result carries a plan to publish. *)
+  let prepare_classic ~request_id ~brand client pull_request payload =
+    let open Abb.Future.Infix_monad in
+    let {
+      Terrat_vcs_provider2.Msg.Tf_op_result2.account_status;
+      config;
+      db;
+      is_layered_run;
+      num_remaining_layers;
+      repo_config;
+      result;
+      stale;
+      synthesized_config;
+      work_manifest;
+    } =
+      payload
+    in
+    Result.Publisher3.prepare
+      request_id
+      brand
+      account_status
+      config
+      client
+      db
+      is_layered_run
+      num_remaining_layers
+      repo_config
+      result
+      stale
+      pull_request
+      synthesized_config
+      work_manifest
+    >>= function
+    | Ok prepared ->
+        Abbs_fc.return_ok
+          (Terrat_vcs_provider2.Classic_comment.Prepared
+             (fun db -> Result.Publisher3.apply ~db prepared))
+    | Error _ -> Abbs_fc.return_err `Error
 
   (* The unified summary comment is not implemented for GitLab yet. *)
   let drain_unified_comment ~request_id:_ ~fetch_brand:_ _config _storage _work_manifest_id =
@@ -6917,6 +6946,17 @@ module Job_context = struct
         /% Var.ud (Var.option (Var.text "initiator")) (CCOption.map string_of_initiator)
         /% Var.option (Var.uuid "continuation_of"))
 
+    let lock_job_sql = Mql_sql.read [%blob "sql/lock_job.sql"]
+
+    let lock_job =
+      Pgsql_io.Typed_sql.(
+        sql
+        //
+        (* id *)
+        Ret.uuid
+        /^ lock_job_sql
+        /% Var.uuid "job_id")
+
     let select_job_origin_sql = Mql_sql.read [%blob "sql/select_job_origin.sql"]
 
     let select_job_origin =
@@ -7350,6 +7390,19 @@ module Job_context = struct
           Logs.err (fun m -> m "%s : JOB : CREATE : %a" request_id Pgsql_io.pp_err err);
           Abbs_fc.return_err `Error
 
+    (* Hold the row of the job until the transaction of the caller ends.  A
+       caller that decides one thing from the rows of the job reads under this
+       hold, so two callers do not both decide from the state before the other's
+       write.  Nothing is read under it. *)
+    let lock ~request_id db ~job_id =
+      let open Abb.Future.Infix_monad in
+      Pgsql_io.Prepared_stmt.fetch db Sql.lock_job ~f:CCFun.id job_id
+      >>= function
+      | Ok _ -> Abbs_fc.return_ok ()
+      | Error (#Pgsql_io.err as err) ->
+          Logs.err (fun m -> m "%s : JOB : LOCK : %a" request_id Pgsql_io.pp_err err);
+          Abbs_fc.return_err `Error
+
     let query ~request_id db ~job_id =
       let run =
         let open Abbs_fc.Infix_result_monad in
@@ -7617,6 +7670,22 @@ module Job_context = struct
       | Ok (compute_node :: _) -> Abbs_fc.return_ok (Some compute_node)
       | Error (#Pgsql_io.err as err) ->
           Logs.err (fun m -> m "%s : COMPUTE_NODE : CREATE : %a" request_id Pgsql_io.pp_err err);
+          Abbs_fc.return_err `Error
+
+    (* Hold the row of the node until the transaction of the caller ends.  The
+       read that finds a node holds no row, so a caller that writes from what it
+       read of the node takes this hold first.  Nothing is read under it. *)
+    let lock ~request_id ~compute_node_id db =
+      let open Abb.Future.Infix_monad in
+      Pgsql_io.Prepared_stmt.fetch
+        db
+        (Sql.select_compute_node ())
+        ~f:(fun id _state _capabilities _created_at _updated_at -> id)
+        compute_node_id
+      >>= function
+      | Ok _ -> Abbs_fc.return_ok ()
+      | Error (#Pgsql_io.err as err) ->
+          Logs.err (fun m -> m "%s : COMPUTE_NODE : LOCK : %a" request_id Pgsql_io.pp_err err);
           Abbs_fc.return_err `Error
 
     let query_by_work_manifest ~request_id ~work_manifest_id db =

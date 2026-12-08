@@ -238,6 +238,8 @@ The server keeps running on the Stategraph database. Before the upgrade:
 
 After the first start, Stategraph no longer uses the `terrateam` database. Drop it when you no longer need it as a backup.
 
+A release before 4.0.0 does not start on the merged database. To go back, restore both backups and start the image that you ran before. Changes made after the backup are lost.
+
 The merge copies at most `STATEGRAPH_MERGE_SIZE_LIMIT_MB` of Orchestration data, 10240 by default. Above that, the start stops with a message, before it changes anything. Set `STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT=true` to merge at start anyway: the start then lasts the time of the copy.
 
 The merge runs whether Orchestration is on or off. `TERRAT_DB_NAME` names the database to merge from. `TERRAT_DB_HOST`, `TERRAT_DB_PORT`, `TERRAT_DB_USER`, and `TERRAT_DB_PASS` take the `DB_*` values when unset. Stategraph reads them only for the merge.
