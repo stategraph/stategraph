@@ -6,8 +6,8 @@
 -- is nothing here to enumerate.
 select gim.core_id, gi.id, gi.login, gi.target_type, gi.state,
        to_char(gi.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-from terrateam.github_installations as gi
-inner join terrateam.github_installations_map as gim on gim.installation_id = gi.id
+from orchestration.github_installations as gi
+inner join orchestration.github_installations_map as gim on gim.installation_id = gi.id
 where gi.id = any($github_installation_ids)
   and not exists (
     select 1

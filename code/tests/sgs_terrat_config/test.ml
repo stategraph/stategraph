@@ -36,6 +36,41 @@ let test_db_connection =
       Oth.Assert.Eq.int ~expected:5433 ~actual:(Terrat_config.db_port config);
       ())
 
+(* RFD 3223, layout G: the orchestration tables are in the schema terrateam of the Stategraph
+   database, thus TERRAT_DB_* does not count. *)
+let test_one_database =
+  Oth.test
+    ~name:"on one database, the database and its connection are the Stategraph ones"
+    (fun _ ->
+      let config =
+        Oth.Assert.ok_show
+          ~show:Terrat_config.show_err
+          (Sgs_terrat_config.of_env
+             ~database:
+               (`One_database
+                  {
+                    Sgs_terrat_config.name = "stategraph";
+                    host = "sg-host";
+                    port = Some 5433;
+                    user = "sg-user";
+                    password = "sg-pass";
+                  })
+             (fun key ->
+               CCList.assoc_opt
+                 ~eq:CCString.equal
+                 key
+                 (("TERRAT_DB_NAME", "terrateam")
+                 :: ("TERRAT_DB_HOST", "tt-host")
+                 :: ("TERRAT_DB_PASS", "tt-pass")
+                 :: base_env)))
+      in
+      Oth.Assert.Eq.string ~expected:"stategraph" ~actual:(Terrat_config.db config);
+      Oth.Assert.Eq.string ~expected:"sg-host" ~actual:(Terrat_config.db_host config);
+      Oth.Assert.Eq.string ~expected:"sg-pass" ~actual:(Terrat_config.db_password config);
+      Oth.Assert.Eq.string ~expected:"sg-user" ~actual:(Terrat_config.db_user config);
+      Oth.Assert.Eq.int ~expected:5433 ~actual:(Terrat_config.db_port config);
+      ())
+
 let test_bases_from_ui_base =
   Oth.test ~name:"the API and UI bases derive from STATEGRAPH_UI_BASE" (fun _ ->
       let config = config base_env in
@@ -105,6 +140,7 @@ let test =
     [
       test_db_name;
       test_db_connection;
+      test_one_database;
       test_bases_from_ui_base;
       test_explicit_bases;
       test_no_ui_base;

@@ -6,12 +6,15 @@
   brtl
   cmdliner
   containers
+  duration
   logs
   logs.cli
   logs.threaded
   mirage-crypto-rng.unix
   mql
   mql_sql
+  otls
+  pgsql_codec
   pgsql_io
   pgsql_pool
   sg_caps
@@ -20,11 +23,13 @@
   sg_version
   sgs_caps_rules
   sgs_config
+  sgs_merge_databases
   sgs_migrations
   sgs_server
   sgs_service
   sgs_service_config
   sgs_service_storage
+  sgs_storage
   sgs_svc_mngr
   sgs_tenant
   sgs_terrat_config
@@ -34,8 +39,6 @@
   terrat_storage
   yojson)
  (preprocessor_deps
-  ../sgs_terrateam_catalog/fdw_grants.sql
-  ../sgs_terrateam_catalog/fdw_tables.sql
   (glob_files_rec sql/*))
  (preprocess
   (pps ppx_blob ppx_deriving.show)))

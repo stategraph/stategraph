@@ -237,50 +237,15 @@ struct
           bt_opt;
         assert false
 
+  (* The orchestration history is part of the one list of the Stategraph server, which converts a
+     Terrateam database at start (RFD 3223).  The Terrateam images get no release from R on, and a
+     build of them runs no migration. *)
   let migrate () =
-    match Terrat_config.create () with
-    | Ok config -> (
-        let run () =
-          let open Abb.Future.Infix_monad in
-          Terrat_storage.create config >>= fun storage -> Terrat_migrations.run config storage
-        in
-        print_endline (Terrat_config.show config);
-        match
-          Abb.Scheduler.run_with_state
-            ?thread_pool_size:
-              (CCOption.flat_map CCInt.of_string
-              @@ Sys.getenv_opt "TERRAT_SCHEDULER_THREAD_POOL_SIZE")
-            run
-        with
-        | `Det (Ok ()) -> Logs.info (fun m -> m "Migration complete")
-        | `Det (Error (`Migration_err (#Pgsql_io.err as err))) ->
-            Logs.err (fun m -> m "Migration failed");
-            Logs.err (fun m -> m "%s" (Pgsql_io.show_err err));
-            exit 1
-        | `Det (Error (`Migration_err (#Pgsql_pool.err as err))) ->
-            Logs.err (fun m -> m "Migration failed");
-            Logs.err (fun m -> m "%s" (Pgsql_pool.show_err err));
-            exit 1
-        | `Det (Error (`Migration_err (`Mql_err err))) ->
-            Logs.err (fun m -> m "Migration failed - MQL could not read the migration");
-            Logs.err (fun m -> m "%s" (Mql.Ast.show_err err));
-            exit 1
-        | `Det (Error (`Consistency_err consistency)) ->
-            Logs.err (fun m ->
-                m
-                  "Migration failed - inconsistent migrations: %s"
-                  (Data_mig.Error.Consistency.to_string consistency));
-            exit 1
-        | `Aborted -> assert false
-        | `Exn (exn, bt_opt) ->
-            Logs.err (fun m -> m "%s" (Printexc.to_string exn));
-            CCOption.iter
-              (fun bt -> Logs.err (fun m -> m "%s" (Printexc.raw_backtrace_to_string bt)))
-              bt_opt;
-            assert false)
-    | Error (#Terrat_config.err as err) ->
-        Logs.err (fun m -> m "Config file failed to load %s" (Terrat_config.show_err err));
-        exit 1
+    Logs.err (fun m ->
+        m
+          "This build of the Terrateam image runs no migration. Run the Stategraph server image on \
+           this database: it converts it at start.");
+    exit 1
 
   let generate_auth_token app_id pem inst_id =
     let run () =

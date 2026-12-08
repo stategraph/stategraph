@@ -170,21 +170,6 @@ spec:
             # Set to the service URL after the first deploy (step 8).
             - name: STATEGRAPH_UI_BASE
               value: "https://REPLACE_WITH_SERVICE_URL"
-            # Stategraph Orchestration, with the same database user.
-            - name: STATEGRAPH_FDW_USER
-              value: "stategraph"
-            - name: STATEGRAPH_FDW_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: stategraph-db-pass
-                  key: "latest"
-            - name: STATEGRAPH_FDW_PROVISIONER_USER
-              value: "stategraph"
-            - name: STATEGRAPH_FDW_PROVISIONER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: stategraph-db-pass
-                  key: "latest"
           # Migrations run at boot; /health/ready returns 502 until they finish.
           startupProbe:
             httpGet:
@@ -279,7 +264,7 @@ Open `$SERVICE_URL` and create the first admin account on the setup screen.
 
 ### 11. Connect GitHub or GitLab
 
-Stategraph Orchestration is on, and creates its database at the first start. Open **Get Started > Set up your first repository** as the instance admin, and connect GitHub or GitLab. For GitHub, the console creates the GitHub App and stores it, with no change to the service. GitLab needs credentials in the service first: see [GitLab and your own GitHub App](#gitlab-and-your-own-github-app).
+Stategraph Orchestration is on, and keeps its tables in the `stategraph` database. Open **Get Started > Set up your first repository** as the instance admin, and connect GitHub or GitLab. For GitHub, the console creates the GitHub App and stores it, with no change to the service. GitLab needs credentials in the service first: see [GitLab and your own GitHub App](#gitlab-and-your-own-github-app).
 
 GitHub and GitLab must reach the service URL, so this needs the unauthenticated access of step 9.
 
@@ -363,6 +348,8 @@ At the first start, Stategraph creates the `cloud_pricing` database, because the
 
 Add the GitLab credentials, or the credentials of a GitHub App that you manage yourself, to the `server` container from Secret Manager, and redeploy. For GitLab, these are `GITLAB_APP_ID`, `GITLAB_APP_SECRET`, and `GITLAB_ACCESS_TOKEN`. For each secret, grant the runtime service account `roles/secretmanager.secretAccessor`, as in step 5. [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) lists the variables and how to create them.
 
+Orchestration keeps its tables in the schema `orchestration` of the `stategraph` database. To turn it off, add `STATEGRAPH_ORCHESTRATION_ENABLED` with the value `false` to the `server` container.
+
 ## Scaling
 
 Cloud Run scales on request concurrency, within the revision template bounds:
@@ -388,6 +375,10 @@ gcloud run services replace service.yaml --region="$REGION"
 ```
 
 Cloud Run moves traffic to the new revision when its startup probe passes. See [Upgrades](/docs/admin/operations/upgrades).
+
+### Upgrade from two databases
+
+A service that ran Orchestration on an earlier release has a second database, `terrateam`, on the Cloud SQL instance. At its first start on 4.0.0 or any later release, the server copies the Orchestration tables into the Stategraph database, and keeps running on it. Cloud Run starts the new revision while the old one still runs, so stop the instances of the old revision before the new one starts. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 
 ## Monitoring
 

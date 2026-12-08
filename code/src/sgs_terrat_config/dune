@@ -1,3 +1,3 @@
 (library
  (name sgs_terrat_config)
- (libraries containers terrat_config))
+ (libraries containers sgs_config terrat_config))

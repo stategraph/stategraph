@@ -3,8 +3,7 @@
     key is (provider, installation_core_id), so an installation belongs to exactly one tenant). All
     operations take the tenant explicitly; the endpoints own capability checks. The
     installation_core_id is deliberately NOT validated against the terrateam *_installations_map
-    foreign tables: the FDW bridge may be unconfigured or unreachable, and a mapping created before
-    the installation's first sync must be allowed. *)
+    tables: a mapping created before the installation's first sync must be allowed. *)
 
 type t = {
   tenant_id : Uuidm.t;

@@ -27,10 +27,8 @@ gcloud run services logs read stategraph --region="$REGION" --limit=100
 The server logs at debug level. A failed start logs the reason:
 
 - a missing or invalid sign-in variable
-- a missing `STATEGRAPH_FDW_PASSWORD`
 - a missing `GITHUB_WEBHOOK_SECRET`
 - a missing GitLab variable
-- a `CREATE DATABASE` statement for you to run for Orchestration
 
 If the sign-in provider cannot be set up, the server logs the reason, tries again every second, and accepts no requests until the setup succeeds.
 

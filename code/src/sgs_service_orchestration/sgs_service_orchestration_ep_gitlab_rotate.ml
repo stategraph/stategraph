@@ -17,7 +17,7 @@ let run config storage tenant group_id body =
       Brtl_ep.run_json ~f:(fun ctx ->
           let open Abb.Future.Infix_monad in
           match Sgs_service_orchestration_common.provisioning_availability config with
-          | (`Orchestration_disabled | `Provisioner_not_configured) as reason ->
+          | `Orchestration_disabled as reason ->
               Abb.Future.return
                 (Sgs_service_orchestration_common.respond_provisioning_unavailable ~src ctx reason)
           | `Available

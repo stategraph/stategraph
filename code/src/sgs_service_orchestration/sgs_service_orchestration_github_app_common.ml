@@ -5,7 +5,9 @@ let respond_unavailable ctx =
   Sgs_eplib.respond_error
     ~status:`Service_unavailable
     ~id:"GITHUB_APP_UNAVAILABLE"
-    ~data:"The orchestration engine's admin channel is not configured on this server."
+    ~data:
+      "This server cannot store a GitHub App: orchestration is off, or the environment or the \
+       deployment supplies the App."
     ctx
 
 (* One answer for "there is no such App here any more", whether the row is gone

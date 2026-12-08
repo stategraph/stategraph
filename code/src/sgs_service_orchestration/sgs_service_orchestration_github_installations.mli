@@ -1,4 +1,4 @@
-(** Read side of GitHub installations over the terrateam read FDW. *)
+(** Read side of GitHub installations, in the orchestration tables of the one database. *)
 
 (** A GitHub installation linked to no tenant, as both the unclaimed and the claimable listings
     return it. *)

@@ -1,8 +1,8 @@
 (** Same-tenant credential rotation for a provisioned GitLab installation: a new access token
     (write-only) and/or a regenerated webhook secret (returned exactly once, like provisioning).
 
-    Ownership is checked against the local tenant<->installation link before any write goes through
-    the admin FDW channel, and a group linked to another tenant is indistinguishable from an
+    Ownership is checked against the local tenant<->installation link before any write to the
+    orchestration tables, and a group linked to another tenant is indistinguishable from an
     unprovisioned one ([`Not_found_err]), so another tenant's installations do not leak. *)
 
 (** Abstract, so the plaintext webhook secret it carries cannot be printed through it. It leaves

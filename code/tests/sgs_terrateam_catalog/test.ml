@@ -1,16 +1,15 @@
 (* Secret-safety as a guarantee, not a habit (#1442 Phase 2).
 
-   The demo-day FDW bridge declared credential columns in the foreign tables
-   and stripped them one layer up, by hand, in the MQL projections. The
-   catalog inverts that: a column that is not in
-   api_schemas/stategraph/terrateam_tables.json exists in NO artifact -- not
-   in the foreign-table DDL, not in the column-level grants, not in the MQL
-   schema fragment. These tests hold that line four ways:
+   The bridge of the releases before R declared credential columns in its
+   foreign tables and stripped them one layer up, by hand, in the MQL
+   projections. The catalog inverts that: a column that is not in
+   api_schemas/stategraph/terrateam_tables.json is not in the MQL schema
+   fragment, thus no MQL query can name it. These tests hold that line four
+   ways:
 
-   - set equality: the (table, column) sets parsed from the generated DDL,
-     the generated grants, and the compiled MQL schema fragment must each
-     equal the catalog's -- so a generator bug, a parser blind spot, or a
-     stray artifact edit fails loudly rather than silently shrinking
+   - set equality: the (table, column) set of the compiled MQL schema
+     fragment must equal the catalog's -- so a generator bug or a stray edit
+     of the generated file fails loudly rather than silently shrinking
      coverage;
    - a deny-pattern over every table and column name, so a secret-shaped name
      cannot be added to the catalog without tripping CI;
@@ -46,18 +45,14 @@
    useless to the UI.
 
    One vocabulary note: these tests say "tables" throughout, but
-   {github,gitlab}_pull_request_latest_unlocks are the catalog's first remote
-   VIEWS (a max(unlocked_at) group-by, per the 2025-05-25 and 2025-06-16
-   terrat migrations). Nothing downstream cares -- create foreign table works
-   over a remote view, the schema-wide revoke and the column-level grants both
-   cover views, and the e2e drift test reads
-   information_schema.columns, which lists them -- so they need no exception
-   anywhere. They are called out only so a reader does not take "table" as a
+   {github,gitlab}_pull_request_latest_unlocks are the catalog's first VIEWS
+   (a max(unlocked_at) group-by, per the 2025-05-25 and 2025-06-16 terrat
+   migrations). Nothing downstream cares -- MQL reads a view as it reads a
+   table, and the e2e drift test reads information_schema.columns, which
+   lists them -- so they need no exception anywhere. They are called out only so a reader does not take "table" as a
    guarantee that every catalog entry is a base relation. *)
 
 let catalog_json = [%blob "terrateam_tables.json"]
-let fdw_tables_sql = [%blob "fdw_tables.sql"]
-let fdw_grants_sql = [%blob "fdw_grants.sql"]
 
 (* Case-insensitive substrings no exported table or column name may contain. *)
 let deny_patterns =
@@ -158,55 +153,6 @@ let catalog_pairs () =
   sort_pairs
     (CCList.flat_map (fun (t, columns) -> CCList.map (fun c -> (t, c)) columns) (catalog_tables ()))
 
-(* (table, column) pairs from the generated DDL: each
-   `create foreign table terrateam.<t> (` block's "  <name> <type>[,]" lines
-   up to the closing `)`. *)
-let ddl_pairs () =
-  let lines = CCString.split_on_char '\n' fdw_tables_sql in
-  let _, pairs =
-    CCList.fold_left
-      (fun (current, acc) line ->
-        match CCString.chop_prefix ~pre:"create foreign table terrateam." line with
-        | Some rest -> (
-            match CCString.split_on_char ' ' rest with
-            | table :: _ -> (Some table, acc)
-            | [] -> (current, acc))
-        | None -> (
-            match current with
-            | Some table -> (
-                match CCString.chop_prefix ~pre:"  " line with
-                | Some col_line -> (
-                    match CCString.split_on_char ' ' col_line with
-                    | name :: _ :: _ when not (CCString.is_empty name) ->
-                        (current, (table, name) :: acc)
-                    | _ -> (current, acc))
-                | None -> if CCString.prefix ~pre:")" line then (None, acc) else (current, acc))
-            | None -> (current, acc)))
-      (None, [])
-      lines
-  in
-  sort_pairs pairs
-
-(* (table, column) pairs from the generated column-level grants:
-   `grant select (<c>, <c>, ...) on <t> to stategraph_mql;` lines. *)
-let grants_pairs () =
-  fdw_grants_sql
-  |> CCString.split_on_char '\n'
-  |> CCList.flat_map (fun line ->
-      match CCString.chop_prefix ~pre:"grant select (" line with
-      | Some rest -> (
-          match CCString.Split.left ~by:") on " rest with
-          | Some (columns, tail) -> (
-              match CCString.Split.left ~by:" to stategraph_mql;" tail with
-              | Some (table, _) ->
-                  columns
-                  |> CCString.split_on_char ','
-                  |> CCList.map (fun c -> (table, CCString.trim c))
-              | None -> Oth.Assert.false_ (Printf.sprintf "unparseable grant line: %s" line))
-          | None -> Oth.Assert.false_ (Printf.sprintf "unparseable grant line: %s" line))
-      | None -> [])
-  |> sort_pairs
-
 (* (table, column) pairs from the compiled MQL schema fragment, via the
    schema's own JSON projection -- proves the artifact the MQL endpoint will
    actually consume, not just its textual source. *)
@@ -234,11 +180,9 @@ let eq_pairs = CCList.equal (CCPair.equal CCString.equal CCString.equal)
 let test =
   Oth.parallel
     [
-      Oth.test ~name:"DDL, grants, and schema fragment each equal the catalog" (fun _ ->
+      Oth.test ~name:"the schema fragment equals the catalog" (fun _ ->
           let catalog = catalog_pairs () in
           Oth.Assert.List.non_empty catalog |> ignore;
-          Oth.Assert.eq ~pp:pp_pairs ~eq:eq_pairs catalog (ddl_pairs ());
-          Oth.Assert.eq ~pp:pp_pairs ~eq:eq_pairs catalog (grants_pairs ());
           Oth.Assert.eq ~pp:pp_pairs ~eq:eq_pairs catalog (fragment_pairs ());
           ());
       Oth.test ~name:"no catalog table or column name matches a deny pattern" (fun _ ->
@@ -256,7 +200,7 @@ let test =
                       Oth.Assert.false_
                         (Printf.sprintf
                            "catalog column %s.%s matches deny pattern %S -- secret-shaped columns \
-                            must not be exported over the FDW bridge"
+                            must not be exported to MQL"
                            table
                            column
                            pattern)

@@ -479,7 +479,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Builds the GitHub App manifest of this deployment and the form the console posts to GitHub. Instance admin only. 503 when the engine's admin channel is not configured, so the App could not be stored. */
+        /** @description Builds the GitHub App manifest of this deployment and the form the console posts to GitHub. Instance admin only. 503 when this server cannot store an App: orchestration is off, or the environment or the deployment supplies the App. */
         post: operations["setup/github-app-manifest"];
         delete?: never;
         options?: never;
@@ -2536,7 +2536,7 @@ export interface components {
             unsupported_count: number;
             unsupported_resources: components["schemas"]["unsupported-resource"][];
         };
-        /** @description The orchestration GitHub App. configured: the engine has an App, from its environment or from the row the console created. ready: a running engine process holds that App, so it can be installed. An App from the environment is ready as soon as it is configured. creatable: this server can create an App from the console, which needs orchestration on, the engine's admin channel configured, and a self-hosted deployment. When it is false and no App is configured, the console asks the operator to bring their own. */
+        /** @description The orchestration GitHub App. configured: the engine has an App, from its environment or from the row the console created. ready: a running engine process holds that App, so it can be installed. An App from the environment is ready as soon as it is configured. creatable: this server can create an App from the console, which needs orchestration on, no App from the environment, and a self-hosted deployment. When it is false and no App is configured, the console asks the operator to bring their own. */
         "github-app-availability": {
             configured: boolean;
             creatable: boolean;
@@ -2579,7 +2579,7 @@ export interface components {
         "github-app-response": {
             app?: components["schemas"]["github-app-stored"];
             /**
-             * @description Where the App the engine uses comes from. environment: the GITHUB_* variables, which win and hide any stored App. stored: created from the console, and managed here. none: this server has no App. unknown: the server cannot read its own App, because it has no admin channel to the engine's database, so one may be in use.
+             * @description Where the App the engine uses comes from. environment: the GITHUB_* variables, which win and hide any stored App. stored: created from the console, and managed here. none: this server has no App. unknown: the server does not read a stored App, because orchestration is off or the deployment supplies its App, so one may be in use.
              * @enum {string}
              */
             source: "environment" | "stored" | "none" | "unknown";

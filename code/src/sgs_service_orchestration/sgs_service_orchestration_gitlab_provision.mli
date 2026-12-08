@@ -1,9 +1,9 @@
-(** GitLab group provisioning through the narrow admin FDW write channel.
+(** GitLab group provisioning.
 
-    Inserts a GitLab installation into the terrateam database, reads back the trigger-generated
-    core_id, and links it to the tenant — all in one remote transaction. The webhook secret is
-    generated terrateam-side and returned exactly once; it is never persisted in or readable from
-    stategraph state. *)
+    Inserts a GitLab installation into the orchestration tables of the one database (RFD 3223),
+    reads back the trigger-generated core_id, and links it to the tenant, all in one transaction.
+    The webhook secret is generated terrateam-side and returned exactly once; it is never persisted
+    in or readable from stategraph state. *)
 
 (** Abstract, so the plaintext webhook secret it carries cannot be printed through it. It leaves
     only via {!to_api}, whose generated response type is the one place the secret becomes printable;

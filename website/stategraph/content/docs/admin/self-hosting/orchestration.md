@@ -5,7 +5,9 @@ order: 6
 ---
 
 
-Stategraph Orchestration is on in every self-hosted deployment. It plans and applies from your pull requests and merge requests, through a GitHub App or a GitLab connection. After you deploy Stategraph and create the first admin account, connect your provider from the **Get Started** page of the console.
+Stategraph Orchestration is on by default in every self-hosted deployment. It plans and applies from your pull requests and merge requests, through a GitHub App or a GitLab connection. After you deploy Stategraph and create the first admin account, connect your provider from the **Get Started** page of the console.
+
+Orchestration is on unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false` or `0`. Unless it is off, a failure to start Orchestration stops the server, and its log says why. See [Turn Orchestration off](#turn-orchestration-off).
 
 GitHub and GitLab call your server at its public URL, `STATEGRAPH_UI_BASE`, so they must reach that URL over HTTPS. The webhook, callback, and runner URLs derive from it.
 
@@ -27,7 +29,7 @@ Sign in as an instance admin, and open **Get Started > Set up your first reposit
 2. Click **Create on GitHub**. GitHub opens with the App filled in: the webhook URL, the callback URLs, the setup URL, the permissions and events listed below, and OAuth on install.
 3. Create the App on GitHub. GitHub returns you to the console.
 
-Stategraph stores the App in the Orchestration database and starts Orchestration with it. The console shows "The App is created. Starting the orchestration engine." for a few seconds, then moves to the **Install** step. Nothing changes in the environment, and no restart is needed. For GitHub Enterprise Server, set the two URL variables first: see [GitHub Enterprise Server](#github-enterprise-server).
+Stategraph stores the App in its database and starts Orchestration with it. The console shows "The App is created. Starting the orchestration engine." for a few seconds, then moves to the **Install** step. Nothing changes in the environment, and no restart is needed. For GitHub Enterprise Server, set the two URL variables first: see [GitHub Enterprise Server](#github-enterprise-server).
 
 ### Manage the App
 
@@ -211,14 +213,38 @@ The example repository already has this file.
 After you connect a provider, search the container log:
 
 ```bash
-docker compose logs server | grep -E 'terrat|GITHUB_APP|GitLab|CONFIG : ERROR|GITHUB_WEBHOOK_SECRET'
+docker compose logs server | grep -E 'terrat|GITHUB_APP|GitLab|CONFIG : ERROR|GITHUB_WEBHOOK_SECRET|Orchestration failed'
 ```
 
-A correct start logs that Orchestration starts, and with GitLab, `Starting GitLab Service`. With no GitHub App yet, it logs `GITHUB_APP : WAITING` until an instance admin creates one from the console, then `GITHUB_APP : LOADED` after the restart. A failed start logs the missing GitHub webhook secret, or a `CONFIG : ERROR` line for a missing GitLab variable. Then open the console, and set up your first repository from the **Get Started** page. For anything else, see [Orchestration issues](/docs/reference/troubleshooting#orchestration-issues).
+A correct start logs that Orchestration starts, and with GitLab, `Starting GitLab Service`. With no GitHub App yet, it logs `GITHUB_APP : WAITING` until an instance admin creates one from the console, then `GITHUB_APP : LOADED` after the restart. A failed start logs the missing GitHub webhook secret, or a `CONFIG : ERROR` line for a missing GitLab variable. Unless Orchestration is off, such a failure stops the server, and the log says `Orchestration failed to start`, with the cause. Then open the console, and set up your first repository from the **Get Started** page. For anything else, see [Orchestration issues](/docs/reference/troubleshooting#orchestration-issues).
+
+## Database
+
+Orchestration keeps its tables in the schema `orchestration` of the Stategraph database, the database that `DB_NAME` names. The Stategraph tables are in the schema `public` of the same database. `stategraph-server migrate` creates both at each start, also when Orchestration is off.
+
+### Upgrade from two databases
+
+Earlier releases kept Orchestration in a second database, which `TERRAT_DB_NAME` names, `terrateam` by default. At its first start on 4.0.0 or any later release, a server with that setup:
+
+1. Moves the Orchestration tables of the `terrateam` database to the schema `orchestration`.
+2. Copies them into the schema `orchestration` of the Stategraph database, the database that `DB_NAME` names.
+3. Moves the tables of the `terrateam` database to the schema `premerge`.
+
+The server keeps running on the Stategraph database. Before the upgrade:
+
+- Make a backup of both databases.
+- Stop every server before the upgrade: a server of a release before 4.0.0 must not run while the tables move. A rolling update starts the new server before it stops the old one, also with one replica.
+- Keep the database rights of the earlier release, and its `STATEGRAPH_FDW_HOST` and `STATEGRAPH_FDW_PORT` if you set them, until the merge is done. The copy goes through `postgres_fdw`, as the earlier release did.
+
+After the first start, Stategraph no longer uses the `terrateam` database. Drop it when you no longer need it as a backup.
+
+The merge copies at most `STATEGRAPH_MERGE_SIZE_LIMIT_MB` of Orchestration data, 10240 by default. Above that, the start stops with a message, before it changes anything. Set `STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT=true` to merge at start anyway: the start then lasts the time of the copy.
+
+The merge runs whether Orchestration is on or off. `TERRAT_DB_NAME` names the database to merge from. `TERRAT_DB_HOST`, `TERRAT_DB_PORT`, `TERRAT_DB_USER`, and `TERRAT_DB_PASS` take the `DB_*` values when unset. Stategraph reads them only for the merge.
 
 ## Turn Orchestration off
 
-Set `STATEGRAPH_ORCHESTRATION_ENABLED=false` in the container environment, and recreate the container. With the Helm chart, set `stategraph.orchestration.enabled=false`. With the Amazon ECS module, set `orchestration_enabled = false`.
+Set `STATEGRAPH_ORCHESTRATION_ENABLED=false` in the container environment, and recreate the container. With the Helm chart, set `stategraph.orchestration.enabled=false`. With the Amazon ECS module, set `orchestration_enabled = false`. The Orchestration services then stop, and their tables stay in the database.
 
 Orchestration sends anonymous telemetry by default. `TERRAT_TELEMETRY_LEVEL=disabled` turns it off.
 

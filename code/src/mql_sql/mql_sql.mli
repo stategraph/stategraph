@@ -27,8 +27,16 @@ val read_multi : string -> string list
     fail the run that applies it, not the program that loads the list -- see the read of the
     [;]-separated statements in [Sgs_migrations] and [Terrat_migrations]. The migration files name
     no [$name] variable, so they read with [~variables:false], which refuses one early rather than
-    letting it reach [Pgsql_io.Typed_sql] as a parameter. *)
-val read_multi_result : ?variables:bool -> string -> (string list, [> Mql.Ast.err ]) result
+    letting it reach [Pgsql_io.Typed_sql] as a parameter.
+
+    [~concurrently:`Dropped] writes each [CREATE INDEX] and [DROP] without [CONCURRENTLY]: the
+    statement gives the same index, inside a transaction. The frozen migration lists read their
+    files this way (RFD 3223). The default, [`As_written], keeps it. *)
+val read_multi_result :
+  ?variables:bool ->
+  ?concurrently:[ `As_written | `Dropped ] ->
+  string ->
+  (string list, [> Mql.Ast.err ]) result
 
 (** [set ~name value] writes [set name = 'value'], and [~local:true] writes [set local ...].
 

@@ -36,8 +36,8 @@ let run ~cursor ~limit config storage =
                   CCList.map Sgs_service_orchestration_github_installations.to_api installations
                 in
                 (* A full page is the only evidence of more: asking for one extra
-                   row would cost a second page's worth of the FDW scan on every
-                   request, and an empty final page is cheap by comparison. *)
+                   row on every request is not needed, and an empty final page is
+                   cheap. *)
                 let has_more = CCList.length installations = limit in
                 let next_cursor =
                   if has_more then

@@ -131,7 +131,7 @@ On **Settings > Integrations**, a tenant admin can also:
 - Rotate the access token, the webhook secret, or both (`PUT /api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}`).
 - Unlink a GitHub or GitLab installation from the tenant (`DELETE /api/v1/tenants/{tenant_id}/vcs-installations/{provider}/{installation_core_id}`).
 
-In a self-hosted deployment, GitLab provisioning needs Orchestration on, with `STATEGRAPH_FDW_PROVISIONER_PASSWORD` set. Otherwise, the provisioning endpoint returns `503`. For the GitLab connection steps, see [Connect GitLab](/docs/admin/self-hosting/orchestration#connect-gitlab).
+In a self-hosted deployment, GitLab provisioning needs Orchestration on. With Orchestration off, the provisioning endpoint returns `503`. For the GitLab connection steps, see [Connect GitLab](/docs/admin/self-hosting/orchestration#connect-gitlab).
 
 ## Next steps
 

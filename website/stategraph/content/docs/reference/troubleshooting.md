@@ -250,7 +250,7 @@ For the flow of a run, see [Workflows](/docs/orchestration/workflows). For the s
 
 ### Orchestration does not start {#orchestration-engine-does-not-start}
 
-**Symptoms**: `STATEGRAPH_ORCHESTRATION_ENABLED=true` is set, but pull requests get no plan comment, and the log shows that Orchestration refuses to start.
+**Symptoms**: Orchestration is on, but pull requests get no plan comment, and the log shows that Orchestration refuses to start. The server logs `Orchestration failed to start`, stops, and restarts. Set `STATEGRAPH_ORCHESTRATION_ENABLED=false` to run without Orchestration until it is fixed.
 
 **Causes**:
 
@@ -371,13 +371,13 @@ Orchestration is not enabled on this server, so GitLab groups cannot be connecte
 
 **Causes**:
 
-1. The error above (HTTP `503`): on a self-hosted deployment, Orchestration is off (the server answers `Orchestration is not enabled on this server.`), or `STATEGRAPH_FDW_PROVISIONER_PASSWORD` is not set (`Provisioning is not enabled on this server.`).
+1. The error above (HTTP `503`): on a self-hosted deployment, Orchestration is off (the server answers `Orchestration is not enabled on this server.`).
 2. `This GitLab group already has an installation.` (HTTP `409`): the group is already connected.
 3. The wizard shows **Tenant admin required**: only a tenant admin can connect a group.
 
 **Solutions**:
 
-- Check that Orchestration is on, and that `STATEGRAPH_FDW_PROVISIONER_PASSWORD` is set. The Docker Compose file, the Helm chart, and the Amazon ECS module set both. See [Turn Orchestration off](/docs/admin/self-hosting/orchestration#turn-orchestration-off).
+- Check that Orchestration is on: it is unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`. Remove that setting, as [Turn Orchestration off](/docs/admin/self-hosting/orchestration#turn-orchestration-off) shows for each deployment, and restart the server.
 - For a connected group, continue its setup, or rotate its credentials in the wizard.
 - Ask a tenant admin to connect the group.
 

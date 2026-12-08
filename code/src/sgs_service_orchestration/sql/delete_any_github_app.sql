@@ -1,1 +1,1 @@
-delete from terrateam_admin.github_app
+delete from orchestration.github_app

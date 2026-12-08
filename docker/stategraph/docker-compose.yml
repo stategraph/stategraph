@@ -17,9 +17,6 @@ services:
       retries: 5
     volumes:
       - db:/var/lib/postgresql/data/
-      # First-boot creation of the terrateam logical database (orchestration
-      # engine). First boot of a fresh volume only -- see initdb/*.sql.
-      - ./initdb:/docker-entrypoint-initdb.d:ro
     networks:
       - stategraph
 
@@ -75,14 +72,11 @@ services:
 
       # Orchestration (terrat's services) is ON: orchestration.env (env_file
       # above) sets STATEGRAPH_ORCHESTRATION_ENABLED=true, so a failure to
-      # start it stops the server, and carries the FDW role passwords that
-      # initdb/ creates; the console then offers to create the GitHub App.
-      # Set STATEGRAPH_ORCHESTRATION_ENABLED=false in .env to turn it off;
-      # TERRAT_*/GITHUB_* there are overrides -- see README.md
-      # "Running with orchestration". TERRAT_DB_* need no
-      # wiring either way: the stategraph server defaults them to the DB_* values
-      # above with database name "terrateam", which this compose's Postgres
-      # creates at first boot (initdb/).
+      # start it stops the server; the console then offers to create the
+      # GitHub App. Set STATEGRAPH_ORCHESTRATION_ENABLED=false in .env to turn
+      # it off; TERRAT_*/GITHUB_* there are overrides -- see README.md
+      # "Running with orchestration". The orchestration tables are in the
+      # schema orchestration of the stategraph database (RFD 3223).
 
       # The PRICING_DB_* overrides below are only needed when the pricing
       # database lives on a different host than the main stategraph DB.

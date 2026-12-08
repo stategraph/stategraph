@@ -12,11 +12,15 @@
   pgsql_io
   pgsql_pool
   sgs_config
-  sgs_migrations_ex)
+  sgs_migrations_ex
+  sgs_terrat_config
+  terrat
+  terrat_config
+  terrat_storage)
  (preprocessor_deps
   (glob_files_rec migrations/*))
  (preprocess
-  (pps ppx_blob)))
+  (pps ppx_blob ppx_deriving.show)))
 
 ; Guard: every migration file in migrations/ must be registered in the
 ; `migrations` list of sgs_migrations.ml. A file without a matching
