@@ -3,9 +3,8 @@ name: release
 # Dispatched only. The monorepo release dispatches it at the semver tag it puts
 # on the export merge commit. Dispatched by hand without semver_tag, it is a terrat-only release.
 #
-# stategraph-server-oss is tagged by semver. The terrat images (terrat-ee, terrat-oss, ttm,
-# terrat-ee-fips) are tagged with the date tag of the commit and, on a semver release, the
-# semver tag too.
+# stategraph-server-oss is tagged by semver. The terrat image (terrat-ee-fips) is tagged
+# with the date tag of the commit and, on a semver release, the semver tag too.
 on:
   workflow_dispatch:
     inputs:
@@ -77,14 +76,17 @@ jobs:
         run: |
           ./scripts/create_tag
 
+  # stategraph-server-oss is the only image built here, and it is released under the
+  # semver tag, so a terrat-only release skips this job.
   build:
     needs: set-version-tag
+    if: needs.set-version-tag.outputs.semver_tag != ''
     runs-on: ${{ matrix.runs-on }}
     environment: ${{ github.event.inputs.environment || 'production' }}
 
     strategy:
       matrix:
-        target: ${{ fromJSON(needs.set-version-tag.outputs.semver_tag && '["terrat-ee", "terrat-oss", "ttm", "stategraph-server-oss"]' || '["terrat-ee", "terrat-oss", "ttm"]') }}
+        target: [stategraph-server-oss]
         arch: [amd64, arm64]
         # The runner arch matches the image arch, so the checks below run the image
         # natively.
@@ -95,7 +97,6 @@ jobs:
             runs-on: depot-ubuntu-24.04-arm
 
     env:
-      DATE_TAG: ${{ needs.set-version-tag.outputs.date_tag }}
       SEMVER_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TERRAT_UI_ANALYTICS: ${{ github.event.inputs.environment == 'production' && vars.TERRATEAM_POSTHOG_TOKEN || 'false' }}
@@ -113,23 +114,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # The terrat images go to the terrateamio org, under the date tag and, on a semver
-      # release, the semver tag too. stategraph-server-oss goes to this repository's org,
-      # under the semver tag. IMAGE is the tag the checks below pull.
+      # stategraph-server-oss goes to this repository's org, under the semver tag. IMAGE
+      # is the tag the checks below pull.
       - name: Set the image tags
         id: image
         run: |
           set -euo pipefail
-          if [[ "${MATRIX_TARGET}" == "stategraph-server-oss" ]]; then
-            image="ghcr.io/stategraph/${MATRIX_TARGET}:${SEMVER_TAG}-${MATRIX_ARCH}"
-            tags=("${image}")
-          else
-            image="ghcr.io/terrateamio/${MATRIX_TARGET}:${DATE_TAG}-${MATRIX_ARCH}"
-            tags=("${image}")
-            if [[ -n "${SEMVER_TAG}" ]]; then
-              tags+=("ghcr.io/terrateamio/${MATRIX_TARGET}:${SEMVER_TAG}-${MATRIX_ARCH}")
-            fi
-          fi
+          image="ghcr.io/stategraph/${MATRIX_TARGET}:${SEMVER_TAG}-${MATRIX_ARCH}"
+          tags=("${image}")
           echo "IMAGE=${image}" >> "${GITHUB_ENV}"
           {
             echo 'tags<<TAGS_EOF'
@@ -138,17 +130,8 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           printf '%s\n' "${tags[@]}"
 
-      - name: Log in to GitHub Container Registry (terrateamio)
-        if: matrix.target != 'stategraph-server-oss'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: x-access-token
-          password: ${{ secrets.TERRATEAMIO_PACKAGES_TOKEN }}
-
       # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio token.
       - name: Log in to GitHub Container Registry (stategraph)
-        if: matrix.target == 'stategraph-server-oss'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -184,57 +167,13 @@ jobs:
             USERNAME=stategraph
             DEPLOYMENT_KIND=production
             OS_REFRESH=${{ env.OS_REFRESH }}
-            GIT_SHA=${{ github.sha }}
           tags: ${{ steps.image.outputs.tags }}
 
-      - name: Verify the shipped binary was built from this commit
-        if: matrix.target == 'terrat-oss' || matrix.target == 'terrat-ee'
-        env:
-          BUILD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          docker pull -q "$IMAGE"
-          docker run --rm --entrypoint sh "$IMAGE" -c "strings /usr/local/bin/terrat | grep -qF \"$BUILD_SHA\"" \
-            || { echo "Binary does not contain the release SHA: stale or hybrid build"; exit 1; }
-
       - name: Smoke-test the server binary (${{ matrix.arch }})
-        if: matrix.target == 'stategraph-server-oss'
         run: |
           set -euo pipefail
           docker pull -q "$IMAGE"
           docker run --rm --entrypoint /usr/local/bin/stategraph-server "$IMAGE" version
-
-      - name: Extract ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        run: |
-          docker pull -q "$IMAGE"
-          docker create --name ttm-extract "$IMAGE"
-          docker cp ttm-extract:/usr/local/bin/ttm ./ttm-linux-${{ matrix.arch }}
-          docker rm ttm-extract
-          chmod +x ./ttm-linux-${{ matrix.arch }}
-
-      - name: Verify ttm binary is statically linked (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        run: |
-          if ! file ./ttm-linux-${{ matrix.arch }} | grep -q 'statically linked'; then
-              echo "ERROR: ./ttm-linux-${{ matrix.arch }} is not statically linked:" >&2
-              file ./ttm-linux-${{ matrix.arch }} >&2
-              exit 1
-          fi
-
-      - name: Smoke-test ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        # Runner arch matches matrix.arch (see strategy.matrix.include),
-        # so this exec is native — no qemu emulation, no cross-arch confusion.
-        run: ./ttm-linux-${{ matrix.arch }} --help
-
-      - name: Upload ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ttm-linux-${{ matrix.arch }}
-          path: ttm-linux-${{ matrix.arch }}
-          retention-days: 7
 
   # The FIPS image is built from docker/terrat/Dockerfile.fips, which carries no
   # prebuilt base image, so this job compiles OpenSSL and the opam switch
@@ -355,6 +294,7 @@ jobs:
             fi
           '
 
+  # Skipped with the build job, on a terrat-only release.
   create-multi-arch-manifest:
     needs: [set-version-tag, build]
     runs-on: ubuntu-22.04
@@ -377,32 +317,8 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: x-access-token
-          password: ${{ secrets.TERRATEAMIO_PACKAGES_TOKEN }}
-
-      # Under the date tag, then the semver tag. Both are built from the same per-arch images,
-      # so they share a digest. Only the date tag decides `latest`.
-      - name: Create and push multi-arch manifest
-        env:
-          VERSION_TAG: ${{ needs.set-version-tag.outputs.date_tag }}
-          SEMVER_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
-        run: |
-          IS_LATEST_VERSION_TAG="$(./scripts/is_latest_version_tag)"
-          export IS_LATEST_VERSION_TAG
-          ./scripts/create_manifest terrat-ee terrat-oss ttm
-          if [[ -n "${SEMVER_TAG}" ]]; then
-            VERSION_TAG="${SEMVER_TAG}" IS_LATEST_VERSION_TAG=false \
-              ./scripts/create_manifest terrat-ee terrat-oss ttm
-          fi
-
-      # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio
-      # token. This login replaces the one above for ghcr.io, hence it comes last.
+      # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio token.
       - name: Log in to GitHub Container Registry (stategraph)
-        if: needs.set-version-tag.outputs.semver_tag != ''
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -410,7 +326,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create and push multi-arch manifest (stategraph)
-        if: needs.set-version-tag.outputs.semver_tag != ''
         env:
           VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
         run: |
@@ -418,18 +333,18 @@ jobs:
           export IS_LATEST_VERSION_TAG
           ./scripts/create_manifest --org stategraph stategraph-server-oss
 
-  # Runs after both builds and their checks, so an image that fails them
+  # Runs after the FIPS build and its checks, so an image that fails them
   # carries no signature. The date tag, the semver tag and `latest` share a
   # digest, so all of them verify.
   sign-images:
-    needs: [set-version-tag, create-multi-arch-manifest, build-fips]
+    needs: [set-version-tag, build-fips]
     runs-on: ubuntu-22.04
     environment: ${{ github.event.inputs.environment || 'production' }}
 
     strategy:
       fail-fast: false
       matrix:
-        image: [terrat-ee, terrat-ee-fips]
+        image: [terrat-ee-fips]
 
     permissions:
       contents: read
@@ -485,8 +400,10 @@ jobs:
           done
 
   # One GitHub release per run: under the semver tag, or under the date tag for a terrat-only release.
+  # A terrat-only release skips create-multi-arch-manifest, which must not skip this job too.
   release-notify:
     needs: [set-version-tag, create-multi-arch-manifest]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-22.04
     environment: ${{ github.event.inputs.environment || 'production' }}
     permissions:
@@ -505,25 +422,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Download ttm binary (amd64)
-        uses: actions/download-artifact@v4.3.0
-        with:
-          name: ttm-linux-amd64
-          path: ./binaries
-
-      - name: Download ttm binary (arm64)
-        uses: actions/download-artifact@v4.3.0
-        with:
-          name: ttm-linux-arm64
-          path: ./binaries
-
       - name: Create release
         run: |
           ./scripts/create_release
-
-      - name: Upload ttm binaries to release
-        run: |
-          ./scripts/upload_release_assets ./binaries/ttm-linux-*
 
       - name: Notify Slack
         run: |
