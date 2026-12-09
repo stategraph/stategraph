@@ -270,6 +270,12 @@ delete_user_installations2 as (
     where t.installation_id = $installation_id
     returning 1
 ),
+delete_tenant_vcs_installation as (
+    delete from tenant_vcs_installations as t
+    using installation as i
+    where t.provider = 'gitlab' and t.installation_core_id = i.core_id
+    returning 1
+),
 delete_installations_map as (
     delete from gitlab_installations_map as t
     where t.installation_id = $installation_id
@@ -319,6 +325,7 @@ select jsonb_build_object(
         + (select count(*) from delete_kv_cache_data)
         + (select count(*) from delete_kv_installation),
     'gitlab_user_installations2', (select count(*) from delete_user_installations2),
+    'tenant_vcs_installations', (select count(*) from delete_tenant_vcs_installation),
     'gitlab_installations_map', (select count(*) from delete_installations_map),
     'gitlab_installations', (select count(*) from delete_installation)
 )
