@@ -1,10 +1,10 @@
 name: release
 
 # Dispatched only. The monorepo release dispatches it at the semver tag it puts
-# on the export merge commit. Dispatched by hand without semver_tag, it is a terrat-only release.
+# on the export merge commit.
 #
-# stategraph-server-oss is tagged by semver. The terrat image (terrat-ee-fips) is tagged
-# with the date tag of the commit and, on a semver release, the semver tag too.
+# Every image (terrat-ee, terrat-oss, terrat-ee-fips and stategraph-server-oss) is
+# tagged with the semver tag only.
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +16,8 @@ on:
           - production
           - staging
       semver_tag:
-        description: 'Release under this existing semver tag (e.g. 1.2.3), dispatched at that tag. Leave empty for a terrat-only release'
-        required: false
+        description: 'Release under this existing semver tag (e.g. 1.2.3), dispatched at that tag'
+        required: true
         type: string
 
 jobs:
@@ -25,10 +25,9 @@ jobs:
     runs-on: ubuntu-22.04
     environment: ${{ github.event.inputs.environment || 'production' }}
     permissions:
-      contents: write
+      contents: read
 
     outputs:
-      date_tag: ${{ steps.set-version-tag.outputs.date_tag }}
       semver_tag: ${{ steps.set-version-tag.outputs.semver_tag }}
       on_main: ${{ steps.on-main.outputs.on_main }}
 
@@ -41,19 +40,21 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set version tags
+      - name: Set version tag
         id: set-version-tag
         env:
           SEMVER_TAG: ${{ inputs.semver_tag }}
         run: |
           # The semver tag already exists and this run is at it, so everything below builds
           # the tagged commit.
-          if [[ -n "${SEMVER_TAG}" && "${GITHUB_REF}" != "refs/tags/${SEMVER_TAG}" ]]; then
+          if [[ -z "${SEMVER_TAG}" ]]; then
+            echo "Error: a release needs the semver tag it is dispatched at" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" != "refs/tags/${SEMVER_TAG}" ]]; then
             echo "Error: a semver release must be dispatched at its tag (--ref ${SEMVER_TAG}), not at ${GITHUB_REF}" >&2
             exit 1
           fi
-          DATE_TAG=$(./scripts/version_tag)
-          echo "date_tag=${DATE_TAG}" >> "${GITHUB_OUTPUT}"
           echo "semver_tag=${SEMVER_TAG}" >> "${GITHUB_OUTPUT}"
 
       # A release runs at a tag (or any branch), not at main, so check that the released
@@ -69,24 +70,14 @@ jobs:
           fi
           echo "on_main=${on_main}" >> "${GITHUB_OUTPUT}"
 
-      # The date tag is the commit's, so a re-run finds it already there.
-      - name: Create date tag
-        env:
-          VERSION_TAG: ${{ steps.set-version-tag.outputs.date_tag }}
-        run: |
-          ./scripts/create_tag
-
-  # stategraph-server-oss is the only image built here, and it is released under the
-  # semver tag, so a terrat-only release skips this job.
   build:
     needs: set-version-tag
-    if: needs.set-version-tag.outputs.semver_tag != ''
     runs-on: ${{ matrix.runs-on }}
     environment: ${{ github.event.inputs.environment || 'production' }}
 
     strategy:
       matrix:
-        target: [stategraph-server-oss]
+        target: [terrat-ee, terrat-oss, stategraph-server-oss]
         arch: [amd64, arm64]
         # The runner arch matches the image arch, so the checks below run the image
         # natively.
@@ -114,24 +105,31 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # stategraph-server-oss goes to this repository's org, under the semver tag. IMAGE
-      # is the tag the checks below pull.
-      - name: Set the image tags
-        id: image
+      # The terrat images go to the terrateamio org, stategraph-server-oss to this
+      # repository's org, under the semver tag. IMAGE is the tag pushed and the one the
+      # checks below pull.
+      - name: Set the image tag
         run: |
           set -euo pipefail
-          image="ghcr.io/stategraph/${MATRIX_TARGET}:${SEMVER_TAG}-${MATRIX_ARCH}"
-          tags=("${image}")
+          org=terrateamio
+          if [[ "${MATRIX_TARGET}" == "stategraph-server-oss" ]]; then
+            org=stategraph
+          fi
+          image="ghcr.io/${org}/${MATRIX_TARGET}:${SEMVER_TAG}-${MATRIX_ARCH}"
           echo "IMAGE=${image}" >> "${GITHUB_ENV}"
-          {
-            echo 'tags<<TAGS_EOF'
-            printf '%s\n' "${tags[@]}"
-            echo 'TAGS_EOF'
-          } >> "${GITHUB_OUTPUT}"
-          printf '%s\n' "${tags[@]}"
+          echo "${image}"
+
+      - name: Log in to GitHub Container Registry (terrateamio)
+        if: matrix.target != 'stategraph-server-oss'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: x-access-token
+          password: ${{ secrets.TERRATEAMIO_PACKAGES_TOKEN }}
 
       # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio token.
       - name: Log in to GitHub Container Registry (stategraph)
+        if: matrix.target == 'stategraph-server-oss'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -167,9 +165,21 @@ jobs:
             USERNAME=stategraph
             DEPLOYMENT_KIND=production
             OS_REFRESH=${{ env.OS_REFRESH }}
-          tags: ${{ steps.image.outputs.tags }}
+            GIT_SHA=${{ github.sha }}
+          tags: ${{ env.IMAGE }}
+
+      - name: Verify the shipped binary was built from this commit
+        if: matrix.target == 'terrat-oss' || matrix.target == 'terrat-ee'
+        env:
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$IMAGE"
+          docker run --rm --entrypoint sh "$IMAGE" -c "strings /usr/local/bin/terrat | grep -qF \"$BUILD_SHA\"" \
+            || { echo "Binary does not contain the release SHA: stale or hybrid build"; exit 1; }
 
       - name: Smoke-test the server binary (${{ matrix.arch }})
+        if: matrix.target == 'stategraph-server-oss'
         run: |
           set -euo pipefail
           docker pull -q "$IMAGE"
@@ -186,10 +196,8 @@ jobs:
     timeout-minutes: 240
 
     env:
-      VERSION_TAG: ${{ needs.set-version-tag.outputs.date_tag }}
-      IMAGE: ghcr.io/terrateamio/terrat-ee-fips:${{ needs.set-version-tag.outputs.date_tag }}
-      SEMVER_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
-      SEMVER_IMAGE: ghcr.io/terrateamio/terrat-ee-fips:${{ needs.set-version-tag.outputs.semver_tag }}
+      VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
+      IMAGE: ghcr.io/terrateamio/terrat-ee-fips:${{ needs.set-version-tag.outputs.semver_tag }}
       LATEST_IMAGE: ghcr.io/terrateamio/terrat-ee-fips:latest
       ON_MAIN: ${{ needs.set-version-tag.outputs.on_main }}
       TERRATEAM_ENVIRONMENT: ${{ github.event.inputs.environment || 'production' }}
@@ -219,9 +227,6 @@ jobs:
         run: |
           set -euo pipefail
           tags=("${IMAGE}")
-          if [[ -n "${SEMVER_TAG}" ]]; then
-              tags+=("${SEMVER_IMAGE}")
-          fi
           if [[ "$(./scripts/is_latest_version_tag)" == "true" &&
                 "${ON_MAIN}" == "true" &&
                 "${TERRATEAM_ENVIRONMENT}" == "production" ]]; then
@@ -294,7 +299,6 @@ jobs:
             fi
           '
 
-  # Skipped with the build job, on a terrat-only release.
   create-multi-arch-manifest:
     needs: [set-version-tag, build]
     runs-on: ubuntu-22.04
@@ -306,6 +310,7 @@ jobs:
       packages: write
 
     env:
+      VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
       # Only a commit on main moves `latest`
       PUSH_LATEST: ${{ needs.set-version-tag.outputs.on_main }}
       TERRATEAM_ENVIRONMENT: ${{ github.event.inputs.environment || 'production' }}
@@ -317,7 +322,21 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio token.
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: x-access-token
+          password: ${{ secrets.TERRATEAMIO_PACKAGES_TOKEN }}
+
+      - name: Create and push multi-arch manifest
+        run: |
+          IS_LATEST_VERSION_TAG="$(./scripts/is_latest_version_tag)"
+          export IS_LATEST_VERSION_TAG
+          ./scripts/create_manifest terrat-ee terrat-oss
+
+      # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio
+      # token. This login replaces the one above for ghcr.io, hence it comes last.
       - name: Log in to GitHub Container Registry (stategraph)
         uses: docker/login-action@v3
         with:
@@ -326,25 +345,23 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create and push multi-arch manifest (stategraph)
-        env:
-          VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
         run: |
           IS_LATEST_VERSION_TAG="$(./scripts/is_latest_version_tag)"
           export IS_LATEST_VERSION_TAG
           ./scripts/create_manifest --org stategraph stategraph-server-oss
 
-  # Runs after the FIPS build and its checks, so an image that fails them
-  # carries no signature. The date tag, the semver tag and `latest` share a
-  # digest, so all of them verify.
+  # Runs after both builds and their checks, so an image that fails them
+  # carries no signature. The semver tag and `latest` share a digest, so both
+  # verify.
   sign-images:
-    needs: [set-version-tag, build-fips]
+    needs: [set-version-tag, create-multi-arch-manifest, build-fips]
     runs-on: ubuntu-22.04
     environment: ${{ github.event.inputs.environment || 'production' }}
 
     strategy:
       fail-fast: false
       matrix:
-        image: [terrat-ee-fips]
+        image: [terrat-ee, terrat-ee-fips]
 
     permissions:
       contents: read
@@ -352,7 +369,7 @@ jobs:
       id-token: write
 
     env:
-      VERSION_TAG: ${{ needs.set-version-tag.outputs.date_tag }}
+      VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
       IMAGE_REF: ghcr.io/terrateamio/${{ matrix.image }}
 
     steps:
@@ -399,19 +416,16 @@ jobs:
               --predicate "${RUNNER_TEMP}/sbom.spdx.json" "${IMAGE_REF}@${REF}"
           done
 
-  # One GitHub release per run: under the semver tag, or under the date tag for a terrat-only release.
-  # A terrat-only release skips create-multi-arch-manifest, which must not skip this job too.
+  # One GitHub release per run, under the semver tag.
   release-notify:
     needs: [set-version-tag, create-multi-arch-manifest]
-    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-22.04
     environment: ${{ github.event.inputs.environment || 'production' }}
     permissions:
       contents: write
 
     env:
-      VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag || needs.set-version-tag.outputs.date_tag }}
-      TERRAT_IMAGE_TAG: ${{ needs.set-version-tag.outputs.date_tag }}
+      VERSION_TAG: ${{ needs.set-version-tag.outputs.semver_tag }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
       TERRATEAM_ENVIRONMENT: ${{ github.event.inputs.environment || 'production' }}
