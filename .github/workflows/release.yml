@@ -3,7 +3,7 @@ name: release
 # Dispatched only. The monorepo release dispatches it at the semver tag it puts
 # on the export merge commit. Dispatched by hand without semver_tag, it is a terrat-only release.
 #
-# stategraph-server-oss is tagged by semver. The terrat images (terrat-ee, terrat-oss, ttm,
+# stategraph-server-oss is tagged by semver. The terrat images (terrat-ee, terrat-oss,
 # terrat-ee-fips) are tagged with the date tag of the commit and, on a semver release, the
 # semver tag too.
 on:
@@ -84,7 +84,7 @@ jobs:
 
     strategy:
       matrix:
-        target: ${{ fromJSON(needs.set-version-tag.outputs.semver_tag && '["terrat-ee", "terrat-oss", "ttm", "stategraph-server-oss"]' || '["terrat-ee", "terrat-oss", "ttm"]') }}
+        target: ${{ fromJSON(needs.set-version-tag.outputs.semver_tag && '["terrat-ee", "terrat-oss", "stategraph-server-oss"]' || '["terrat-ee", "terrat-oss"]') }}
         arch: [amd64, arm64]
         # The runner arch matches the image arch, so the checks below run the image
         # natively.
@@ -203,38 +203,6 @@ jobs:
           set -euo pipefail
           docker pull -q "$IMAGE"
           docker run --rm --entrypoint /usr/local/bin/stategraph-server "$IMAGE" version
-
-      - name: Extract ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        run: |
-          docker pull -q "$IMAGE"
-          docker create --name ttm-extract "$IMAGE"
-          docker cp ttm-extract:/usr/local/bin/ttm ./ttm-linux-${{ matrix.arch }}
-          docker rm ttm-extract
-          chmod +x ./ttm-linux-${{ matrix.arch }}
-
-      - name: Verify ttm binary is statically linked (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        run: |
-          if ! file ./ttm-linux-${{ matrix.arch }} | grep -q 'statically linked'; then
-              echo "ERROR: ./ttm-linux-${{ matrix.arch }} is not statically linked:" >&2
-              file ./ttm-linux-${{ matrix.arch }} >&2
-              exit 1
-          fi
-
-      - name: Smoke-test ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        # Runner arch matches matrix.arch (see strategy.matrix.include),
-        # so this exec is native — no qemu emulation, no cross-arch confusion.
-        run: ./ttm-linux-${{ matrix.arch }} --help
-
-      - name: Upload ttm binary (${{ matrix.arch }})
-        if: matrix.target == 'ttm'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ttm-linux-${{ matrix.arch }}
-          path: ttm-linux-${{ matrix.arch }}
-          retention-days: 7
 
   # The FIPS image is built from docker/terrat/Dockerfile.fips, which carries no
   # prebuilt base image, so this job compiles OpenSSL and the opam switch
@@ -393,10 +361,10 @@ jobs:
         run: |
           IS_LATEST_VERSION_TAG="$(./scripts/is_latest_version_tag)"
           export IS_LATEST_VERSION_TAG
-          ./scripts/create_manifest terrat-ee terrat-oss ttm
+          ./scripts/create_manifest terrat-ee terrat-oss
           if [[ -n "${SEMVER_TAG}" ]]; then
             VERSION_TAG="${SEMVER_TAG}" IS_LATEST_VERSION_TAG=false \
-              ./scripts/create_manifest terrat-ee terrat-oss ttm
+              ./scripts/create_manifest terrat-ee terrat-oss
           fi
 
       # The stategraph org takes this repository's GITHUB_TOKEN, not the terrateamio
@@ -505,25 +473,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Download ttm binary (amd64)
-        uses: actions/download-artifact@v4.3.0
-        with:
-          name: ttm-linux-amd64
-          path: ./binaries
-
-      - name: Download ttm binary (arm64)
-        uses: actions/download-artifact@v4.3.0
-        with:
-          name: ttm-linux-arm64
-          path: ./binaries
-
       - name: Create release
         run: |
           ./scripts/create_release
-
-      - name: Upload ttm binaries to release
-        run: |
-          ./scripts/upload_release_assets ./binaries/ttm-linux-*
 
       - name: Notify Slack
         run: |
