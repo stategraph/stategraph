@@ -11,7 +11,7 @@ type counts = {
 }
 
 let advisory_lock_key = 3920l
-let max_deletions_per_run = 10
+let max_deletions_per_run = 100
 
 type github_installation =
   | Installed

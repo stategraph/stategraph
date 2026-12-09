@@ -795,6 +795,9 @@ let migrations =
       ("drop-terrateam-admin", run_sql [%blob "./migrations/2026-11-16-drop-terrateam-admin.sql"]);
       ( "add-unified-comment-version",
         run_sql [%blob "./migrations/2026-12-04-add-unified-comment-version.sql"] );
+      ( "add-work-manifest-comment-work-manifest-index",
+        run_sql [%blob "./migrations/2026-12-09-add-work-manifest-comment-work-manifest-index.sql"]
+      );
     ]
 
 let names = CCList.map fst migrations
