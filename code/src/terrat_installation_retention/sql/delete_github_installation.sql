@@ -294,6 +294,12 @@ delete_user_installations as (
     where t.installation_id = $installation_id
     returning 1
 ),
+delete_tenant_vcs_installation as (
+    delete from tenant_vcs_installations as t
+    using installation as i
+    where t.provider = 'github' and t.installation_core_id = i.core_id
+    returning 1
+),
 delete_installations_map as (
     delete from github_installations_map as t
     where t.installation_id = $installation_id
@@ -358,6 +364,7 @@ select jsonb_build_object(
         + (select count(*) from delete_kv_installation),
     'github_user_installations2', (select count(*) from delete_user_installations2),
     'github_user_installations', (select count(*) from delete_user_installations),
+    'tenant_vcs_installations', (select count(*) from delete_tenant_vcs_installation),
     'github_installations_map', (select count(*) from delete_installations_map),
     'github_installations', (select count(*) from delete_installation),
     'orgs', (select count(*) from delete_org)
