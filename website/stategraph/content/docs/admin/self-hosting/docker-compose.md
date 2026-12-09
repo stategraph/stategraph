@@ -7,7 +7,7 @@ order: 2
 
 Run Stategraph Orchestration and PostgreSQL on one host with Docker Compose, then connect GitHub or GitLab. This is the quickest path, and the reference setup for [self-hosting](/docs/admin/self-hosting), for evaluation, development, and small teams.
 
-This page uses `docker/stategraph/docker-compose.yml` of the [stategraph/stategraph](https://github.com/stategraph/stategraph) repository. It runs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For [Enterprise](/docs/get-started/editions), set `STATEGRAPH_IMAGE=ghcr.io/stategraph/stategraph-server:latest` in `.env`: its setup screen asks for the license key first, and it adds state cost and security scanning.
+This page uses `docker/stategraph/docker-compose.yml` of the [stategraph/stategraph](https://github.com/stategraph/stategraph) repository. It runs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For the [licensed build](/docs/get-started/editions), set `STATEGRAPH_IMAGE=ghcr.io/stategraph/stategraph-server:latest` in `.env`: its setup screen asks for the license key first, and it adds state cost and security scanning.
 
 ## Before you begin
 
@@ -30,7 +30,7 @@ cd stategraph/docker/stategraph
 - Stategraph Orchestration is on, and a failure to start it stops the server. Its tables are in the schema `orchestration` of the `stategraph` database.
 - `stop_grace_period: 60s` lets Stategraph finish the requests in progress when it stops.
 
-For Enterprise, create `.env` with the Enterprise image and your license key. Without `STATEGRAPH_LICENSE_KEY`, the setup screen asks for it.
+For the licensed build, create `.env` with the licensed image and your license key. Without `STATEGRAPH_LICENSE_KEY`, the setup screen asks for it.
 
 ```bash
 STATEGRAPH_IMAGE=ghcr.io/stategraph/stategraph-server:latest

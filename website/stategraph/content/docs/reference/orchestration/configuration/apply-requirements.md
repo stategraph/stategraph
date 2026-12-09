@@ -93,14 +93,14 @@ apply_requirements:
 | `any_of` | array | Approval rules. One match counts toward `any_of_count`. |
 | `any_of_count` | integer | The number of different `any_of` matches that the check needs. Default `1`. |
 | `all_of` | array | Approval rules that each need a matching approval. |
-| `require_completed_reviews` | boolean | `true`: all reviewers that CODEOWNERS or the VCS requires must approve before the apply. Default `false`. Enterprise only. See [CODEOWNERS enforcement](#codeowners-enforcement-require_completed_reviews). |
+| `require_completed_reviews` | boolean | `true`: all reviewers that CODEOWNERS or the VCS requires must approve before the apply. Default `false`. A Pro feature. See [CODEOWNERS enforcement](#codeowners-enforcement-require_completed_reviews). |
 
 The rules use the syntax of [access control rules](/docs/reference/orchestration/configuration/access-control#rule-syntax).
 
 ### CODEOWNERS Enforcement (`require_completed_reviews`)
 
-!!! note "Enterprise"
-    `require_completed_reviews` is an Enterprise feature, in [Stategraph Cloud](https://app.stategraph.cloud) and self-hosted Enterprise. On the Open Source edition, Orchestration rejects a configuration with `require_completed_reviews: true` and comments on the pull request. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    `require_completed_reviews` is a Pro feature, in [Stategraph Cloud](https://app.stategraph.cloud) and in the self-hosted licensed build. On the Open Source edition, Orchestration rejects a configuration with `require_completed_reviews: true` and comments on the pull request. See [Editions](/docs/get-started/editions).
 
 With `require_completed_reviews: true`, Orchestration blocks the apply until GitHub reports the pull request as approved. CODEOWNERS then gates the apply, not only the merge.
 

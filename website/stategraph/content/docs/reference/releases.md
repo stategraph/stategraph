@@ -66,13 +66,13 @@ All images are on GitHub Container Registry.
 
 ### Server
 
-Host Stategraph yourself with one of these images. Open Source needs no license key, and Enterprise needs one: see [Editions](/docs/get-started/editions). Orchestration is on in every deployment: see [Self-hosting](/docs/admin/self-hosting).
+Host Stategraph yourself with one of these images. Open Source needs no license key, and the licensed build needs one: see [Editions](/docs/get-started/editions). Orchestration is on in every deployment: see [Self-hosting](/docs/admin/self-hosting).
 
 ```bash
 # Open Source
 docker pull ghcr.io/stategraph/stategraph-server-oss:<version>
 
-# Enterprise
+# Licensed build
 docker pull ghcr.io/stategraph/stategraph-server:<version>
 ```
 
@@ -135,7 +135,7 @@ cosign verify-attestation --type spdxjson \
   | jq -r .payload | base64 -d | jq .predicate
 ```
 
-Only the per-architecture tags carry an SBOM. The `<version>` and `latest` tags do not. The Enterprise server image has its SBOMs on the same tags.
+Only the per-architecture tags carry an SBOM. The `<version>` and `latest` tags do not. The licensed server image has its SBOMs on the same tags.
 
 Tags published before image signing started have no signature, and `cosign verify` fails for them. Tags published before SBOM attestations started have no SBOM, and `cosign verify-attestation --type spdxjson` fails for them.
 

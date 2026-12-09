@@ -47,8 +47,8 @@ On GitLab:
 - A `team:` entry names a GitLab group by its full path, and matches the direct members of the group.
 - A `role:` entry matches the access level of the user in the GitLab project.
 
-!!! note "Enterprise"
-    Access control is on by default in Enterprise. In the Open Source edition it is always off, and Orchestration rejects `access_control.enabled: true`. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    Access control is a Pro feature. It is on by default in Stategraph Cloud and in the self-hosted licensed build. In the Open Source edition it is always off, and Orchestration rejects `access_control.enabled: true`. See [Editions](/docs/get-started/editions).
 
 For all options, see [access_control](/docs/reference/orchestration/configuration/access-control).
 

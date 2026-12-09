@@ -7,7 +7,7 @@ order: 4
 
 Deploy [Stategraph Orchestration](/docs/admin/self-hosting) on Amazon ECS Fargate with the [Stategraph ECS Terraform module](https://github.com/stategraph/terraform-aws-stategraph-ecs), then connect GitHub or GitLab.
 
-The module runs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For [Enterprise](/docs/get-started/editions), set `edition = "enterprise"`: the module then runs `ghcr.io/stategraph/stategraph-server`. Enterprise needs a license key, in `license_key` or entered on the setup screen. Replace `<module version>` with the latest tag of the [module](https://github.com/stategraph/terraform-aws-stategraph-ecs/tags).
+The module runs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For the [licensed build](/docs/get-started/editions), set `edition = "enterprise"`: the value `enterprise` selects the licensed build, and the module then runs `ghcr.io/stategraph/stategraph-server`. The licensed build needs a license key, in `license_key` or entered on the setup screen. Replace `<module version>` with the latest tag of the [module](https://github.com/stategraph/terraform-aws-stategraph-ecs/tags).
 
 ## Before you begin
 

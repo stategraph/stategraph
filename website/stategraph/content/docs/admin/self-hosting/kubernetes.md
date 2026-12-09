@@ -7,7 +7,7 @@ order: 3
 
 The [Stategraph Helm chart](https://github.com/stategraph/helm-charts) deploys [Stategraph Orchestration](/docs/admin/self-hosting) on Kubernetes, with an ingress, health probes, and a bundled or external PostgreSQL.
 
-The chart installs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For [Enterprise](/docs/get-started/editions), set `stategraph.edition=enterprise`: the chart then installs `ghcr.io/stategraph/stategraph-server`. Enterprise needs a license key, in `stategraph.license.key` or `stategraph.license.existingSecret`, or entered on the setup screen. Each chart version pins a server release, and `stategraph.image.tag` overrides it.
+The chart installs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. For the [licensed build](/docs/get-started/editions), set `stategraph.edition=enterprise`: the value `enterprise` selects the licensed build, and the chart then installs `ghcr.io/stategraph/stategraph-server`. The licensed build needs a license key, in `stategraph.license.key` or `stategraph.license.existingSecret`, or entered on the setup screen. Each chart version pins a server release, and `stategraph.image.tag` overrides it.
 
 ## Before you begin
 
@@ -210,7 +210,7 @@ helm repo update
 helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-values
 ```
 
-`--reset-then-reuse-values` needs Helm 3.14 or later. It keeps the values that you set, and takes the defaults of the new chart. Each chart version pins a server release; to run another one, set `stategraph.image.tag`. From chart 0.2.x, an Enterprise deployment adds `--set stategraph.edition=enterprise`. Chart 0.4.0 turns on Orchestration: on an external PostgreSQL, check the [rights of the database user](#using-external-postgresql) first, or add `--set stategraph.orchestration.enabled=false`. With an earlier Helm, upgrade from 0.3.x with `--reuse-values --set stategraph.orchestration.enabled=true`. See [Upgrades](/docs/admin/operations/upgrades).
+`--reset-then-reuse-values` needs Helm 3.14 or later. It keeps the values that you set, and takes the defaults of the new chart. Each chart version pins a server release; to run another one, set `stategraph.image.tag`. From chart 0.2.x, a deployment of the licensed build adds `--set stategraph.edition=enterprise`. Chart 0.4.0 turns on Orchestration: on an external PostgreSQL, check the [rights of the database user](#using-external-postgresql) first, or add `--set stategraph.orchestration.enabled=false`. With an earlier Helm, upgrade from 0.3.x with `--reuse-values --set stategraph.orchestration.enabled=true`. See [Upgrades](/docs/admin/operations/upgrades).
 
 ### Upgrade from two databases
 

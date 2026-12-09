@@ -16,6 +16,12 @@ module Sql = struct
 
   let set_search_path () =
     Pgsql_io.Typed_sql.(sql // Ret.text /^ set_search_path_sql /% Var.text "search_path")
+
+  let set_application_name_sql =
+    Mql_sql.read "select set_config('application_name', $application_name, false)"
+
+  let set_application_name () =
+    Pgsql_io.Typed_sql.(sql // Ret.text /^ set_application_name_sql /% Var.text "application_name")
 end
 
 module Queue_time_histogram = Prmths.Histogram (struct
@@ -58,6 +64,11 @@ let set_search_path conn search_path =
 
 let set_orchestration_search_path conn = set_search_path conn orchestration_search_path
 
+let set_application_name conn application_name =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch conn (Sql.set_application_name ()) ~f:CCFun.id application_name
+  >>| fun _ -> ()
+
 (* The timeouts and [settings] tune the connection: an error is logged, and the connection is still
    used. *)
 let apply_settings ?(settings = []) idle_tx_timeout lock_timeout conn =
@@ -89,11 +100,14 @@ let apply_settings ?(settings = []) idle_tx_timeout lock_timeout conn =
 
 (* The search path decides the schema that the unqualified names of the SQL resolve to, thus it is
    set first, and a connection that cannot set it is refused rather than used with the default path.
+   A connection that cannot set its [application_name] is refused too.
 
    Without [search_path], the connection keeps the default path. *)
-let on_connect ?settings ?search_path idle_tx_timeout lock_timeout conn =
+let on_connect ?settings ?search_path ?application_name idle_tx_timeout lock_timeout conn =
   let open Abbs_fc.Infix_result_monad in
   when_some search_path (set_search_path conn)
+  >>= fun () ->
+  when_some application_name (set_application_name conn)
   >>= fun () -> Abbs_fc.to_result (apply_settings ?settings idle_tx_timeout lock_timeout conn)
 
 let tls_config () =
@@ -102,7 +116,17 @@ let tls_config () =
   Otls.Tls_config.insecure_noverifyname cfg;
   cfg
 
-let create_pool ?tls_config ?settings ?search_path ~host ~user ~passwd ~port config db =
+let create_pool
+    ?tls_config
+    ?settings
+    ?search_path
+    ?application_name
+    ~host
+    ~user
+    ~passwd
+    ~port
+    config
+    db =
   Pgsql_pool.create
     ~metrics
     ~idle_check:(Duration.of_sec 0)
@@ -117,6 +141,7 @@ let create_pool ?tls_config ?settings ?search_path ~host ~user ~passwd ~port con
       (on_connect
          ?settings
          ?search_path
+         ?application_name
          (Terrat_config.db_idle_tx_timeout config)
          (Terrat_config.db_lock_timeout config))
     db
@@ -139,17 +164,17 @@ let try_create config =
   | Ok () -> Abb.Future.return (Ok storage)
   | Error _ as err -> Pgsql_pool.destroy storage >>| fun () -> err
 
-let create config =
-  let open Abb.Future.Infix_monad in
-  try_create config
-  >>= function
-  | Ok storage -> Abb.Future.return storage
-  | Error (#Pgsql_io.err as err) ->
-      Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
-      raise (Failure "could not create storage")
-  | Error (#Pgsql_pool.err as err) ->
-      Logs.err (fun m -> m "%a" Pgsql_pool.pp_err err);
-      raise (Failure "could not create storage")
+let create_public ~application_name config =
+  create_pool
+    ~tls_config:(`Prefer (tls_config ()))
+    ~search_path:[ "public" ]
+    ~application_name
+    ~host:(Terrat_config.db_host config)
+    ~user:(Terrat_config.db_user config)
+    ~passwd:(Terrat_config.db_password config)
+    ~port:(Terrat_config.db_port config)
+    config
+    (Terrat_config.db config)
 
 (* Every filter of the price query is a parameter that can be NULL, so a generic
    plan cannot read the index on (service, region) and scans the whole price

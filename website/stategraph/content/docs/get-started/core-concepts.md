@@ -90,7 +90,7 @@ The default, `strict`, locks on apply or merge. See [Locks and concurrency](/doc
 
 Apply requirements, scoped by tag query, set what must be true before an apply: approvals from named users or teams, passing status checks, and no merge conflicts. See [apply_requirements](/docs/reference/orchestration/configuration/apply-requirements).
 
-A gate is a manual approval that Orchestration records when a gated step fails, such as a policy check. The apply waits until an authorized user approves the gate. Gatekeeper is an Enterprise feature. See [Gatekeeper](/docs/orchestration/governance/gatekeeper).
+A gate is a manual approval that Orchestration records when a gated step fails, such as a policy check. The apply waits until an authorized user approves the gate. Gatekeeper is a Pro feature. See [Gatekeeper](/docs/orchestration/governance/gatekeeper).
 
 ## State and the state graph
 
@@ -130,7 +130,7 @@ Infrastructure as a Database estimates the cost of the resources in each state, 
 
 ## Access and capabilities
 
-Users and service accounts authenticate with API keys. A key can have limited capabilities, such as plan only, apply on one state, or admin of one tenant. In Orchestration, access control rules (Enterprise) set who can run `stategraph plan`, `stategraph apply`, and the other pull request commands. See [Access control](/docs/admin/access-control) and [RBAC](/docs/orchestration/governance/rbac).
+Users and service accounts authenticate with API keys. A key can have limited capabilities, such as plan only, apply on one state, or admin of one tenant. In Orchestration, access control rules (Pro) set who can run `stategraph plan`, `stategraph apply`, and the other pull request commands. See [Access control](/docs/admin/access-control) and [RBAC](/docs/orchestration/governance/rbac).
 
 ## Terraform and HCP Terraform terms
 

@@ -7,7 +7,7 @@ set -euf -o pipefail
 : "${GITHUB_REPOSITORY_OWNER:?GITHUB_REPOSITORY_OWNER is required}"
 : "${VERSION_TAG:?VERSION_TAG is required}"
 
-# Get the previous tag: the one before VERSION_TAG among the tags of its kind
+# Get the previous tag: the release tag before VERSION_TAG
 PREVIOUS_TAG="$("$(git rev-parse --show-toplevel)/scripts/release_tags" \
   | awk -v tag="${VERSION_TAG}" '$0 == tag { print previous } { previous = $0 }')"
 
@@ -51,12 +51,6 @@ if [[ "$HTTP_STATUS" -eq 404 ]]; then
     <<< "${GENERATED_NOTES}" > "${NOTES_FILE}"; then
     echo "Error: Failed to expand the monorepo export entries in the release notes" >&2
     exit 1
-  fi
-
-  # The terrat images of a semver release also carry the commit's date tag
-  if [[ -n "${TERRAT_IMAGE_TAG:-}" && "${TERRAT_IMAGE_TAG}" != "${VERSION_TAG}" ]]; then
-    printf "\n**Terrateam images** (terrat-oss, terrat-ee, terrat-ee-fips, ttm) are also tagged \`%s\`\n" \
-      "${TERRAT_IMAGE_TAG}" >> "${NOTES_FILE}"
   fi
 
   if ! gh release create "${VERSION_TAG}" \

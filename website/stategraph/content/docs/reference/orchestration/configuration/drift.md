@@ -26,8 +26,8 @@ drift:
 | `enabled` | boolean | Turns on drift detection. If `false`, drift detection and reconciliation do not run. Default is `false`. |
 | `schedules` | object | The schedules. Each key is a unique schedule name, and each value is the schedule configuration. Required in this form, also when `enabled` is `false` (use `schedules: {}`). |
 
-!!! note "Enterprise"
-    More than one schedule is available on Stategraph Cloud (all plans) and self-hosted Enterprise deployments.
+!!! note "Pro"
+    More than one schedule is a Pro feature, in Stategraph Cloud (all plans) and in the self-hosted licensed build.
 
 ### Schedule
 

@@ -74,10 +74,10 @@ Add `actor`, `repository`, and `workflow` conditions. `workflow` is the `name` f
 
 If someone dispatches the workflow by hand or adds a new one, the actor is their GitHub username, and AWS rejects the token.
 
-## Layer 3: Enterprise access control
+## Layer 3: Access control
 
-!!! tip "Enterprise feature"
-    `ci_config_update` and `terrateam_config_update` are available in the Enterprise edition. See [Editions](/docs/get-started/editions).
+!!! tip "Pro"
+    `ci_config_update` and `terrateam_config_update` are Pro features, in Stategraph Cloud and in the self-hosted licensed build. See [Editions](/docs/get-started/editions).
 
 With a strict trust policy, a pull request can still edit the CI configuration file to add steps. Two [access control](/docs/reference/orchestration/configuration/access-control) rulesets block such pull requests:
 
@@ -182,7 +182,7 @@ This policy accepts a token only when:
 | --- | --- | --- |
 | 1 | `job_workflow_ref` in the trust policy | Other workflow files assuming the role |
 | 2 | `actor` in the trust policy | Manual or non-Orchestration dispatches |
-| 3 | Enterprise `ci_config_update` | Unauthorized edits to the CI configuration file |
+| 3 | `ci_config_update` (Pro) | Unauthorized edits to the CI configuration file |
 | 4 | Custom `sub` claim | Runs from other events, public repositories, or GitHub-hosted runners |
 
 Use all four layers together. Layers 1, 2, and 4 are available in every edition.

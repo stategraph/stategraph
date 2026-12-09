@@ -122,8 +122,9 @@ module Make (M : S) = struct
         let link =
           CCString.concat
             ", "
-            (CCOption.to_list (CCOption.map (encode_link "next") next_uri)
-            @ CCOption.to_list (CCOption.map (encode_link "prev") prev_uri))
+            (Sln_option.to_list
+               (CCOption.map (encode_link "next") next_uri)
+               (CCOption.map (encode_link "prev") prev_uri))
         in
         let headers =
           Cohttp.Header.of_list [ ("link", link); ("content-type", "application/json") ]

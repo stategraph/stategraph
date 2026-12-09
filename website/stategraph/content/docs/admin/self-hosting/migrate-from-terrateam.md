@@ -11,7 +11,7 @@ A self-hosted Terrateam server becomes a Stategraph server when you replace the 
 | `ghcr.io/terrateamio/terrat-oss` | `ghcr.io/stategraph/stategraph-server-oss` |
 | `ghcr.io/terrateamio/terrat-ee` | `ghcr.io/stategraph/stategraph-server`, with a license key |
 
-The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, the runner workflow, and the run history stay. On Enterprise, the API tokens stay too. The Stategraph console replaces the Terrateam console on the same URL. The steps are the same for both editions, except for the license key.
+The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, the runner workflow, and the run history stay. From `terrat-ee`, the API tokens stay too. The Stategraph console replaces the Terrateam console on the same URL. The steps are the same for both editions, except for the license key.
 
 ## What changes
 
@@ -21,7 +21,7 @@ The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, 
 | Databases | `terrateam` | `terrateam`: the Terrateam tables in the schema `orchestration`, and the Stategraph tables in the schema `public` |
 | Console | Terrateam console, GitHub sign-in | Stategraph console, local or OIDC sign-in |
 | Webhook and runner URLs | `https://<host>/api/github/v1/...` | the same |
-| License | none | Open Source: none. Enterprise: `STATEGRAPH_LICENSE_KEY` |
+| License | none | Open Source: none. Licensed build: `STATEGRAPH_LICENSE_KEY` |
 | PostgreSQL | 14 or later | 15 or later |
 
 ## Before you start
@@ -30,7 +30,7 @@ The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, 
 2. Stop the Terrateam server before the Stategraph server starts, whatever its version. A Terrateam server that still runs would read and write the Stategraph tables once its tables move. The Stategraph server does not move them while another session is connected to the database: it stops, changes nothing, and lists the sessions.
 3. Set a webhook secret on the GitHub App and in `GITHUB_WEBHOOK_SECRET`.
 4. Set `GITHUB_APP_URL` to the page of the App, for example `https://github.com/apps/<slug>`.
-5. For Enterprise, get a license key.
+5. For the licensed build, get a license key.
 6. Make a backup of the Terrateam database.
 7. Change API clients that call `GET /api/v1/whoami` to `GET /api/v1/terrateam/whoami`. All other API paths stay the same.
 
@@ -43,7 +43,7 @@ The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, 
 | `TERRAT_WEB_BASE_URL` | Keep. |
 | `GITHUB_*`, `GITLAB_*`, `TERRAT_TELEMETRY_LEVEL` | Keep. |
 | | Add `STATEGRAPH_ORCHESTRATION_ENABLED=true`. |
-| | Enterprise: add `STATEGRAPH_LICENSE_KEY`. |
+| | Licensed build: add `STATEGRAPH_LICENSE_KEY`. |
 | `TERRATEAM_CLIENT_MAX_BODY_SIZE`, `TERRAT_ACCESS_LOG` | `STATEGRAPH_CLIENT_MAX_BODY_SIZE`, `STATEGRAPH_ACCESS_LOG` |
 | `CUSTOM_CA_CERT` | Not available. Build a derived image that includes the certificate. |
 
@@ -71,7 +71,7 @@ The Stategraph chart uses the database of the Terrateam release. Keep the Terrat
 stategraph:
   ui:
     base: https://<your Terrateam URL>
-  # From terrat-ee only.
+  # From terrat-ee only. The value enterprise selects the licensed build.
   edition: enterprise
   license:
     key: <license key>
@@ -95,7 +95,7 @@ postgresql:
 
 Move the Ingress host to the Service of the Stategraph release.
 
-To go back to Terrateam, scale the Stategraph deployment to zero, restore the backup, and scale the Terrateam server to one. See [Go back to Terrateam](#go-back-to-terrateam). Do not run `helm uninstall terrateam` while the Stategraph release uses its database.
+To go back to Terrateam, scale the Stategraph deployment to zero, then see [Go back to Terrateam](#go-back-to-terrateam). Do not run `helm uninstall terrateam` while the Stategraph release uses its database.
 
 ## Amazon ECS
 
@@ -153,11 +153,11 @@ resource "aws_vpc_security_group_ingress_rule" "stategraph_to_terrateam_rds" {
 4. Move the DNS record of the Terrateam domain to the Stategraph load balancer (output `alb_dns_name`).
 5. When the migration is final, remove `aws_db_instance.this` from the Terrateam state with `terraform state rm`, then destroy the Terrateam stack.
 
-To go back to Terrateam before step 5, scale the Stategraph service to zero, restore the backup, move the DNS record back, and scale the Terrateam service up. See [Go back to Terrateam](#go-back-to-terrateam).
+To go back to Terrateam before step 5, scale the Stategraph service to zero, move the DNS record back, then see [Go back to Terrateam](#go-back-to-terrateam).
 
 ## After the start
 
-1. Open the old URL and create the first instance admin in the setup screen. On Enterprise, the setup screen asks for the license key first, unless `STATEGRAPH_LICENSE_KEY` is set. With Google or OIDC sign-in, the first person who signs in becomes the instance admin.
+1. Open the old URL and create the first instance admin in the setup screen. On the licensed build, the setup screen asks for the license key first, unless `STATEGRAPH_LICENSE_KEY` is set. With Google or OIDC sign-in, the first person who signs in becomes the instance admin.
 2. Open **Getting started**, then **Connect GitHub**, and link each installation to a tenant. With the API: `PUT /api/v1/tenants/{tenant_id}/vcs-installations/github/{installation_core_id}`, with the ids from `GET /api/v1/vcs-installations/github/unclaimed`. For a GitLab group, use `gitlab` as the provider and the `core_id` from the `orchestration.gitlab_installations_map` table.
 3. Open **Orchestration**. It shows the runs from before the migration.
 4. Open a pull request. The plan runs with the same workflow. Pull requests that were planned before the migration keep their plans.
@@ -190,6 +190,25 @@ When the brand changes, the check names change too. Update branch protection rul
 
 ## Go back to Terrateam
 
-After the first start of the Stategraph image, no Terrateam image starts on the database any more: its migrations refuse the Stategraph migration list. Going back thus means restoring the backup that you made before the switch. Restore it, and start the Terrateam image that you ran before. Changes made after the backup are lost.
+The Terrateam image of the same version as the Stategraph image starts on the database: it runs the same migrations. Stop the Stategraph server, then start `ghcr.io/terrateamio/terrat-oss:<version>` or `ghcr.io/terrateamio/terrat-ee:<version>`, with the environment of the Terrateam server. The Stategraph tables stay in the schema `public`, and the Terrateam server does not use them.
+
+To go back to the image that you ran before, restore the backup that you made before the switch, and start that image. Changes made after the backup are lost.
+
+Do not start a Terrateam image of a version before 4.0.0 on the converted database. A Terrateam image of 3.2.50 to 3.2.55 changes the database, then fails. The images of 4.0 and later then stop at start: the Terrateam image with `diverged after ... database has terrateam/initial-tables`, the Stategraph image with `The orchestration history is in one place only`. To recover, check that `orchestration.migrations` holds only `initial-tables`:
+
+```sql
+select name from orchestration.migrations;
+```
+
+Then remove the two tables that the earlier image created, and start the image of 4.0 or later again:
+
+```sql
+begin;
+drop table orchestration.migrations;
+drop table if exists orchestration.master_encryption_key;
+commit;
+```
+
+If the first start of the Stategraph image stopped right after it moved the Terrateam tables, the schema `orchestration` exists and `public.migrations` does not. A Terrateam image before 3.2.50 then starts on new empty tables, and does not see the moved ones: restore the backup instead.
 
 On Docker Compose, create the Terrateam container again with `docker compose up -d --force-recreate server`.

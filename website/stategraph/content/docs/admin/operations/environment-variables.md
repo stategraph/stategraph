@@ -18,7 +18,7 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `STATEGRAPH_UI_BASE` | required | Public URL that users open, for example `https://stategraph.example.com`, for links, cookie security, and sign-in callbacks. `migrate` needs it too: it loads the configuration first |
-| `STATEGRAPH_LICENSE_KEY` | unset | License key of the Enterprise build. You can also enter it on the setup screen, or later under **Settings > License**. Needed to complete the first-time setup. Afterwards, the server checks it at each start and exits with `LICENSE_REQUIRED` when neither this variable nor an entered key is valid |
+| `STATEGRAPH_LICENSE_KEY` | unset | License key of the licensed build. You can also enter it on the setup screen, or later under **Settings > License**. Needed to complete the first-time setup. Afterwards, the server checks it at each start and exits with `LICENSE_REQUIRED` when neither this variable nor an entered key is valid |
 | `STATEGRAPH_DEFAULT_TENANT_NAME` | `Default` | Tenant that new users join at sign-in. With an empty string, new users have no tenant until someone adds them to one |
 | `STATEGRAPH_INVITATION_TTL_HOURS` | `168` | Tenant invitation link validity, in hours (7 days) |
 | `STATEGRAPH_TENANT_RETENTION` | `off` | Deletion of the data of closed tenants by a daily task, in Stategraph Cloud. `off` runs no task. `schedule` records when the data of each closed tenant is due for deletion and deletes nothing. `delete` also deletes the data of each tenant whose deletion is due and has no hold. Another value stops the server at start |

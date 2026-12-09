@@ -224,19 +224,24 @@ delete_kv_cache_keys as (
         and left(t.key, length($installation_id::text) + 1) = $installation_id::text || '.'
     returning t.namespace, t.data
 ),
+kv_cache_unshared as materialized (
+    select k.namespace, k.data
+    from delete_kv_cache_keys as k
+    where jsonb_typeof(k.data) = 'string'
+    except
+    select other.namespace, other.data
+    from kv_store as other
+    where other.namespace = any(array(select distinct k.namespace from delete_kv_cache_keys as k))
+        and other.data in (select k.data from delete_kv_cache_keys as k)
+        and left(other.key, length($installation_id::text) + 1)
+            <> $installation_id::text || '.'
+        and exists (select 1 from delete_kv_cache_keys)
+),
 delete_kv_cache_data as (
     delete from kv_store as t
-    using delete_kv_cache_keys as k
-    where t.namespace = k.namespace || '.data'
-        and to_jsonb(t.key) = k.data
-        and not exists (
-            select 1
-            from kv_store as other
-            where other.namespace = k.namespace
-                and other.data = k.data
-                and left(other.key, length($installation_id::text) + 1)
-                    <> $installation_id::text || '.'
-        )
+    using kv_cache_unshared as u
+    where t.namespace = u.namespace || '.data'
+        and t.key = u.data #>> '{}'
     returning 1
 ),
 delete_kv_installation as (

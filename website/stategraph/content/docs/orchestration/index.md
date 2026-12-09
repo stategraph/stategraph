@@ -5,7 +5,7 @@ order: 1
 ---
 
 
-Stategraph Orchestration runs your infrastructure changes through pull requests on GitHub and GitLab. The Open Source edition is [free to self-host](/docs/admin/self-hosting). Enterprise adds governance, and Stategraph Cloud runs Orchestration for you. See [Editions and pricing](/docs/get-started/editions).
+Stategraph Orchestration runs your infrastructure changes through pull requests on GitHub and GitLab. The Open Source edition is [free to self-host](/docs/admin/self-hosting). The Pro plan adds governance, and Stategraph Cloud runs Orchestration for you. See [Editions and pricing](/docs/get-started/editions).
 
 ## What it does
 
@@ -13,7 +13,7 @@ Stategraph Orchestration runs your infrastructure changes through pull requests 
 - Applies on a `stategraph apply` comment, or after the merge with `when_modified.autoapply`. See [Apply after merge](/docs/orchestration/workflows/apply-after-merge).
 - Locks the directories and workspaces that an apply changes, so no other pull request applies over them. The merge after a successful apply releases the lock. See [Locks and concurrency](/docs/orchestration/workflows/advanced/lock-management).
 - Runs your checks on each plan: OPA and Conftest policies, Checkov scans, and Infracost estimates. A failed check fails the plan, or adds a gate that someone must approve. See [OPA](/docs/orchestration/external-tools/opa), [Security scanning](/docs/infrastructure-as-a-database/security), and [Infracost](/docs/orchestration/external-tools/infracost).
-- Enforces apply requirements: approvals, passing checks, and no merge conflicts. Enterprise adds RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration. See [Governance](/docs/orchestration/governance/rbac).
+- Enforces apply requirements: approvals, passing checks, and no merge conflicts. The Pro plan adds RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration. See [Governance](/docs/orchestration/governance/rbac).
 - Detects drift with scheduled plans, and can open an issue when your infrastructure and your code differ. See [Drift detection](/docs/orchestration/governance/drift-detection).
 - Runs Terraform, OpenTofu, the `stategraph` CLI, Terragrunt, Pulumi, CDKTF, or a custom command. See [IaC tools](/docs/orchestration/iac-tools/terraform) and [Use with Orchestration](/docs/infrastructure-as-a-database/orchestration).
 
@@ -30,7 +30,7 @@ Plans and applies run on your GitHub Actions or GitLab CI runners, so your cloud
 
 ## Get started
 
-1. Choose where Orchestration runs: [Stategraph Cloud](/docs/get-started/quickstart/cloud), or [self-hosted](/docs/admin/self-hosting), Open Source or Enterprise.
+1. Choose where Orchestration runs: [Stategraph Cloud](/docs/get-started/quickstart/cloud), or [self-hosted](/docs/admin/self-hosting), Open Source or the licensed build.
 2. Connect GitHub or GitLab, and add the workflow file to your repository. The quickstarts show both steps.
 3. Open a pull request that changes a `.tf` file, and read the plan comment.
 

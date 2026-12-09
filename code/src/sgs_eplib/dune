@@ -10,6 +10,7 @@
   pgsql_pool
   sgs_api
   sgs_tenant
+  sln
   uri
   uuidm
   yojson))

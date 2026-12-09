@@ -196,26 +196,33 @@ struct
               Logs.info (fun m -> m "DYNAMIC_GC : START");
               DynamicGc.setup_dynamic_tuning config)
           @@ (Terrat_config.gc config).Terrat_config.Gc.dynamic_gc;
-          Terrat_storage.create config
-          >>= fun storage ->
-          resolve_github config storage
-          >>= fun config ->
-          Terrat_ep_infracost.create_backend config
-          >>= fun infracost ->
-          Terrat_vcs_event_evaluator2.create_exec
-            ~slots:(Terrat_config.event_evaluator_slots config)
-            ()
-          >>= fun exec ->
-          maybe_start_github config storage exec
-          >>= fun github_service ->
-          maybe_start_gitlab config storage exec
-          >>= fun gitlab_service ->
-          let services = CCOption.to_list github_service @ CCOption.to_list gitlab_service in
-          Terrat_server.run ~infracost config storage services
+          Terrat_storage.try_create config
           >>= function
-          | Ok () -> Abb.Future.return ()
-          | Error err ->
-              Logs.err (fun m -> m "SESSION : ERROR : %s" (Terrat_session.show_err err));
+          | Ok storage -> (
+              resolve_github config storage
+              >>= fun config ->
+              Terrat_ep_infracost.create_backend config
+              >>= fun infracost ->
+              Terrat_vcs_event_evaluator2.create_exec
+                ~slots:(Terrat_config.event_evaluator_slots config)
+                ()
+              >>= fun exec ->
+              maybe_start_github config storage exec
+              >>= fun github_service ->
+              maybe_start_gitlab config storage exec
+              >>= fun gitlab_service ->
+              let services = Sln_option.to_list github_service gitlab_service in
+              Terrat_server.run ~infracost config storage services
+              >>= function
+              | Ok () -> Abb.Future.return ()
+              | Error err ->
+                  Logs.err (fun m -> m "SESSION : ERROR : %s" (Terrat_session.show_err err));
+                  exit 1)
+          | Error (#Pgsql_io.err as err) ->
+              Logs.err (fun m -> m "STORAGE : ERROR : %a" Pgsql_io.pp_err err);
+              exit 1
+          | Error (#Pgsql_pool.err as err) ->
+              Logs.err (fun m -> m "STORAGE : ERROR : %a" Pgsql_pool.pp_err err);
               exit 1)
       | Error err ->
           Logs.err (fun m -> m "CONFIG : ERROR : %s" (Terrat_config.show_err err));
@@ -237,15 +244,50 @@ struct
           bt_opt;
         assert false
 
-  (* The orchestration history is part of the one list of the Stategraph server, which converts a
-     Terrateam database at start (RFD 3223).  The Terrateam images get no release from R on, and a
-     build of them runs no migration. *)
   let migrate () =
-    Logs.err (fun m ->
-        m
-          "This build of the Terrateam image runs no migration. Run the Stategraph server image on \
-           this database: it converts it at start.");
-    exit 1
+    match Terrat_config.create () with
+    | Ok config -> (
+        print_endline (Terrat_config.show config);
+        match
+          Abb.Scheduler.run_with_state
+            ?thread_pool_size:
+              (CCOption.flat_map CCInt.of_string
+              @@ Sys.getenv_opt "TERRAT_SCHEDULER_THREAD_POOL_SIZE")
+            (fun () -> Terrat_cli_migrate.run config)
+        with
+        | `Det (Ok ()) -> Logs.info (fun m -> m "Migration complete")
+        | `Det (Error (`Migration_err (#Pgsql_io.err as err))) ->
+            Logs.err (fun m -> m "Migration failed");
+            Logs.err (fun m -> m "%s" (Pgsql_io.show_err err));
+            exit 1
+        | `Det (Error (`Migration_err (#Pgsql_pool.err as err))) ->
+            Logs.err (fun m -> m "Migration failed");
+            Logs.err (fun m -> m "%s" (Pgsql_pool.show_err err));
+            exit 1
+        | `Det (Error (`Migration_err (`Mql_err err))) ->
+            Logs.err (fun m -> m "Migration failed - MQL could not read the migration");
+            Logs.err (fun m -> m "%s" (Mql.Ast.show_err err));
+            exit 1
+        | `Det (Error (`Consistency_err consistency)) ->
+            Logs.err (fun m ->
+                m
+                  "Migration failed - inconsistent migrations: %s"
+                  (Data_mig.Error.Consistency.to_string consistency));
+            exit 1
+        | `Det (Error (`Layout_refused msg)) ->
+            Logs.err (fun m -> m "Migration failed - layout of the database");
+            Logs.err (fun m -> m "%s" msg);
+            exit 1
+        | `Aborted -> assert false
+        | `Exn (exn, bt_opt) ->
+            Logs.err (fun m -> m "%s" (Printexc.to_string exn));
+            CCOption.iter
+              (fun bt -> Logs.err (fun m -> m "%s" (Printexc.raw_backtrace_to_string bt)))
+              bt_opt;
+            assert false)
+    | Error (#Terrat_config.err as err) ->
+        Logs.err (fun m -> m "Config file failed to load %s" (Terrat_config.show_err err));
+        exit 1
 
   let generate_auth_token app_id pem inst_id =
     let run () =

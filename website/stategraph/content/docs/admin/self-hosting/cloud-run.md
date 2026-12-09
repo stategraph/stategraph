@@ -15,7 +15,7 @@ Deploy [Stategraph Orchestration](/docs/admin/self-hosting) as a fully managed G
 - Docker, to mirror the image into Artifact Registry
 
 !!! note "Cloud Run pulls only from Artifact Registry, Container Registry, or Docker Hub"
-    Cloud Run does not deploy from `ghcr.io`. Mirror `ghcr.io/stategraph/stategraph-server-oss`, or `ghcr.io/stategraph/stategraph-server` for Enterprise, one time into an Artifact Registry repository in your project, and point the service at the `*-docker.pkg.dev` path.
+    Cloud Run does not deploy from `ghcr.io`. Mirror `ghcr.io/stategraph/stategraph-server-oss`, or `ghcr.io/stategraph/stategraph-server` for the licensed build, one time into an Artifact Registry repository in your project, and point the service at the `*-docker.pkg.dev` path.
 
 ## Architecture
 

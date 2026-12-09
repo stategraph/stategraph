@@ -238,7 +238,7 @@ The server keeps running on the Stategraph database. Before the upgrade:
 
 After the first start, Stategraph no longer uses the `terrateam` database. Drop it when you no longer need it as a backup.
 
-A release before 4.0.0 does not start on the merged database. To go back, restore both backups and start the image that you ran before. Changes made after the backup are lost.
+A first start that fails before the copy commits leaves the Stategraph database as it was, and 3.2.55, the last 3.2 release, starts on it again. The copy has committed when the Stategraph database holds the table `public.orchestration_merge`. From then on, a release before 4.0.0 does not start on it: start 4.0.0 or a later release again, which continues the merge, or restore both backups and start the image that you ran before. Changes made after the backup are lost. See [Go back to the earlier release](/docs/admin/operations/upgrades#go-back-to-the-earlier-release).
 
 The merge copies at most `STATEGRAPH_MERGE_SIZE_LIMIT_MB` of Orchestration data, 10240 by default. Above that, the start stops with a message, before it changes anything. Set `STATEGRAPH_MERGE_ABOVE_SIZE_LIMIT=true` to merge at start anyway: the start then lasts the time of the copy.
 

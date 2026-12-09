@@ -10,7 +10,7 @@ owns the whole public tree, so **anything that matches the export allow-list
 
 The allow-list mixes two kinds of includes:
 
-- **Exact paths** (e.g. `dune-project`, `code/Makefile`, `scripts/version_tag`).
+- **Exact paths** (e.g. `dune-project`, `code/Makefile`, `scripts/create_manifest`).
   Safe: adding a *new sibling* file does **not** export it — it has to be listed.
 - **Globs — `**`** (e.g. `vendor/**`, `website/stategraph/content/docs/**`).
   Dangerous: **any** file dropped anywhere under them is exported automatically,

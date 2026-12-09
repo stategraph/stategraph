@@ -7,8 +7,8 @@ order: 1
 
 `access_control` sets who can plan, apply, unlock, and override apply requirements in Stategraph Orchestration. Rules match users, teams (GitHub teams or GitLab groups), and repository roles.
 
-!!! note "Enterprise"
-    Access control is an Enterprise feature, in [Stategraph Cloud](https://app.stategraph.cloud) and self-hosted Enterprise. On the Open Source edition, access control is always off, and Orchestration rejects a configuration with `enabled: true`. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    Access control is a Pro feature, in [Stategraph Cloud](https://app.stategraph.cloud) and in the self-hosted licensed build. On the Open Source edition, access control is always off, and Orchestration rejects a configuration with `enabled: true`. See [Editions](/docs/get-started/editions).
 
 ## Default Configuration
 
@@ -37,7 +37,7 @@ access_control:
 | --- | --- | --- |
 | `apply_require_all_dirspace_access` | boolean | `true`: to apply, the user must have access to every dirspace in the apply. Default is `true`. |
 | `ci_config_update` | array | Who can run an operation on a pull request that changes the CI configuration file: `.github/workflows/stategraph.yml` on GitHub, `.gitlab-ci.yml` on GitLab. Default is `['*']`. |
-| `enabled` | boolean | Turns on access control. Default is `true` in Enterprise and `false` in Open Source. |
+| `enabled` | boolean | Turns on access control. Default is `true` in Stategraph Cloud and the licensed build, and `false` in Open Source. |
 | `files` | object | A file path as the key, and as the value, who can run an operation on a pull request that changes that file. |
 | `plan_require_all_dirspace_access` | boolean | `true`: to plan, the user must have access to every dirspace in the plan. Default is `false`. |
 | `policies` | array | The access rules for each operation. See [Policies](#policies). |
