@@ -38,7 +38,7 @@ This configuration:
 - lets only the `admins` team change the configuration and unlock
 - gives `developers` plan access and `sre` apply access for production
 
-Access control is an Enterprise feature. See [Editions](/docs/get-started/editions).
+Access control is a Pro feature. See [Editions](/docs/get-started/editions).
 
 ### Enforce policy from one place
 

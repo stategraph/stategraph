@@ -18,7 +18,8 @@
   terrat_config
   terrat_storage)
  (preprocessor_deps
-  (glob_files_rec migrations/*))
+  (glob_files_rec migrations/*)
+  (glob_files sql/*.sql))
  (preprocess
   (pps ppx_blob ppx_deriving.show)))
 

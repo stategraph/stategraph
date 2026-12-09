@@ -1,6 +1,12 @@
-type err =
+(** The errors of the one list. *)
+type run_err =
   [ `Migration_err of [ Pgsql_io.err | Pgsql_pool.err | `Mql_err of Mql.Ast.err ]
   | `Consistency_err of Data_mig.Error.Consistency.t
+  ]
+[@@deriving show]
+
+type err =
+  [ run_err
   | `Config_err of Terrat_config.err
   ]
 [@@deriving show]
@@ -23,6 +29,12 @@ type err =
     After the list, [run] logs each stored sensitive value that is still the MQL mask; a failed
     report does not fail [run]. *)
 val run : Sgs_config.t -> Pgsql_pool.t -> (unit, [> err ]) result Abb.Future.t
+
+(** [run_terrat terrat_config storage] runs the one list as {!run} does, for a Terrateam server,
+    which has no Stategraph configuration: [terrat_config] is its configuration, and [storage] is a
+    pool on the database of [terrat_config] whose connections set [search_path = public]. It does
+    not log the masked sensitive values: a Terrateam server does not use the Stategraph tables. *)
+val run_terrat : Terrat_config.t -> Pgsql_pool.t -> (unit, [> run_err ]) result Abb.Future.t
 
 (** The names of the one list, in its order: after {!run}, [public.migrations] holds them, in the
     order of its dates. *)

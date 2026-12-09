@@ -158,8 +158,8 @@ Response: `200 OK`
 
 ## Refresh tokens and access tokens
 
-!!! note "Enterprise"
-    The `/api/v1/{vcs}/access-token` endpoints are part of the Enterprise edition. They are available on [Stategraph Cloud](https://app.stategraph.cloud) and on self-hosted Enterprise deployments. The Open Source edition does not have them. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    The `/api/v1/{vcs}/access-token` endpoints are a Pro feature, in [Stategraph Cloud](https://app.stategraph.cloud) and in the self-hosted licensed build. The Open Source edition does not have them. See [Editions](/docs/get-started/editions).
 
 A refresh token is long-lived. It keeps the capabilities that you select when you create it, and it can only get access tokens. An access token is short-lived: it has the capabilities of its refresh token, and it expires after 60 seconds. For the full flow, see [Access tokens](/docs/reference/api#access-tokens).
 

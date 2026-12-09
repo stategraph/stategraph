@@ -5,8 +5,8 @@ order: 1
 ---
 
 
-!!! note "Enterprise Edition"
-    Role-based access control is an Enterprise feature, in Stategraph Cloud and in self-hosted Enterprise deployments. The Open Source edition does not permit `access_control.enabled: true`: Orchestration rejects the configuration and posts a comment on the pull request. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    Role-based access control is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition does not permit `access_control.enabled: true`: Orchestration rejects the configuration and posts a comment on the pull request. See [Editions](/docs/get-started/editions).
 
 Role-based access control sets who can plan, apply, and override the apply requirements in Stategraph Orchestration. The [access control](/docs/reference/orchestration/configuration/access-control) configuration gives each capability to users, teams, or repository roles, per tag query. Only authorized users can change your infrastructure, which reduces the risk of accidental or unauthorized changes.
 

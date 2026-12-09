@@ -7,6 +7,9 @@
   logs.threaded
   mirage-crypto-rng.unix
   mql
+  sgs_migrations
   terrat
   terrat_build_info
-  terrat_github))
+  terrat_github)
+ (preprocess
+  (pps ppx_deriving.show)))

@@ -7,7 +7,7 @@ order: 5
 
 The Stategraph server answers the Model Context Protocol (MCP) at `/api/v1/mcp`. An agent connects with the URL of your server and a Stategraph API token, with no CLI on its machine. It can query your infrastructure, follow the Orchestration runs of a pull request, and search the docs of your server's version.
 
-The MCP server is part of Stategraph Enterprise.
+The MCP server is in Stategraph Cloud and in the self-hosted licensed build.
 
 ## What the agent can do
 

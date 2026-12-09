@@ -1,17 +1,17 @@
 ---
 title: Editions and pricing
-description: Compare Stategraph Orchestration Open Source and Orchestration Pro, Infrastructure as a Database, and the Stategraph Cloud plans, prices, and limits.
+description: Compare the Stategraph Open Source edition with the Pro and Enterprise plans, and see the Stategraph Cloud plans, prices, and limits.
 order: 4
 ---
 
 
-Stategraph Orchestration is open source. Orchestration Pro adds governance features and removes the user limit. Infrastructure as a Database includes Orchestration Pro. You self-host them, or use a Stategraph Cloud plan.
+Stategraph Orchestration is open source. The Pro plan adds governance features and removes the user limit. The Enterprise plan adds Infrastructure as a Database to Pro. You self-host them, or use a Stategraph Cloud plan.
 
 ## Feature matrix
 
-Infrastructure as a Database includes Orchestration Pro, so its column has every Orchestration Pro row.
+Enterprise is the plan that adds Infrastructure as a Database. It includes Pro, so its column has every Pro row.
 
-| Capability | Open Source | Orchestration Pro | Infrastructure as a Database |
+| Capability | Open Source | Pro | Enterprise |
 |---|---|---|---|
 | Automation on pull requests: `stategraph plan`, `stategraph apply` | Yes | Yes | Yes |
 | Pre-merge and post-merge applies | Yes | Yes | Yes |
@@ -40,12 +40,12 @@ Infrastructure as a Database includes Orchestration Pro, so its column has every
 | [Transactions](/docs/infrastructure-as-a-database/transactions) and [multi-state transactions](/docs/infrastructure-as-a-database/multi-state) | No | No | Yes |
 | [SQL across every state](/docs/infrastructure-as-a-database/query), [blast radius](/docs/infrastructure-as-a-database/query/blast-radius), [gap analysis](/docs/infrastructure-as-a-database/query/gap-analysis) | No | No | Yes |
 | [State cost and attribution](/docs/infrastructure-as-a-database/cost) | No | No | Yes |
-| Self-hostable | Yes | Yes, with a license | Yes, including air-gapped and BYOC |
+| Self-hostable | Yes | Yes, with a license | Yes, with a license |
 | License | MPL-2.0 | Commercial | Commercial |
 
 ## Stategraph Orchestration Open Source
 
-Open Source is the full core of Orchestration, with unlimited runs. Orchestration Pro and Stategraph Cloud add the governance features below. The source is on [GitHub](https://github.com/stategraph/stategraph). You self-host it with Docker Compose, Kubernetes, Amazon ECS, or Google Cloud Run: see [Self-hosting](/docs/admin/self-hosting).
+Open Source is the full core of Orchestration, with unlimited runs. Pro and Stategraph Cloud add the governance features below. The source is on [GitHub](https://github.com/stategraph/stategraph). You self-host it with Docker Compose, Kubernetes, Amazon ECS, or Google Cloud Run: see [Self-hosting](/docs/admin/self-hosting).
 
 Besides its Yes rows in the matrix, Open Source includes:
 
@@ -63,9 +63,9 @@ Each GitHub or GitLab installation allows up to 3 active users per month.
 - Drift detection is not affected.
 - The count resets at the start of each calendar month.
 
-### What happens if you enable an Enterprise feature
+### What happens if you enable a Pro feature
 
-If `.stategraph/config.yml` turns on an Enterprise-only setting on an Open Source server, Orchestration rejects the configuration when it loads it, and a pull request comment names the feature. Open Source rejects:
+If `.stategraph/config.yml` turns on a Pro setting on an Open Source server, Orchestration rejects the configuration when it loads it, and a pull request comment names the feature. Open Source rejects:
 
 - `access_control.enabled: true`
 - More than one entry under `drift.schedules`
@@ -75,9 +75,9 @@ If `.stategraph/config.yml` turns on an Enterprise-only setting on an Open Sourc
 
 Open Source reads only the `.stategraph/config.yml` in each repository, so it has no centralized configuration. It does not register the API access token routes.
 
-## Stategraph Orchestration Pro
+## Pro
 
-Orchestration Pro is Open Source with no user limit, plus these governance features, marked Enterprise in the docs:
+Pro is Open Source with no user limit, plus these governance features, marked Pro in the docs:
 
 - Access control / RBAC: control who can `plan`, `apply`, `apply-force`, `apply-autoapprove`, `unlock`, and update CI or Stategraph configuration. Rules match users, teams, or repository roles, per tag query, and can use super-approval. See [RBAC](/docs/orchestration/governance/rbac) and the [`access_control` reference](/docs/reference/orchestration/configuration/access-control).
 - CODEOWNERS enforcement: with the `require_completed_reviews` apply requirement, each reviewer that CODEOWNERS requires must approve before an apply can run. See [CODEOWNERS](/docs/orchestration/configuration/codeowners).
@@ -86,19 +86,19 @@ Orchestration Pro is Open Source with no user limit, plus these governance featu
 - Multiple drift schedules: for example, hourly and tag-scoped for production, daily for staging. See [Drift detection](/docs/orchestration/governance/drift-detection).
 - API access tokens: create, list, refresh, and delete scoped tokens for KV store reads and writes and other operations. See [Access tokens](/docs/reference/api/access-tokens#refresh-tokens-and-access-tokens).
 
-### How to get Orchestration Pro
+### How to get Pro
 
-- Stategraph Cloud: sign up at [app.stategraph.cloud](https://app.stategraph.cloud). New accounts start on Orchestration Pro for 30 days. Every Stategraph Cloud plan, Free included, has the governance features above.
-- Self-hosted: Orchestration Pro includes a licensed Enterprise build that you run yourself, for $12,000 per year, the same price as Orchestration Pro on Stategraph Cloud. [Contact sales](https://stategraph.com/contact) for a license, then deploy it: see [Self-hosting](/docs/admin/self-hosting), or change the image of your Open Source server: see [Move to Enterprise](/docs/admin/self-hosting#move-to-enterprise). Your repositories and `.stategraph/config.yml` carry over.
+- Stategraph Cloud: sign up at [app.stategraph.cloud](https://app.stategraph.cloud). New accounts start on Pro for 30 days. Every Stategraph Cloud plan, Free included, has the governance features above.
+- Self-hosted: Pro includes the licensed build, which you run yourself, for $12,000 per year, the same price as Pro on Stategraph Cloud. [Contact sales](https://stategraph.com/contact) for a license, then deploy it: see [Self-hosting](/docs/admin/self-hosting), or change the image of your Open Source server: see [Move to the licensed build](/docs/admin/self-hosting#move-to-the-licensed-build). Your repositories and `.stategraph/config.yml` carry over.
 
-## Infrastructure as a Database
+## Enterprise
 
-Orchestration decides when and how changes run. Infrastructure as a Database scopes each operation to the resources that changed, not to a locked and replayed state file. Operations run at the same time without a global lock, and leave a complete record of your infrastructure that you can query.
+Enterprise is the plan that adds Infrastructure as a Database to Pro. Orchestration decides when and how changes run. Infrastructure as a Database scopes each operation to the resources that changed, not to a locked and replayed state file. Operations run at the same time without a global lock, and leave a complete record of your infrastructure that you can query.
 
 - With Orchestration: set the engine to `stategraph` to run each pull request through it. See [Use with Orchestration](/docs/infrastructure-as-a-database/orchestration).
 - With other CI/CD: use the `stategraph` CLI under your existing CI/CD or orchestration workflows. See [Infrastructure as a Database](/docs/infrastructure-as-a-database) and [CI and orchestrators](/docs/infrastructure-as-a-database/ci).
-- Deployment: Stategraph Cloud, self-hosted, air-gapped, or BYOC (Stategraph engineers operate it in your AWS, GCP, or Azure account).
-- Pricing: from $25,000 per year, on an annual contract, with dedicated support and a custom SLA. It includes Orchestration Pro. [Contact sales](https://stategraph.com/contact) for a quote, then follow [Setup](/docs/infrastructure-as-a-database/setup).
+- Deployment: Stategraph Cloud or self-hosted. Single-tenant, air-gapped, and BYOC deployments are arranged with sales. With BYOC, Stategraph engineers operate it in your AWS, GCP, or Azure account.
+- Pricing: $25,000 per year, on an annual contract, with dedicated support. It includes Pro. A custom SLA is arranged with sales. [Contact sales](https://stategraph.com/contact), then follow [Setup](/docs/infrastructure-as-a-database/setup).
 
 ## Stategraph Cloud plans
 
@@ -115,21 +115,21 @@ Manage your subscription, payment method, and invoices in the [Stripe customer p
 
 ## Choosing an edition
 
-You can move from Open Source to Orchestration Pro, then to Infrastructure as a Database. Each step keeps your repositories and your `.stategraph/config.yml`. To move a self-hosted server from Open Source to the Enterprise build, see [Move to Enterprise](/docs/admin/self-hosting#move-to-enterprise).
+You can move from Open Source to Pro, then to Enterprise. Each step keeps your repositories and your `.stategraph/config.yml`. To move a self-hosted server from Open Source to the licensed build, see [Move to the licensed build](/docs/admin/self-hosting#move-to-the-licensed-build).
 
 Choose Open Source when:
 
-- One team or a few repositories need none of the Orchestration Pro features.
+- One team or a few repositories need none of the Pro features.
 - GitHub branch protection or GitLab protected branches are enough, without CODEOWNERS or fine-grained RBAC in the apply flow.
 - You are comfortable with self-hosting and upgrades.
 
-Choose Orchestration Pro when:
+Choose Pro when:
 
 - You need any of its governance features, such as RBAC for teams that share infrastructure.
 - More than 3 users run plans or applies on one installation in a month.
 - You use Stategraph Cloud and outgrow the limits of the Free plan.
 
-Choose Infrastructure as a Database when:
+Choose Enterprise when:
 
 - Plans and applies are slow because each run replays the full state.
 - Teams wait behind one lock per state, although their changes touch different resources.
@@ -139,6 +139,6 @@ Choose Infrastructure as a Database when:
 ## Next steps
 
 - [Stategraph Cloud quickstart](/docs/get-started/quickstart/cloud): sign up and run your first plan.
-- [Self-hosting](/docs/admin/self-hosting): run Open Source or Enterprise on your own infrastructure.
-- [Governance](/docs/orchestration/governance/rbac): the Enterprise governance features.
+- [Self-hosting](/docs/admin/self-hosting): run Open Source or the licensed build on your own infrastructure.
+- [Governance](/docs/orchestration/governance/rbac): the Pro governance features.
 - [Infrastructure as a Database](/docs/infrastructure-as-a-database): scoped plans, locks, transactions, and SQL.

@@ -16,7 +16,7 @@ notifications:
       comment_strategy: 'minimize'
   summary:
     # enabled has no default of its own. Unset means on in the
-    # Enterprise edition and off in the Open Source edition.
+    # licensed build and off in the Open Source edition.
     mode: pull_request
     output_details:
       enabled: false
@@ -35,7 +35,7 @@ notifications:
 | Key | Type | Description |
 | --- | --- | --- |
 | `policies` | array | Notification policies: the comment strategy for the dirspaces that a tag query matches. |
-| `summary` | object | The summary of a run. Enterprise only. |
+| `summary` | object | The summary of a run. A Pro feature. |
 | `plan` | object | The plan comment of each run, and the per-dirspace plan status check. |
 | `apply` | object | The apply comment of each run, and the per-dirspace apply status check. |
 
@@ -50,16 +50,16 @@ GitLab cannot minimize a comment. On GitLab, `minimize` replaces the body of an 
 
 ### Summary
 
-!!! note "Enterprise"
-    The summary is an [Enterprise](/docs/get-started/editions) feature. The Open Source edition does not support it. If you enable it there, Orchestration posts a message that this is a commercial feature, and does not run the operation.
+!!! note "Pro"
+    The summary is a [Pro](/docs/get-started/editions) feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition does not support it. If you enable it there, Orchestration posts a message that this is a commercial feature, and does not run the operation.
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `enabled` | boolean | Turns on the summary. The key has no default of its own: when you leave it out, the summary is on in the Enterprise edition and off in the Open Source edition. |
+| `enabled` | boolean | Turns on the summary. The key has no default of its own: when you leave it out, the summary is on in Stategraph Cloud and the licensed build, and off in the Open Source edition. |
 | `mode` | string | `header`: a summary header in each plan and apply comment. `pull_request`: one summary comment for the whole pull request. Default is `pull_request`. Both modes need `enabled: true`. |
 | `output_details.enabled` | boolean | `true` adds an output details section with the plan output to the summary comment. Default is `false`. The plan output is also in the console, through the links in the table. |
 
-On the Enterprise edition, the summary is on unless you turn it off:
+On Stategraph Cloud and the licensed build, the summary is on unless you turn it off:
 
 ```yaml
 notifications:
@@ -80,7 +80,7 @@ In `header` mode, the per-dirspace changes tables of the plan and apply comments
 
 ### Plan and Apply
 
-`plan` and `apply` set what a run of that kind posts: its comment and its per-dirspace status check. They are separate from `summary`, so they work with or without the summary, in either mode. They are not an Enterprise feature.
+`plan` and `apply` set what a run of that kind posts: its comment and its per-dirspace status check. They are separate from `summary`, so they work with or without the summary, in either mode. They are not a Pro feature.
 
 | Key | Type | Description |
 | --- | --- | --- |

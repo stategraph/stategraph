@@ -5,9 +5,14 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 (* A long migration must not be timed out. *)
 let no_idle_tx_timeout_sql = Mql_sql.read "set idle_in_transaction_session_timeout = 0"
 
-type err =
+type run_err =
   [ `Migration_err of [ Pgsql_io.err | Pgsql_pool.err | `Mql_err of Mql.Ast.err ]
   | `Consistency_err of Data_mig.Error.Consistency.t
+  ]
+[@@deriving show]
+
+type err =
+  [ run_err
   | `Config_err of
     (Terrat_config.err
     [@printer fun fmt err -> Format.pp_print_string fmt (Terrat_config.show_err err)])
@@ -25,7 +30,6 @@ module Migrate = struct
   }
 
   type 'a t = {
-    config : Sgs_config.t;
     storage : Pgsql_pool.t;
     orchestration : orchestration;
     within_tx : Pgsql_io.t option;
@@ -61,10 +65,10 @@ module Migrate = struct
      may happen at the same time. *)
   let get_migrations_sql = Pgsql_io.Typed_sql.(sql // Ret.varchar /^ get_migrations_sql_text)
 
-  let tx { config; storage; orchestration; within_tx; tx = _ } f =
+  let tx { storage; orchestration; within_tx; tx = _ } f =
     let open Abb.Future.Infix_monad in
     match within_tx with
-    | Some db -> f { config; storage; orchestration; within_tx; tx = db }
+    | Some db -> f { storage; orchestration; within_tx; tx = db }
     | None -> (
         Pgsql_pool.with_conn storage ~f:(fun db ->
             let open Abbs_fc.Infix_result_monad in
@@ -77,7 +81,7 @@ module Migrate = struct
                 (* Handling errors here as well is to make the type checker happy
                because it gets confused as to what [f] can return and what [tx]
                can return *)
-                f { config; storage; orchestration; within_tx; tx = db }
+                f { storage; orchestration; within_tx; tx = db }
                 >>= function
                 | Ok _ as r -> Abb.Future.return r
                 | Error ((`Migration_err #err | `Consistency_err _) as err) ->
@@ -87,12 +91,12 @@ module Migrate = struct
         | Error (#err as err) -> Abbs_fc.return_err (`Migration_err err)
         | Error ((`Migration_err #err | `Consistency_err _) as err) -> Abbs_fc.return_err err)
 
-  let get_migrations { config = _; storage = _; orchestration = _; within_tx = _; tx = db } =
+  let get_migrations { storage = _; orchestration = _; within_tx = _; tx = db } =
     let open Abbs_fc.Infix_result_monad in
     Pgsql_io.Prepared_stmt.execute db create_migrations_table_sql
     >>= fun () -> Pgsql_io.Prepared_stmt.fetch db get_migrations_sql ~f:CCFun.id
 
-  let add_migration { config = _; storage = _; orchestration = _; within_tx = _; tx = db } name =
+  let add_migration { storage = _; orchestration = _; within_tx = _; tx = db } name =
     Pgsql_io.Prepared_stmt.execute db add_migration_sql name
 
   let start_migration _ name =
@@ -142,7 +146,7 @@ let exec_stmts db stmts =
    migration stream is parsed once when [migrations] below is built. *)
 let run_sql ?(mode = `Tx) sql =
   let stmts = read_stmts sql in
-  fun { Migrate.config = _; storage; orchestration = _; within_tx = _; tx = db } ->
+  fun { Migrate.storage; orchestration = _; within_tx = _; tx = db } ->
     let conn ~f =
       let open Abbs_fc.Infix_result_monad in
       match mode with
@@ -162,7 +166,7 @@ let run_sql ?(mode = `Tx) sql =
    entry before R. *)
 let frozen_sql ?(mode = `Tx) sql =
   let stmts = Mql_sql.read_multi_result ~variables:false ~concurrently:`Dropped sql in
-  fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+  fun { Migrate.storage = _; orchestration = _; within_tx = _; tx = db } ->
     match (mode, stmts) with
     | (`Tx | `Notx | `Async), Ok stmts ->
         let open Abbs_fc.Infix_result_monad in
@@ -182,8 +186,7 @@ let create_schema_orchestration_sql = "create schema if not exists orchestration
 let set_local_search_path_public_sql = Mql_sql.set ~local:true ~name:"search_path" "public"
 let create_btree_gin_sql = Mql_sql.read "create extension if not exists btree_gin"
 
-let create_schema_orchestration
-    { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } =
+let create_schema_orchestration { Migrate.storage = _; orchestration = _; within_tx = _; tx = db } =
   let open Abbs_fc.Infix_result_monad in
   Pgsql_io.Prepared_stmt.execute
     db
@@ -354,7 +357,7 @@ let stategraph_migrations =
        [edges_of_references] helper apply_tx uses live, so migrated rows
        match what new code would have written.  See {!Sgs_migrations_ex_685}. *)
     ( "hcl-refs-structured-edges",
-      fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+      fun { Migrate.storage = _; orchestration = _; within_tx = _; tx = db } ->
         Sgs_migrations_ex_685.run db );
     (* Sgs_migrations_ex_685's create+populate+swap rebuilds hcl_refs via
        [drop table ... cascade] + rename, which re-installs only the PK, the
@@ -603,7 +606,7 @@ let stategraph_migrations =
        [base_capabilities], so they must also run after [add-users-base-capabilities]. *)
     ("add-capability-trie", run_sql [%blob "./migrations/2026-09-17-add-capability-trie.sql"]);
     ( "backfill-capability-trie",
-      fun { Migrate.config = _; storage = _; orchestration = _; within_tx = _; tx = db } ->
+      fun { Migrate.storage = _; orchestration = _; within_tx = _; tx = db } ->
         Sgs_migrations_ex_capability_trie.run db );
     ( "capability-trie-not-null",
       run_sql [%blob "./migrations/2026-09-17-capability-trie-not-null.sql"] );
@@ -751,8 +754,7 @@ let set_local_orchestration_path () =
 let in_orchestration (name, migration) =
   ( "terrateam/" ^ name,
     fun {
-          Migrate.config = _;
-          storage = _;
+          Migrate.storage = _;
           orchestration = { Migrate.terrat_config; terrat_storage };
           within_tx;
           tx = db;
@@ -876,8 +878,9 @@ let rec verify_orchestration_names ~idx ~last_common names list =
    Stategraph history to its end, then writes the names, with the prefix, into [public.migrations],
    and drops [orchestration.migrations], in the transaction that writes the names: of two starts
    that adopt at once, one commits, and the other fails and changes nothing.  A Terrateam server
-   that starts again after the adoption runs its migrate on its default path: [Data_mig] refuses
-   the one list of [public.migrations] before any write. *)
+   of a release before R that starts again after the adoption runs its migrate on its default path:
+   [Data_mig] refuses the one list of [public.migrations] before any write.  From R on, the
+   Terrateam server runs the one list too. *)
 let adopt ctx storage =
   let open Abbs_fc.Infix_result_monad in
   Abbs_fc.Result.map_err
@@ -907,15 +910,17 @@ let adopt ctx storage =
       >>| fun () ->
       Logs.info (fun m -> m "Adopted %d orchestration migrations" (CCList.length names))
 
-let with_context ?within_tx config storage ~f =
-  let open Abbs_fc.Infix_result_monad in
+(* The orchestration configuration of the Stategraph database of [config]. *)
+let terrat_config config =
   Abb.Future.return
     (CCResult.map_err
        (fun err -> `Config_err err)
        (Sgs_terrat_config.create
           ~database:(`One_database (Sgs_terrat_config.stategraph_db config))
           ()))
-  >>= fun terrat_config ->
+
+let with_context ?within_tx terrat_config storage ~f =
+  let open Abbs_fc.Infix_result_monad in
   Abbs_fc.Result.map_err
     ~f:(fun err -> `Migration_err err)
     (Terrat_storage.try_create terrat_config)
@@ -924,8 +929,7 @@ let with_context ?within_tx config storage ~f =
     (fun () ->
       f
         {
-          Migrate.config;
-          storage;
+          Migrate.storage;
           orchestration = { Migrate.terrat_config; terrat_storage };
           within_tx;
           tx = ();
@@ -934,12 +938,21 @@ let with_context ?within_tx config storage ~f =
 
 let run_frozen config storage db =
   let open Abbs_fc.Infix_result_monad in
-  with_context ~within_tx:db config storage ~f:(fun ctx ->
+  terrat_config config
+  >>= fun terrat_config ->
+  with_context ~within_tx:db terrat_config storage ~f:(fun ctx ->
       adopt ctx storage >>= fun () -> Mig.run ctx frozen_migrations)
+
+let run_terrat terrat_config storage =
+  let open Abbs_fc.Infix_result_monad in
+  with_context terrat_config storage ~f:(fun ctx ->
+      adopt ctx storage >>= fun () -> Mig.run ctx migrations)
 
 let run config storage =
   let open Abbs_fc.Infix_result_monad in
-  with_context config storage ~f:(fun ctx -> adopt ctx storage >>= fun () -> Mig.run ctx migrations)
+  terrat_config config
+  >>= fun terrat_config ->
+  run_terrat terrat_config storage
   >>= fun () ->
   let open Abb.Future.Infix_monad in
   warn_sensitive_placeholders storage >>| fun () -> Ok ()

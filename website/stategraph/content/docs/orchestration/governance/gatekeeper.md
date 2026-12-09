@@ -5,8 +5,8 @@ order: 2
 ---
 
 
-!!! note "Enterprise Edition"
-    Gatekeeper is an Enterprise feature, in Stategraph Cloud and in self-hosted Enterprise deployments. The Open Source edition does not have it. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    Gatekeeper is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition does not have it. See [Editions](/docs/get-started/editions).
 
 Gatekeeper adds manual approval gates to your Stategraph Orchestration workflows. When a gated security scan, policy check, or custom validation fails, authorized users can approve the failure, and the apply continues. Use it when a person must decide if a violation is acceptable in context. Teams keep strict automated checks, and still allow legitimate exceptions.
 

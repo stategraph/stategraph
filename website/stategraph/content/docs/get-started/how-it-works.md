@@ -75,7 +75,7 @@ A Terraform state file is one JSON file per workspace, and each run locks all of
 | Split states need dependencies that you connect by hand. | A plan follows the dependencies between states. The states that a change reaches plan and apply as one transaction: all of them apply, or none do. See [Multi-state transactions](/docs/infrastructure-as-a-database/multi-state). |
 | A rename or a move can lose state. | A refactor session follows your HCL changes and writes the `moved` blocks for you. See [Refactoring](/docs/infrastructure-as-a-database/refactoring). |
 | Changes reach the cloud without review. | Each change goes through a pull request: a plan, policy checks, approvals, and an apply on a comment or on merge. An apply locks the directories and workspaces that it changes, so no other pull request applies over them. Layered runs and stacks put dependent changes in order. See [Pull request workflow](/docs/orchestration/workflows). |
-| Anyone with access can apply to production. | With Enterprise, RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration control who can plan and apply. Runs can get cloud credentials through OIDC. See [Security best practices](/docs/orchestration/security). |
+| Anyone with access can apply to production. | With the Pro plan, RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration control who can plan and apply. Runs can get cloud credentials through OIDC. See [Security best practices](/docs/orchestration/security). |
 | Changes made outside Terraform stay hidden. | Scheduled drift detection compares your infrastructure with your code, and can open an issue. See [Drift detection](/docs/orchestration/governance/drift-detection). |
 | You cannot see what you run or how it changed. | Query every state with SQL, and keep your queries in dashboards. See the blast radius, the dependency graph, the history of each change, and the cloud resources that no state manages. See [Query](/docs/infrastructure-as-a-database/query). |
 | You see what a change costs only on the bill. | Stategraph estimates the cost of each plan and shows it in the pull request. It totals the cost per state and per tenant, and attributes it by tag. See [Cost](/docs/infrastructure-as-a-database/cost). |
@@ -105,7 +105,7 @@ Adopt Stategraph in two steps:
 
 - If another pull request changes the same directories first, the apply stops and asks for a new plan.
 - Before a `stategraph apply` runs, [your rules](/docs/reference/orchestration/configuration/apply-requirements) must pass, for example approvals.
-- With Enterprise, you can also [control who can run each command](/docs/reference/orchestration/configuration/access-control).
+- With the Pro plan, you can also [control who can run each command](/docs/reference/orchestration/configuration/access-control).
 
 ## Infrastructure as a Database
 

@@ -268,4 +268,4 @@ Nothing is applied until someone comments `stategraph apply`. See [Pull request 
 - [Docker Compose](/docs/admin/self-hosting/docker-compose): sign-in, updates, external PostgreSQL, and production settings.
 - [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration): self-managed GitLab, credential rotation, GitHub Enterprise Server, and an App from the environment.
 - [Kubernetes](/docs/admin/self-hosting/kubernetes), [Amazon ECS](/docs/admin/self-hosting/ecs), and [Google Cloud Run](/docs/admin/self-hosting/cloud-run): other deployments.
-- [Editions](/docs/get-started/editions): what Open Source and Enterprise include.
+- [Editions](/docs/get-started/editions): what Open Source, Pro, and Enterprise include.

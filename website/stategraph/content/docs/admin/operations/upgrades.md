@@ -9,7 +9,7 @@ To upgrade [self-hosted Stategraph](/docs/admin/self-hosting), run a newer tag o
 
 ## Pick a version
 
-The [releases page](https://github.com/stategraph/releases/releases) lists versions and notes. Open Source and Enterprise images use the same versions. In production, pin a version tag, not `latest`, where `<version>` is the latest release:
+The [releases page](https://github.com/stategraph/releases/releases) lists versions and notes. The Open Source and licensed images use the same versions. In production, pin a version tag, not `latest`, where `<version>` is the latest release:
 
 ```yaml
 services:
@@ -37,6 +37,25 @@ At each start, Stategraph migrates its database, then serves requests.
 - The Orchestration migrations are part of the same list. A failed one stops the start, also with Orchestration off.
 - A failed Stategraph server restarts every few seconds. In Docker Compose, the container waits for a healthy PostgreSQL through `depends_on`.
 
+## Go back to the earlier release
+
+Make a backup of the database before you upgrade to 4.0.0 or a later release from 3.2. The first start of 4.0 converts the database (see [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases)). If it fails, you can start 3.2.55, the last 3.2 release, again:
+
+- With a second database for Orchestration (`TERRAT_DB_NAME`, `terrateam` by default), a first start that fails before the copy commits leaves the Stategraph database as it was. Start 3.2.55 again. If the Stategraph database holds the table `public.orchestration_merge`, the copy committed: start 4.0.0 or a later release again, which continues the merge, or restore both backups.
+- Without one, 3.2.55 refuses the migrations of the failed start, with `diverged after ... database has create-schema-orchestration`. If `public.migrations` does not hold `pin-orchestration-trigger-search-path`, the first start of 4.0 stopped before it converted the database. Remove what it added, in the Stategraph database, then start 3.2.55:
+
+  ```sql
+  begin;
+  drop schema if exists orchestration cascade;
+  delete from public.migrations
+    where name = 'create-schema-orchestration' or name like 'terrateam/%';
+  commit;
+  ```
+
+  Never run it on a database that held Terrateam tables: the first start moved them to the schema `orchestration`, and the statement drops them.
+
+  If `public.migrations` holds `pin-orchestration-trigger-search-path`, the conversion completed: restore the backup instead.
+
 ## Rolling replacement
 
 At stop, Stategraph refuses new requests, finishes those in progress, then shuts down, within a 60 second grace period. Give the container that period: `stop_grace_period: 60s` in Compose, `stopTimeout` of 60 on ECS, or `terminationGracePeriodSeconds: 60` on the pod. Stopping it sooner cuts requests short.
@@ -51,7 +70,7 @@ Read the release notes of the versions that you skip. These changes affect runni
 
 - 4.0.0: Stategraph keeps the Orchestration tables in the schema `orchestration` of its own database. A deployment with a second Orchestration database merges it at the first start. Before that upgrade, make a backup of both databases and stop every server. To go back, restore both backups: an earlier release does not start on the merged database. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 - 4.0.0: Orchestration runs unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`, and a failure to start it stops the server. A deployment that runs without Orchestration must set the variable to `false`. Helm chart 0.5.1 sets it.
-- Releases after 2.5.8: The Enterprise server checks the license at each start. On a database that has users and no valid license, from `STATEGRAPH_LICENSE_KEY` or entered in the console, it exits with `LICENSE_REQUIRED`, restarts every few seconds, and `/health/ready` answers `502`. A deployment that completed setup with `STATEGRAPH_LICENSE_KEY` must keep the variable set.
+- Releases after 2.5.8: The licensed build checks the license at each start. On a database that has users and no valid license, from `STATEGRAPH_LICENSE_KEY` or entered in the console, it exits with `LICENSE_REQUIRED`, restarts every few seconds, and `/health/ready` answers `502`. A deployment that completed setup with `STATEGRAPH_LICENSE_KEY` must keep the variable set.
 - 2.5.7: The container sets `TERRAT_SESSION_COOKIE_NAME=terrat_session`, so the Orchestration session cookie no longer collides with the console `session` cookie. A deployment that replaces the whole container environment must keep it, or a VCS OAuth callback signs console users out.
 - 2.5.6: Orchestration does not start when `GITHUB_APP_ID` is set without `GITHUB_WEBHOOK_SECRET`, and no longer accepts unsigned webhook events. A running deployment with GitHub credentials and no secret stops starting Orchestration until you set one. Only the container log shows the failure.
 - 2.5.2: The self-hosted setup wizard image moved to `ghcr.io/stategraph/orchestration-setup`.
@@ -59,7 +78,7 @@ Read the release notes of the versions that you skip. These changes affect runni
 
 ## Verify an image
 
-Enterprise images have a [Sigstore](https://www.sigstore.dev/) keyless signature and a SLSA build provenance attestation. Each per-arch image also has an SPDX SBOM attestation. The signing certificate records the repository, release workflow, and source commit. Check it with [cosign](https://docs.sigstore.dev/cosign/installation/) before you run a new tag:
+The licensed images have a [Sigstore](https://www.sigstore.dev/) keyless signature and a SLSA build provenance attestation. Each per-arch image also has an SPDX SBOM attestation. The signing certificate records the repository, release workflow, and source commit. Check it with [cosign](https://docs.sigstore.dev/cosign/installation/) before you run a new tag:
 
 ```bash
 cosign verify \

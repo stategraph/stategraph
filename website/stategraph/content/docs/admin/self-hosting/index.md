@@ -27,7 +27,7 @@ To go from nothing to a first plan on a pull request on one host, follow the [Op
 
 The pages of this section use the Open Source image, `ghcr.io/stategraph/stategraph-server-oss`. It is MPL-2.0 licensed and needs no key.
 
-For Enterprise, use `ghcr.io/stategraph/stategraph-server`, and add the license key: set `STATEGRAPH_LICENSE_KEY`, or enter the key on the setup screen. The key completes the first-time setup, and the server checks it at each start afterwards. See [Editions](/docs/get-started/editions) for the features of each edition.
+For the licensed build, use `ghcr.io/stategraph/stategraph-server`, and add the license key: set `STATEGRAPH_LICENSE_KEY`, or enter the key on the setup screen. The key completes the first-time setup, and the server checks it at each start afterwards. See [Editions](/docs/get-started/editions) for the features of each edition.
 
 ## What you need
 
@@ -37,7 +37,7 @@ For Enterprise, use `ghcr.io/stategraph/stategraph-server`, and add the license 
 - A GitHub organization or account, or a GitLab group, where you can install an App or add webhooks.
 - A reverse proxy, an ingress, or a load balancer that terminates TLS in front of the container.
 
-Plans and applies run in your CI, on GitHub Actions or GitLab CI/CD, on hosted or [private runners](/docs/orchestration/security/private-runners). The Enterprise container also includes the `stategraph` CLI at `/usr/local/bin/stategraph`, to run by hand or from a runner.
+Plans and applies run in your CI, on GitHub Actions or GitLab CI/CD, on hosted or [private runners](/docs/orchestration/security/private-runners). The licensed image also includes the `stategraph` CLI at `/usr/local/bin/stategraph`, to run by hand or from a runner.
 
 ## Ports
 
@@ -94,9 +94,9 @@ Cost estimates in pull requests run Infracost on your runner, in both editions: 
 
 Stategraph reads the Orchestration and state cost settings only at a start with its default command. With an overridden `command:` or `entrypoint:`, they have no effect.
 
-## Move to Enterprise
+## Move to the licensed build
 
-Open Source and Enterprise use the same databases. To move a server to Enterprise, change the image to `ghcr.io/stategraph/stategraph-server` and set `STATEGRAPH_LICENSE_KEY`. Your repositories, `.stategraph/config.yml`, GitHub App, and run history stay. [Contact sales](https://stategraph.com/contact) for a license key.
+Open Source and the licensed build use the same databases. To move a server to the licensed build, change the image to `ghcr.io/stategraph/stategraph-server` and set `STATEGRAPH_LICENSE_KEY`. Your repositories, `.stategraph/config.yml`, GitHub App, and run history stay. [Contact sales](https://stategraph.com/contact) for a license key.
 
 ## Next steps
 

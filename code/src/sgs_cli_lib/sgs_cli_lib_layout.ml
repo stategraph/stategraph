@@ -32,25 +32,6 @@ type err =
 [@@deriving show]
 
 module Sql = struct
-  (* [public.tenants] is created by the first Stategraph migration, and
-     [github_installations] by the second orchestration migration.  No release before R creates
-     the schema [orchestration]. *)
-  let probe_sql = Mql_sql.read [%blob "sql/layout_probe.sql"]
-
-  let probe () =
-    Pgsql_io.Typed_sql.(
-      sql
-      //
-      (* stategraph *)
-      Ret.boolean
-      //
-      (* orchestration in public *)
-      Ret.boolean
-      //
-      (* orchestration in orchestration *)
-      Ret.boolean
-      /^ probe_sql)
-
   (* An ST copy that stopped before the copy leaves the orchestration tables of DB_NAME empty.  A
      start that stopped in the orchestration list leaves some of them only: a statement reads each
      one that exists. *)
@@ -65,25 +46,6 @@ module Sql = struct
       db
       Pgsql_io.Typed_sql.(sql // Ret.boolean /^ Pgsql_io.clean_string stmt)
       ~f:CCFun.id
-
-  (* The statements that move the orchestration objects of [public] to [orchestration]: the tables,
-     with their indexes, constraints, triggers, and owned sequences, then the views and the
-     functions.  [format] quotes each name.  The members of an extension stay in [public]. *)
-  let move_statements_sql = Mql_sql.read [%blob "sql/layout_move_statements.sql"]
-
-  let move_statements () =
-    Pgsql_io.Typed_sql.(
-      sql
-      //
-      (* stmt *)
-      Ret.text
-      /^ move_statements_sql
-      /% Var.(array (text "exclude")))
-
-  (* The copy of the Stategraph tables that Stategraph Cloud makes before its merge
-     ({!Sgs_merge_databases}). *)
-  let copying_sql = Mql_sql.read "select to_regclass('merge_databases.manifest') is not null"
-  let copying () = Pgsql_io.Typed_sql.(sql // Ret.boolean /^ copying_sql)
 
   (* The client sessions of the database user of this server, on the two databases of the merge of
      Stategraph Cloud, that are not of this server, whose pools mark theirs with [application_name]. *)
@@ -100,7 +62,6 @@ module Sql = struct
     Pgsql_io.Typed_sql.(sql // Ret.text /^ name_session_sql /% Var.text "application_name")
 
   (* MQL reads none of these statements, thus they run as text, as in the FDW reconcile. *)
-  let create_schema = "create schema if not exists orchestration"
 
   (* The bridge of an S server that ran orchestration once.  CASCADE drops the user mappings and the
      foreign tables. *)
@@ -117,35 +78,9 @@ module Sql = struct
   let drop_empty_bridge_schemas () =
     Pgsql_io.Typed_sql.(sql // Ret.text /^ drop_empty_bridge_schemas_sql)
 
-  (* The client sessions on the database that are not of this server, whose pools mark theirs with
-     [application_name] (RFD 3223, "T to G"). *)
-  let other_sessions_sql = Mql_sql.read [%blob "sql/layout_other_sessions.sql"]
-
-  let other_sessions () =
-    Pgsql_io.Typed_sql.(sql // Ret.text /^ other_sessions_sql /% Var.text "application_name")
-
   let execute db stmt =
     Pgsql_io.Prepared_stmt.execute db Pgsql_io.Typed_sql.(sql /^ Pgsql_io.clean_string stmt)
 end
-
-(* Where a database holds the orchestration tables: [`Public] before their move,
-   [`Orchestration] after it.  [`Several] matches no layout. *)
-let orchestration ~public ~orchestration =
-  match (public, orchestration) with
-  | false, false -> `None
-  | true, false -> `Public
-  | false, true -> `Orchestration
-  | true, true -> `Several
-
-(* What a database holds: whether it has the Stategraph tables, and where its orchestration
-   tables are. *)
-let probe db =
-  let open Abbs_fc.Infix_result_monad in
-  Pgsql_io.Prepared_stmt.fetch db (Sql.probe ()) ~f:(fun stategraph public orchestration' ->
-      (stategraph, orchestration ~public ~orchestration:orchestration'))
-  >>= function
-  | row :: _ -> Abbs_fc.return_ok row
-  | [] -> Abbs_fc.return_err (`Bad_result [])
 
 let first = function
   | true :: _ -> true
@@ -157,10 +92,10 @@ let first = function
 let copy_state db = function
   | `Orchestration -> (
       let open Abbs_fc.Infix_result_monad in
-      Pgsql_io.Prepared_stmt.fetch db (Sql.copying ()) ~f:CCFun.id
+      Sgs_migrations_layout.copying db
       >>= function
-      | copying when first copying -> Abbs_fc.return_ok `Copying
-      | _ -> (
+      | true -> Abbs_fc.return_ok `Copying
+      | false -> (
           Sgs_cli_lib_merge.merged db
           >>= function
           | true -> Abbs_fc.return_ok `Merged
@@ -169,10 +104,12 @@ let copy_state db = function
               >>= fun stmts ->
               Abbs_fc.List_result.map ~f:(Sql.holds_rows db) stmts
               >>| fun data -> if CCList.exists first data then `Data else `Empty))
-  | `Public ->
+  | `Public -> (
       let open Abbs_fc.Infix_result_monad in
-      Pgsql_io.Prepared_stmt.fetch db (Sql.copying ()) ~f:CCFun.id
-      >>| fun copying -> if first copying then `Copying else `Empty
+      Sgs_migrations_layout.copying db
+      >>| function
+      | true -> `Copying
+      | false -> `Empty)
   | `None | `Several -> Abbs_fc.return_ok `Empty
 
 let refuse msg = Error (`Layout_refused msg)
@@ -250,46 +187,6 @@ let with_orchestration_db config ~f =
                   "Timed out connecting to the orchestration database %s"
                   (Terrat_config.db terrat))))
 
-(* Moves the orchestration objects of [public] to [orchestration], in one transaction.  Of two
-   starts that move at once, the second fails on [create schema orchestration] and changes nothing:
-   its next start finds the objects in [orchestration].  With [~guard], the move of T, it
-   refuses while another session is connected to the database: a Terrateam server that still runs
-   would read and write the Stategraph tables through its default path (RFD 3223, "T to G"). *)
-let move ?(guard = false) db =
-  Pgsql_io.tx db ~f:(fun () ->
-      let open Abbs_fc.Infix_result_monad in
-      probe db
-      >>= function
-      | _, `Public ->
-          (if guard then
-             Pgsql_io.Prepared_stmt.fetch
-               db
-               (Sql.other_sessions ())
-               ~f:CCFun.id
-               Sgs_storage.application_name
-           else Abbs_fc.return_ok [])
-          >>= (function
-          | [] -> Abbs_fc.return_ok ()
-          | sessions ->
-              Abb.Future.return
-                (refuse
-                   (Printf.sprintf
-                      "Other sessions are connected to the database of DB_NAME: %s. The conversion \
-                       moves the Terrateam tables, and a Terrateam server that still runs would \
-                       then read and write the Stategraph tables. Stop the Terrateam server, close \
-                       the other sessions, and start again. This start changed nothing."
-                      (CCString.concat "; " sessions))))
-          >>= fun () ->
-          Sql.execute db Sql.create_schema
-          >>= fun () ->
-          Pgsql_io.Prepared_stmt.fetch db (Sql.move_statements ()) ~f:CCFun.id []
-          >>= fun stmts ->
-          Abbs_fc.List_result.iter ~f:(Sql.execute db) stmts
-          >>| fun () ->
-          Logs.info (fun m ->
-              m "Moved %d orchestration objects to the schema orchestration" (CCList.length stmts))
-      | _, (`Orchestration | `None | `Several) -> Abbs_fc.return_ok ())
-
 (* The bridge of a stale S goes, with its foreign schemas once they are empty.  The one list
    creates the orchestration tables in [orchestration]: its Stategraph list ends with
    [create-schema-orchestration]. *)
@@ -343,13 +240,13 @@ let detect config storage =
       Abbs_fc.return_ok `G
   | false ->
       Pgsql_pool.with_conn storage ~f:(fun db ->
-          probe db
+          Sgs_migrations_layout.probe db
           >>= fun (stategraph, orchestration) ->
           copy_state db orchestration >>| fun copy -> (stategraph, orchestration, copy))
       >>= fun ((stategraph, _, _) as d) ->
       with_orchestration_db config ~f:(fun db ->
           let open Abbs_fc.Infix_result_monad in
-          probe db >>| fun (_, orchestration) -> Some orchestration)
+          Sgs_migrations_layout.probe db >>| fun (_, orchestration) -> Some orchestration)
       >>= fun o ->
       Abb.Future.return (CCResult.flat_map (check_merge_from config ~stategraph) (classify ~d ~o))
 
@@ -442,16 +339,8 @@ let cloud_merge config storage =
                   Pgsql_io.tx dst_db ~f:(fun () ->
                       Sgs_merge_databases.ahead dst_db
                       >>= fun ahead ->
-                      Sql.execute dst_db Sql.create_schema
+                      Sgs_migrations_layout.move_objects ~exclude:ahead dst_db
                       >>= fun () ->
-                      Pgsql_io.Prepared_stmt.fetch dst_db (Sql.move_statements ()) ~f:CCFun.id ahead
-                      >>= fun stmts ->
-                      Abbs_fc.List_result.iter ~f:(Sql.execute dst_db) stmts
-                      >>= fun () ->
-                      Logs.info (fun m ->
-                          m
-                            "Moved %d orchestration objects to the schema orchestration"
-                            (CCList.length stmts));
                       Abbs_fc.Result.map_err
                         ~f:merge_databases_err
                         (Sgs_merge_databases.switch ~src_db ~dst_db)))))
@@ -459,7 +348,11 @@ let cloud_merge config storage =
 let convert config storage layout =
   let open Abbs_fc.Infix_result_monad in
   match layout with
-  | `T -> Pgsql_pool.with_conn storage ~f:(move ~guard:true)
+  (* RFD 3223, "T to G": the guard refuses while a Terrateam server runs. *)
+  | `T ->
+      Pgsql_pool.with_conn
+        storage
+        ~f:(Sgs_migrations_layout.move ~guard:Sgs_storage.application_name)
   | `St schema ->
       Abbs_fc.Result.map_err
         ~f:merge_err
@@ -468,7 +361,7 @@ let convert config storage layout =
              Sgs_cli_lib_merge.check_size config db schema
              >>= fun () ->
              (match schema with
-               | `Public -> move db
+               | `Public -> Sgs_migrations_layout.move db
                | `Orchestration -> Abbs_fc.return_ok ())
              >>| CCOption.return))
       >>= fun (_ : unit option) ->

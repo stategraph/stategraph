@@ -72,7 +72,7 @@ Any value other than `strict` is less safe. Use it only where a stale infrastruc
 
 Orchestration locks are per pull request and per dirspace. Infrastructure as a Database also locks single resources in a state, so two transactions that change different resources in the same state do not conflict. See [Resource-level locking](/docs/infrastructure-as-a-database/resource-locking).
 
-In the Enterprise edition, a dirspace that runs `engine: stategraph`, set for the whole repository or in its workflow, is not locked for other pull requests, whatever its `lock_policy`. Pull requests plan and apply it in parallel, and the rules below apply per resource rather than per directory.
+On the Enterprise plan, a dirspace that runs `engine: stategraph`, set for the whole repository or in its workflow, is not locked for other pull requests, whatever its `lock_policy`. Pull requests plan and apply it in parallel, and the rules below apply per resource rather than per directory.
 
 - A plan never waits for another pull request.
 - An apply is refused, before it starts, when its plan changes a resource that another open pull request is applying or has applied. The refusal is the comment **Overlapping applies**, which names that pull request and the conflicting resources. This holds whether your plan was made before or after the other apply: a plan made after it, from a branch that does not contain the other pull request's change, would undo that change. Your own pull request's earlier applies never refuse your later plans: fix, plan and apply again.

@@ -7,8 +7,8 @@ order: 5
 
 Stategraph Orchestration can block an apply until the code owners of the changed files approve the pull request. The apply gate then matches the merge gate, for organizations where different teams own different parts of the infrastructure. On GitHub, Orchestration reads the review verdict of GitHub. On GitLab, it reads the reviewers of the merge request. [Requirements](#requirements) covers both.
 
-!!! note "Enterprise"
-    CODEOWNERS enforcement with `require_completed_reviews` is an Enterprise feature. It is included in Stategraph Cloud and in self-hosted Enterprise deployments. The Open Source edition rejects `require_completed_reviews: true`, and a comment on the pull request tells why. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    CODEOWNERS enforcement with `require_completed_reviews` is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition rejects `require_completed_reviews: true`, and a comment on the pull request tells why. See [Editions](/docs/get-started/editions).
 
 ## Configuring CODEOWNERS enforcement
 

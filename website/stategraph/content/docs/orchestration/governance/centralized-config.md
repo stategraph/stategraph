@@ -5,8 +5,8 @@ order: 4
 ---
 
 
-!!! note "Enterprise Edition"
-    Centralized configuration is an Enterprise feature, in Stategraph Cloud and in self-hosted Enterprise deployments. The Open Source edition reads only the local `.stategraph/config.yml` of each repository. See [Editions](/docs/get-started/editions).
+!!! note "Pro"
+    Centralized configuration is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition reads only the local `.stategraph/config.yml` of each repository. See [Editions](/docs/get-started/editions).
 
 Centralized configuration gives Stategraph Orchestration defaults, overrides, and full repository configurations for all repositories of an organization from one central repository. You write shared configuration one time, not in each repository, and you can enforce organization-wide policy. Each file in the central repository has the same structure as a repository configuration.
 

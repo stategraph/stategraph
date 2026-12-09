@@ -133,7 +133,6 @@ let pagination_links ~param ~next ~prev ctx =
     Printf.sprintf "<%s>; rel=\"%s\"" (Uri.to_string uri) rel
   in
   let links =
-    CCOption.to_list (CCOption.map (link "next") next)
-    @ CCOption.to_list (CCOption.map (link "prev") prev)
+    Sln_option.to_list (CCOption.map (link "next") next) (CCOption.map (link "prev") prev)
   in
   Cohttp.Header.of_list [ ("link", CCString.concat ", " links) ]
