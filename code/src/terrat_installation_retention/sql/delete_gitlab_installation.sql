@@ -5,6 +5,9 @@
 -- One statement deletes all of them, so the foreign keys, which are checked at
 -- the end of the statement, never see a child row without its parent.
 --
+-- Each delete takes its ids as an array, `= any(array(select ...))`, so that
+-- the planner looks them up in the index of the table.
+--
 -- A repository row moves to a new installation when that installation claims
 -- the repository (upsert_installation_repos.sql), and its data moves with it.
 -- The repositories of this installation are read once, when the statement
@@ -48,152 +51,132 @@ work_manifest_ids as (
 ),
 delete_plans as (
     delete from plans as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_workflow_step_outputs as (
     delete from workflow_step_outputs as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_work_manifest_results as (
     delete from work_manifest_results as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_work_manifest_dirspaceflows as (
     delete from work_manifest_dirspaceflows as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_work_manifest_access_control as (
     delete from work_manifest_access_control_denied_dirspaces as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_work_manifest_steps as (
     delete from work_manifest_steps as t
-    using work_manifest_ids as w
-    where t.work_manifest_id = w.id
+    where t.work_manifest_id = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_flow_states as (
     delete from flow_states as t
-    using work_manifest_ids as w
-    where t.id = w.id
+    where t.id = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_job_work_manifests as (
     delete from job_work_manifests as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_drift_work_manifests as (
     delete from drift_work_manifests as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_index_work_manifests as (
     delete from index_work_manifests as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_compute_node_work as (
     delete from compute_node_work as t
-    using work_manifest_ids as w
-    where t.work_manifest = w.id
+    where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_work_manifests as (
     delete from work_manifests as t
-    using work_manifest_ids as w
-    where t.id = w.id
+    where t.id = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_pull_request_stacks as (
     delete from pull_request_stacks as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_gates as (
     delete from gates as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_gate_approvals as (
     delete from gate_approvals as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_dirspace_pull_request_locks as (
     delete from dirspace_pull_request_locks as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_pruned_dirspaces as (
     delete from pruned_dirspaces as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_pull_request_unlocks as (
     delete from pull_request_unlocks as t
-    using pull_requests as p
-    where t.pull_request = p.core_id
+    where t.pull_request = any(array(select p.core_id from pull_requests as p))
     returning 1
 ),
 delete_jobs as (
     delete from jobs as t
-    using job_contexts as jc, repos as r
-    where t.context_id = jc.id and jc.repo = r.core_id
+    where t.context_id = any(array(
+        select jc.id
+        from job_contexts as jc
+        where jc.repo = any(array(select r.core_id from repos as r))
+    ))
     returning 1
 ),
 delete_job_contexts as (
     delete from job_contexts as t
-    using repos as r
-    where t.repo = r.core_id
+    where t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_branch_commit_hashes as (
     delete from branch_commit_hashes as t
-    using repos as r
-    where t.repo = r.core_id
+    where t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_change_dirspaces as (
     delete from change_dirspaces as t
-    using repos as r
-    where t.repo = r.core_id
+    where t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_drift_schedules as (
     delete from drift_schedules as t
-    using repos as r
-    where t.repo = r.core_id
+    where t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_drift_unlocks as (
     delete from drift_unlocks as t
-    using repos as r
-    where t.repo = r.core_id
+    where t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_repo_configs as (
     delete from repo_configs as t
-    where t.installation in (select i.core_id from installation as i)
-        or t.repo in (select r.core_id from repos as r)
+    where t.installation = any(array(select i.core_id from installation as i))
+        or t.repo = any(array(select r.core_id from repos as r))
     returning 1
 ),
 delete_code_indexes as (
@@ -216,26 +199,22 @@ delete_repo_tree_builds as (
 ),
 delete_pull_requests_map as (
     delete from gitlab_pull_requests_map as t
-    using repositories as r
-    where t.repository_id = r.id
+    where t.repository_id = any(array(select r.id from repositories as r))
     returning 1
 ),
 delete_pull_requests as (
     delete from gitlab_pull_requests as t
-    using repositories as r
-    where t.repository = r.id
+    where t.repository = any(array(select r.id from repositories as r))
     returning 1
 ),
 delete_repositories_map as (
     delete from gitlab_repositories_map as t
-    using repositories as r
-    where t.repository_id = r.id
+    where t.repository_id = any(array(select r.id from repositories as r))
     returning 1
 ),
 delete_installation_repositories as (
     delete from gitlab_installation_repositories as t
-    using repositories as r
-    where t.id = r.id
+    where t.id = any(array(select r.id from repositories as r))
     returning 1
 ),
 delete_kv_cache_keys as (

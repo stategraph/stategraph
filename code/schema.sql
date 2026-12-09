@@ -4648,6 +4648,13 @@ CREATE INDEX github_work_manifest_comment_idx ON orchestration.github_work_manif
 
 
 --
+-- Name: github_work_manifest_comments_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX github_work_manifest_comments_work_manifest_idx ON orchestration.github_work_manifest_comments USING btree (work_manifest, dir, workspace);
+
+
+--
 -- Name: github_work_manifest_dirspaceflows_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
 --
 
