@@ -129,12 +129,12 @@ latest_applies as (
     where is_apply and on_head and rn_on_head = 1
 ),
 latest_plans_any as (
-    select path, workspace, success, work_manifest
+    select path, workspace, success, work_manifest, created_at
     from latest_runs
     where not is_apply and rn_any = 1
 ),
 latest_applies_any as (
-    select path, workspace, success, work_manifest
+    select path, workspace, success, work_manifest, created_at
     from latest_runs
     where is_apply and rn_any = 1
 ),
@@ -182,6 +182,12 @@ elements as (
         lpa.work_manifest as any_plan_work_manifest,
         laa.success as any_apply_success,
         laa.work_manifest as any_apply_work_manifest,
+        -- Unless the stored state is applied, an apply older than the newest
+        -- plan does not count for it: the plan after it is the one the state
+        -- shows.
+        (s.state = 'applied'
+         or lpa.created_at is null
+         or laa.created_at > lpa.created_at) as any_apply_current,
         lra.work_manifest as latest_work_manifest,
         (ad.path is not null) as active,
         coalesce(ad.apply, false) as active_apply,
@@ -229,9 +235,9 @@ chosen as (
         (case when e.summary_state is null then e.head_plan_work_manifest
               else e.any_plan_work_manifest end) as plan_work_manifest,
         (case when e.summary_state is null then e.head_apply_success
-              else e.any_apply_success end) as apply_success,
+              when e.any_apply_current then e.any_apply_success end) as apply_success,
         (case when e.summary_state is null then e.head_apply_work_manifest
-              else e.any_apply_work_manifest end) as apply_work_manifest,
+              when e.any_apply_current then e.any_apply_work_manifest end) as apply_work_manifest,
         e.latest_work_manifest,
         e.active,
         e.active_apply,

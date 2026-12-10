@@ -1644,7 +1644,7 @@ struct
             (fetch Keys.user)
           >>= fun (client, repo_config, pull_request, working_set_matches, user) ->
           match user with
-          | Some user -> (
+          | Some user ->
               S.Apply_requirements.eval
                 ~request_id:(Builder.log_id s)
                 (Builder.State.config s)
@@ -1658,22 +1658,38 @@ struct
                 S.Apply_requirements.Result.passed apply_requirements
               in
               fetch Keys.job
-              >>= function
-              | {
-                  Tjc.Job.type_ =
-                    Tjc.Job.Type_.Apply { force = false; tag_query = _; kind = _; parameters = _ };
-                  _;
-                }
-                when not passed_apply_requirements ->
-                  Logs.info (fun m -> m "%s : PR_NOT_APPLIABLE" (Builder.log_id s));
-                  fetch Keys.publish_comment
-                  >>= fun publish_comment ->
-                  publish_comment'
-                    publish_comment
-                    (Msg.Pull_request_not_appliable
-                       (S.Api.Pull_request.set_diff () pull_request, apply_requirements))
-                  >>? fun () -> Error `Noop
-              | _ -> Abbs_fc.return_ok apply_requirements)
+              >>= fun job ->
+              let held_by_apply_requirements =
+                match job.Tjc.Job.type_ with
+                | Tjc.Job.Type_.Apply { force; tag_query = _; kind = _; parameters = _ } ->
+                    not force
+                (* A stack with [auto_apply] makes an [Autoapply] job on the open pull request after
+                   its plan.  On a merged pull request it is the apply after merge, which the apply
+                   requirements do not hold back. *)
+                | Tjc.Job.Type_.Autoapply -> (
+                    match S.Api.Pull_request.state pull_request with
+                    | Terrat_pull_request.State.Open -> true
+                    | Terrat_pull_request.State.(Closed | Merged _) -> false)
+                | Tjc.Job.Type_.(
+                    ( Autoplan
+                    | Gate_approval _
+                    | Help
+                    | Index
+                    | Plan _
+                    | Push
+                    | Repo_config
+                    | Unlock _ )) -> false
+              in
+              if held_by_apply_requirements && not passed_apply_requirements then (
+                Logs.info (fun m -> m "%s : PR_NOT_APPLIABLE" (Builder.log_id s));
+                fetch Keys.publish_comment
+                >>= fun publish_comment ->
+                publish_comment'
+                  publish_comment
+                  (Msg.Pull_request_not_appliable
+                     (S.Api.Pull_request.set_diff () pull_request, apply_requirements))
+                >>? fun () -> Error `Noop)
+              else Abbs_fc.return_ok apply_requirements
           | None -> assert false)
 
     let check_access_control_apply =
@@ -2597,6 +2613,28 @@ struct
                                (S.Api.Pull_request.id pull_request)))
                   | Terrat_pull_request.State.Open -> Abbs_fc.return_ok ())
                 >>| fun () -> Some Tjc.Job.Type_.Autoapply
+            | E.Review_approved -> (
+                (* The static configuration: reading it never suspends the evaluation, and no job
+                   exists yet to resume one. *)
+                fetch Keys.repo_config_raw'
+                >>| fun (_, repo_config) ->
+                let module V1 = Terrat_base_repo_config_v1 in
+                match
+                  (V1.apply_requirements repo_config).V1.Apply_requirements.apply_on_approval
+                with
+                | true ->
+                    Some
+                      (Tjc.Job.Type_.Apply
+                         {
+                           tag_query = Terrat_tag_query.any;
+                           kind = None;
+                           force = false;
+                           parameters = Sln_map.String.empty;
+                         })
+                | false ->
+                    Logs.info (fun m ->
+                        m "%s : REVIEW_APPROVED : APPLY_ON_APPROVAL_DISABLED" (Builder.log_id s));
+                    None)
             | E.Comment { comment_id = _; comment } -> (
                 let (* The resolver owns the comment-to-job table: it validates the parameters of a
                    run command against the configuration and expands an alias into the verb it

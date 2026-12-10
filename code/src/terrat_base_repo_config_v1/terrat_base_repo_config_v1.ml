@@ -632,6 +632,7 @@ module Apply_requirements = struct
   end
 
   type t = {
+    apply_on_approval : bool; [@default false]
     checks : Check_list.t; [@default [ Check.make ~approved:(Approved.make ~enabled:false ()) () ]]
     create_pending_apply_check : bool; [@default true]
     create_completed_apply_check_on_noop : bool; [@default true]
@@ -2553,13 +2554,19 @@ let of_version_1_access_control access_control =
 let of_version_1_apply_requirements apply_requirements =
   let open CCResult.Infix in
   let module Ar = Terrat_repo_config_apply_requirements in
-  let { Ar.checks; create_pending_apply_check; create_completed_apply_check_on_noop } =
+  let {
+    Ar.apply_on_approval;
+    checks;
+    create_pending_apply_check;
+    create_completed_apply_check_on_noop;
+  } =
     apply_requirements
   in
   of_version_1_apply_requirements_checks checks
   >>= fun checks ->
   Ok
     (Apply_requirements.make
+       ~apply_on_approval
        ~checks
        ~create_pending_apply_check
        ~create_completed_apply_check_on_noop
@@ -3560,14 +3567,16 @@ let to_version_1_apply_requirements ar =
   let module Ar = Terrat_repo_config.Apply_requirements in
   let module C = Terrat_repo_config.Apply_requirements_checks in
   let {
-    Apply_requirements.checks;
+    Apply_requirements.apply_on_approval;
+    checks;
     create_pending_apply_check;
     create_completed_apply_check_on_noop;
   } =
     ar
   in
   {
-    Ar.checks = Some (C.Apply_requirements_checks_2 (to_version_1_apply_requirements_checks checks));
+    Ar.apply_on_approval;
+    checks = Some (C.Apply_requirements_checks_2 (to_version_1_apply_requirements_checks checks));
     create_pending_apply_check;
     create_completed_apply_check_on_noop;
   }

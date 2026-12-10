@@ -13,7 +13,7 @@ import {
 } from "@/config/products";
 import { Building2, Lock, LogOut, X } from "lucide-react";
 import { logout } from "@/lib/api/client";
-import { trackLogout } from "@/lib/analytics";
+import { trackLogout, trackSlackLinkClicked } from "@/lib/analytics";
 import { useVersion, useLicense, useTenant } from "@/contexts";
 import { useCapabilities, useFeatureNavLock, useSetupRecheck } from "@/hooks";
 import { featureNavLockTarget } from "@/lib/getting-started/setup-progress";
@@ -116,6 +116,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             target="_blank"
             rel="noopener noreferrer"
             className="group flex items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-150 hover:bg-[var(--sg-bg-2)]"
+            onClick={() => trackSlackLinkClicked("sidebar")}
           >
             <NavIconChip icon={SlackIcon} active={false} />
             <span className="flex-1 min-w-0">

@@ -54,6 +54,7 @@ module Cmdline = struct
 
   let setup_log level loggers log_format =
     Format.set_geometry ~max_indent:490 ~margin:500;
+    Format.pp_set_geometry Format.err_formatter ~max_indent:490 ~margin:500;
     let loggers =
       CCOption.map_or
         ~default:[]

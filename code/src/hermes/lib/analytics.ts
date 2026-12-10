@@ -123,6 +123,19 @@ export function trackGithubOauthCallback(props: {
   track("github_oauth_callback_received", props);
 }
 
+/** Where a Slack community link sits in the console. */
+export type SlackLinkSource =
+  | "home_welcome_setup"
+  | "home_welcome"
+  | "sidebar"
+  | "support"
+  | "gitlab_setup";
+
+/** A Slack community link was clicked. */
+export function trackSlackLinkClicked(source: SlackLinkSource) {
+  track("slack_link_clicked", { source });
+}
+
 /** Tie this browser to the signed-in user. */
 export function identifyUser(user: User) {
   withPostHog((posthog) =>

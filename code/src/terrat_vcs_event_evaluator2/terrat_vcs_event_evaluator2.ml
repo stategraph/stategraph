@@ -442,6 +442,13 @@ module Make (S : Terrat_vcs_provider2.S) = struct
       |> Keys.Key.add Keys.pull_request_id pull_request_id
       |> Keys.Key.add Keys.pull_request_event event
     in
+    let store =
+      match event with
+      | Pull_request_event.Review_approved ->
+          (* An approval answers only with the apply it starts. *)
+          Keys.Key.add Keys.publish_comment (fun _ -> Abbs_fc.return_ok ()) store
+      | Pull_request_event.(Open | Close | Sync | Ready_for_review | Comment _) -> store
+    in
     Fc.with_finally
       (fun () ->
         let run =
@@ -586,6 +593,14 @@ module Make (S : Terrat_vcs_provider2.S) = struct
                         ~job_id:job.Tjc.Job.id
                         Tjc.Job.State.Failed))
               >>| fun () -> `Noop
+        in
+        let run =
+          let open Abb.Future.Infix_monad in
+          (* [eval_pull_request_event] answers [`Noop] for an event that makes no job. *)
+          run
+          >>= function
+          | Error `Noop -> Abbs_fc.return_ok `Noop
+          | r -> Abb.Future.return r
         in
         log_err ~request_id run)
       ~finally:(fun () ->

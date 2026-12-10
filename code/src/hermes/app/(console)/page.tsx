@@ -55,7 +55,6 @@ import {
   StateOverviewSkeleton,
 } from './home/components';
 import { HomeOrchestrationBand } from '@/components/home/HomeOrchestrationBand';
-import { HomeHelpFooter } from '@/components/home/HomeHelpFooter';
 import { NeedsAttention } from '@/components/home/NeedsAttention';
 import { NextSteps } from '@/components/home/NextSteps';
 import { useHomeOrchestration } from '@/components/home/useHomeOrchestration';
@@ -407,7 +406,7 @@ function HomePageContent() {
           <LoadingSkeleton />
         ) : (
           <div className="space-y-8">
-            {layout.welcome ? <WelcomePanel /> : null}
+            <WelcomePanel variant={layout.welcome} />
 
             {layout.card === "orchestration" ? <HomeSetupCard kind="orchestration" /> : null}
 
@@ -438,8 +437,6 @@ function HomePageContent() {
             {stateAnalytics}
 
             {layout.card === "state" ? <HomeSetupCard kind="state" /> : null}
-
-            {layout.helpFooter ? <HomeHelpFooter /> : null}
           </div>
         )}
       </div>

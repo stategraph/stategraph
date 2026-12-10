@@ -609,6 +609,7 @@ struct
               () =
             let module Dc = Terrat_change_match3.Dirspace_config in
             let module Dir_set = Sln_set.String in
+            let module Wm = Terrat_work_manifest3 in
             let open Irm in
             fetch Keys.synthesized_config
             >>= fun config ->
@@ -674,19 +675,27 @@ struct
                keep the plans they hold.  A reset there re-plans the dirspaces whose plans
                stand and duplicates the in-flight one (#3741: a [terrateam plan] three seconds
                behind a push's autoplan re-planned a dirspace the autoplan had kept). *)
-            (* A continuation of a layered run is a [Plan] with the empty query too, so this arm
-               could fire for it.  It cannot: [reset] needs an empty [to_run], and this job exists
-               only because [Work_set.next_round_ready] answered true -- the head of
-               [all_unapplied_matches] gained a member that was not there before.  [Work_set.make]
-               keeps that member in [working_set_matches] because [any] matches every dirspace, so
-               [to_run] holds it.  A continuation therefore always has work, and the reset stays
-               the answer to a plain [terrateam plan] that found nothing. *)
-            let reset =
+            (* The reset decides what a job runs, thus it holds only before the job has made a
+               plan work manifest.  A job is evaluated again for each result of its work manifests,
+               and once its own plans found no changes [to_run] is empty because those dirspaces
+               count as applied.  A layer continuation is a [Plan] with the empty query too, and at
+               its start [to_run] holds the layer that [Work_set.next_round_ready] made ready. *)
+            Builder.run_db s ~f:(fun db ->
+                S.Job_context.Job.query_work_manifests
+                  ~request_id:(Builder.log_id s)
+                  db
+                  ~job_id:job.Tjc.Job.id
+                  ())
+            >>= fun job_work_manifests ->
+            let planned =
+              CCList.exists
+                (fun { Wm.steps; _ } -> CCList.mem ~eq:Wm.Step.equal Wm.Step.Plan steps)
+                job_work_manifests
+            in
+            let plain_plan =
               match job.Tjc.Job.type_ with
-              | Tjc.Job.Type_.Plan { tag_query; kind = None; parameters = _ }
-                when Terrat_tag_query.is_empty tag_query
-                     && CCList.is_empty to_run
-                     && CCList.is_empty in_progress -> true
+              | Tjc.Job.Type_.Plan { tag_query; kind = None; parameters = _ } ->
+                  Terrat_tag_query.is_empty tag_query
               | Tjc.Job.Type_.Plan _
               | Tjc.Job.Type_.Apply _
               | Tjc.Job.Type_.Autoapply
@@ -698,12 +707,15 @@ struct
               | Tjc.Job.Type_.Unlock _
               | Tjc.Job.Type_.Push -> false
             in
+            let reset = Work_set.resets_run ~plain_plan ~planned ~to_run ~in_progress in
             let to_run_list, applied = if reset then (dirspaces, []) else (to_run, applied) in
             Logs.info (fun m ->
                 m
-                  "%s : RFD2108_RESET : reset=%B : to_run=%s : in_progress=%s : dirspaces=%s"
+                  "%s : RFD2108_RESET : reset=%B : planned=%B : to_run=%s : in_progress=%s : \
+                   dirspaces=%s"
                   (Builder.log_id s)
                   reset
+                  planned
                   (Tasks_base.dirspaces_str to_run)
                   (Tasks_base.dirspaces_str (CCList.map fst in_progress))
                   (Tasks_base.dirspaces_str dirspaces));

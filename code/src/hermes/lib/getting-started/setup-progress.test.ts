@@ -168,20 +168,19 @@ test("nothing is locked unless first-run setup applies and the shape is known", 
 });
 
 const NOTHING = {
-  welcome: false,
+  welcome: "compact",
   attention: false,
   orchestration: false,
   stateSections: false,
   columns: false,
   nextSteps: false,
   card: null,
-  helpFooter: true,
 };
-const FULL = { ...NOTHING, welcome: true, orchestration: true, stateSections: true, helpFooter: false };
-const FULL_NO_WELCOME = { ...FULL, welcome: false, helpFooter: true };
+const FULL = { ...NOTHING, welcome: "setup", orchestration: true, stateSections: true };
+const FULL_COMPACT = { ...FULL, welcome: "compact" };
 
-test("before anything is set up Home is the welcome panel alone", () => {
-  assert.deepEqual(homeLayout(true, NEITHER), { ...NOTHING, welcome: true, helpFooter: false });
+test("before anything is set up Home is the setup welcome card alone", () => {
+  assert.deepEqual(homeLayout(true, NEITHER), { ...NOTHING, welcome: "setup" });
 });
 
 test("runs without a state lead with Needs attention and end with the state card", () => {
@@ -221,11 +220,10 @@ test("Needs attention and Next steps show exactly when the tenant has runs", () 
   }
 });
 
-test("the help footer shows on every Home but the welcome panel", () => {
+test("once either product is set up the welcome card is compact", () => {
   for (const firstRunSetup of [true, false, null]) {
-    for (const shape of [NEITHER, RUN_ONLY, STATE_ONLY, BOTH, null]) {
-      const layout = homeLayout(firstRunSetup, shape);
-      assert.equal(layout.helpFooter, !layout.welcome);
+    for (const shape of [RUN_ONLY, STATE_ONLY, BOTH]) {
+      assert.equal(homeLayout(firstRunSetup, shape).welcome, "compact");
     }
   }
 });
@@ -235,15 +233,15 @@ test("without Orchestration Home is the Infrastructure as a Database card until 
     assert.deepEqual(homeLayout(false, shape), { ...NOTHING, card: "state" });
   }
   for (const shape of [STATE_ONLY, BOTH]) {
-    assert.deepEqual(homeLayout(false, shape), FULL_NO_WELCOME);
+    assert.deepEqual(homeLayout(false, shape), FULL_COMPACT);
   }
 });
 
 test("Home is the full page while the shape or first-run setup is not known", () => {
   assert.deepEqual(homeLayout(true, null), FULL);
-  assert.deepEqual(homeLayout(false, null), FULL_NO_WELCOME);
+  assert.deepEqual(homeLayout(false, null), FULL_COMPACT);
   for (const shape of [NEITHER, RUN_ONLY, STATE_ONLY, BOTH, null]) {
-    assert.deepEqual(homeLayout(null, shape), FULL_NO_WELCOME);
+    assert.deepEqual(homeLayout(null, shape), FULL_COMPACT);
   }
 });
 

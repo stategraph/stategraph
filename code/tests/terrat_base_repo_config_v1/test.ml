@@ -1842,6 +1842,27 @@ let test_apply_requirements_noop_check_off =
       if ar.V1.Apply_requirements.create_completed_apply_check_on_noop then
         failwith "create_completed_apply_check_on_noop ignored the false value")
 
+let apply_on_approval cfg = (V1.apply_requirements cfg).V1.Apply_requirements.apply_on_approval
+
+let apply_on_approval_json value =
+  `Assoc [ ("apply_requirements", `Assoc [ ("apply_on_approval", `Bool value) ]) ]
+
+let test_apply_requirements_apply_on_approval_default =
+  Oth.test ~name:"apply_requirements: apply_on_approval defaults to false" (fun _ ->
+      if apply_on_approval (config_of_json (`Assoc [])) then
+        failwith "apply_on_approval defaults to true")
+
+let test_apply_requirements_apply_on_approval_round_trip =
+  Oth.test ~name:"apply_requirements: apply_on_approval round-trips through Version_1" (fun _ ->
+      CCList.iter
+        (fun value ->
+          let cfg = config_of_json (apply_on_approval_json value) in
+          if apply_on_approval cfg <> value then failwith "apply_on_approval ignored the value";
+          let v1 = V1.to_version_1 cfg in
+          if apply_on_approval (config_of_json (Repo.Version_1.to_yojson v1)) <> value then
+            failwith "apply_on_approval lost its value in Version_1")
+        [ true; false ])
+
 (* [require_explicit_apply] takes a boolean or the string [include_layers].  Stored built configs
    are Version_1 JSON, so each value must come back out of [to_version_1] as it went in. *)
 
@@ -2357,6 +2378,8 @@ let test =
       test_autoplan_off_reaches_a_dir_with_its_own_when_modified;
       test_apply_requirements_noop_check_default;
       test_apply_requirements_noop_check_off;
+      test_apply_requirements_apply_on_approval_default;
+      test_apply_requirements_apply_on_approval_round_trip;
       test_automerge_require_explicit_apply_default;
       test_automerge_require_explicit_apply_values;
       test_automerge_require_explicit_apply_round_trip;

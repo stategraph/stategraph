@@ -701,6 +701,52 @@ let test_rfd_2110_pr_16 =
         ();
       ())
 
+(* RFD 2108: a plain [terrateam plan] with nothing to run plans the run again from its first
+   layer.  The same job is evaluated again for each result of its plans, and there an empty
+   [to_run] means its plans found no changes, which leaves the dirspaces applied. *)
+let test_rfd_2108_reset =
+  Oth.test ~name:"a plain plan resets the run only before it has planned" (fun _ ->
+      let resets name expected ~plain_plan ~planned ~to_run ~in_progress =
+        let actual = Ws.resets_run ~plain_plan ~planned ~to_run ~in_progress in
+        if not (Bool.equal expected actual) then Oth.Assert.false_ name
+      in
+      resets
+        "a plain plan with nothing to run and nothing in flight resets the run"
+        true
+        ~plain_plan:true
+        ~planned:false
+        ~to_run:[]
+        ~in_progress:[];
+      resets
+        "a plain plan whose own plans found no changes keeps them applied"
+        false
+        ~plain_plan:true
+        ~planned:true
+        ~to_run:[]
+        ~in_progress:[];
+      resets
+        "a plain plan with a dirspace to run does not reset"
+        false
+        ~plain_plan:true
+        ~planned:false
+        ~to_run:[ "ds1" ]
+        ~in_progress:[];
+      resets
+        "a plain plan behind a plan in flight does not reset"
+        false
+        ~plain_plan:true
+        ~planned:false
+        ~to_run:[]
+        ~in_progress:[ "ds1" ];
+      resets
+        "a plan that is not plain does not reset"
+        false
+        ~plain_plan:false
+        ~planned:false
+        ~to_run:[]
+        ~in_progress:[];
+      ())
+
 let test =
   Oth.parallel
     [
@@ -725,6 +771,7 @@ let test =
       test_rfd_2110_pr_14;
       test_rfd_2110_pr_15;
       test_rfd_2110_pr_16;
+      test_rfd_2108_reset;
     ]
 
 let () =

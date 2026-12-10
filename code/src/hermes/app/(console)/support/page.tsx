@@ -3,6 +3,7 @@
 import { PageHeader, PageSection, PageSurface } from "@/components/page";
 import { Mail, ExternalLink, BookOpen } from "lucide-react";
 import { GithubIcon, SlackIcon } from "@/components/ui/brand-icons";
+import { trackSlackLinkClicked } from "@/lib/analytics";
 
 const channels = [
   {
@@ -29,6 +30,7 @@ const channels = [
       "Join the community to discuss infrastructure systems, architecture decisions, and tradeoffs. A place for technical conversation, not a support channel.",
     href: "https://stategraph.com/slack",
     cta: "Join Slack",
+    onClick: () => trackSlackLinkClicked("support"),
     icon: <SlackIcon className="h-6 w-6" />,
     best_for: "Technical discussion, architecture tradeoffs, community conversation",
   },
@@ -79,6 +81,7 @@ export default function SupportPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 text-sm font-medium text-[var(--sg-accent)] hover:underline"
+                      onClick={"onClick" in channel ? channel.onClick : undefined}
                     >
                       {channel.cta}
                       <ExternalLink className="h-3.5 w-3.5" />
