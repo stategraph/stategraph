@@ -98,6 +98,7 @@ module Make (S : Terrat_vcs_provider2.S) = struct
       | Close
       | Sync
       | Ready_for_review
+      | Review_approved
       | Comment of {
           comment_id : int;
           comment : Terrat_comment.t;

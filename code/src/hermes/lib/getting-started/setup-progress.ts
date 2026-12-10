@@ -96,41 +96,39 @@ export function featureNavLock(
   return shape.hasFirstRun ? "needs-state" : "first-run";
 }
 
-/** The parts of Home to render, top to bottom: the welcome panel, Needs attention, the
- *  Orchestration activity and the state sections, Next steps, the setup card, the help footer.
+/** The parts of Home to render, top to bottom: the welcome card, Needs attention, the
+ *  Orchestration activity and the state sections, Next steps, the setup card.
+ *  The welcome card is always there: `setup` leads into the setup while neither product is done,
+ *  `compact` carries the docs, Slack and support links.
  *  With `columns` the Orchestration activity and the state overview sit side by side on wide
  *  screens. An Orchestration setup card goes above the state sections. */
 export interface HomeLayout {
-  welcome: boolean;
+  welcome: "setup" | "compact";
   attention: boolean;
   orchestration: boolean;
   stateSections: boolean;
   columns: boolean;
   nextSteps: boolean;
   card: "orchestration" | "state" | null;
-  helpFooter: boolean;
 }
 
 const HOME_NOTHING: HomeLayout = {
-  welcome: false,
+  welcome: "compact",
   attention: false,
   orchestration: false,
   stateSections: false,
   columns: false,
   nextSteps: false,
   card: null,
-  helpFooter: true,
 };
 
-/** Home shows what the tenant has set up, and the full page while that is not known. The help
- *  footer shows on every Home except the welcome panel, which carries the same links. */
+/** Home shows what the tenant has set up, and the full page while that is not known. */
 export function homeLayout(firstRunSetup: boolean | null, shape: SetupShape | null): HomeLayout {
   const full: HomeLayout = {
     ...HOME_NOTHING,
-    welcome: firstRunSetup === true,
+    welcome: firstRunSetup === true ? "setup" : "compact",
     orchestration: true,
     stateSections: true,
-    helpFooter: firstRunSetup !== true,
   };
   if (firstRunSetup === null || shape === null) return full;
   if (firstRunSetup === false) {
@@ -150,7 +148,7 @@ export function homeLayout(firstRunSetup: boolean | null, shape: SetupShape | nu
     return { ...HOME_NOTHING, attention: true, orchestration: true, nextSteps: true, card: "state" };
   }
   if (shape.hasState) return { ...HOME_NOTHING, stateSections: true, card: "orchestration" };
-  return { ...HOME_NOTHING, welcome: true, helpFooter: false };
+  return { ...HOME_NOTHING, welcome: "setup" };
 }
 
 /** Where a locked area's sidebar row leads: the Orchestration setup before the first run, the area

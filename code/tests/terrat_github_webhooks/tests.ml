@@ -176,9 +176,75 @@ let test_push_null_compare_and_head_commit =
     ~name:"push: a push with a null compare and a null head commit decodes"
     (push ~compare:`Null ~head_commit:`Null)
 
+(* A pull_request_review submitted event built from the installation, the repository and the
+   sender of [base_payload]. *)
+let review_submitted ~state =
+  let base = json_of_string base_payload in
+  let member key =
+    match base with
+    | `Assoc fields -> CCList.assoc ~eq:CCString.equal key fields
+    | _ -> assert false
+  in
+  `Assoc
+    [
+      ("action", `String "submitted");
+      ( "review",
+        `Assoc
+          [
+            ("id", `Int 1);
+            ("node_id", `String "PRR_1");
+            ("user", member "sender");
+            ("body", `Null);
+            ("commit_id", `String "c50350e26cbf7c7fe1b89ecf3e252f984bd72d3b");
+            ("submitted_at", `String "2026-11-13T18:18:15Z");
+            ("state", `String state);
+            ("html_url", `String "https://github.com/owner/repo/pull/7#pullrequestreview-1");
+            ("pull_request_url", `String "https://api.github.com/repos/owner/repo/pulls/7");
+            ("author_association", `String "MEMBER");
+          ] );
+      ( "pull_request",
+        `Assoc
+          [
+            ("number", `Int 7);
+            ("id", `Int 70);
+            ("state", `String "open");
+            ("title", `String "a pull request");
+            ("draft", `Bool false);
+          ] );
+      ("installation", member "installation");
+      ("repository", member "repository");
+      ("sender", member "sender");
+    ]
+
+let test_review_submitted ~state =
+  Oth.test
+    ~tags:[ "github_webhooks" ]
+    ~name:
+      (Printf.sprintf
+         "pull_request_review: a review in state %s carries its number and state"
+         state)
+    (fun _ ->
+      match
+        Oth.Assert.ok_show
+          ~show:CCFun.id
+          (Terrat_github_webhooks.Pull_request_event.of_yojson (review_submitted ~state))
+      with
+      | Terrat_github_webhooks.Pull_request_event.Pull_request_review_submitted
+          {
+            Terrat_github_webhooks.Pull_request_review_submitted.pull_request =
+              { Terrat_github_webhooks.Pull_request.number; _ };
+            review = { Terrat_github_webhooks.Pull_request_review.state = state'; _ };
+            _;
+          } ->
+          Oth.Assert.Eq.int ~expected:7 ~actual:number;
+          Oth.Assert.Eq.string ~expected:state ~actual:state'
+      | _ -> failwith "not a Pull_request_review_submitted event")
+
 let test =
   Oth.parallel
     [
+      test_review_submitted ~state:"approved";
+      test_review_submitted ~state:"commented";
       test_push_full;
       test_push_null_compare_and_head_commit;
       test_app_full;

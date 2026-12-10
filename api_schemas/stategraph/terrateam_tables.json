@@ -297,6 +297,44 @@
     {
       "columns": [
         {
+          "name": "path",
+          "type": "text"
+        },
+        {
+          "name": "pull_number",
+          "type": "bigint"
+        },
+        {
+          "name": "repository",
+          "type": "bigint"
+        },
+        {
+          "name": "sha",
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "type": "text"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "work_manifest",
+          "type": "uuid"
+        },
+        {
+          "name": "workspace",
+          "type": "text"
+        }
+      ],
+      "name": "github_pull_request_dirspace_summaries",
+      "provider": "github"
+    },
+    {
+      "columns": [
+        {
           "name": "repository",
           "type": "bigint"
         },

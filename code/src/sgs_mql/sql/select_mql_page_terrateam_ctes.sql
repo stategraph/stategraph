@@ -204,6 +204,21 @@ github_pull_request_latest_unlocks as not materialized (
   from orchestration.github_pull_request_latest_unlocks as gpu
   where gpu.repository in (select id from github_installation_repositories)
 ),
+-- [state] is applied, planned, failed or stale, as the intra-PR hash rules
+-- decide it for the head [sha] of the pull request (RFD 2356).
+github_pull_request_dirspace_summaries as not materialized (
+  select
+    gpds.path as path,
+    gpds.pull_number as pull_number,
+    gpds.repository as repository,
+    gpds.sha as sha,
+    gpds.state as state,
+    gpds.updated_at as updated_at,
+    gpds.work_manifest as work_manifest,
+    gpds.workspace as workspace
+  from orchestration.github_pull_request_dirspace_summaries as gpds
+  where gpds.repository in (select id from github_installation_repositories)
+),
 gitlab_pull_request_latest_unlocks as not materialized (
   select
     gpu.repository as repository,

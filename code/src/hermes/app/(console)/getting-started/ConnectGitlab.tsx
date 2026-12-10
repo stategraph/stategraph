@@ -33,7 +33,7 @@ import { ENGINE_SETUP_HREF, STATE_SETUP_HREF } from "@/lib/getting-started/setup
 import { useAuth } from "@/components/auth";
 import { useDeepLinkRouter } from "@/hooks";
 import { isTenantAdmin } from "@/lib/api/capabilities";
-import { pushGettingStartedEvent } from "@/lib/analytics";
+import { pushGettingStartedEvent, trackSlackLinkClicked } from "@/lib/analytics";
 import {
   DEMO_REPOSITORIES,
   GITLAB_PIPELINE_YAML,
@@ -1145,6 +1145,7 @@ export function ConnectGitlab({
           target="_blank"
           rel="noopener noreferrer"
           className="text-[var(--sg-accent)] hover:underline"
+          onClick={() => trackSlackLinkClicked("gitlab_setup")}
         >
           Slack
         </a>

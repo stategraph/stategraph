@@ -80,6 +80,10 @@
     "apply-requirements": {
       "additionalProperties": false,
       "properties": {
+        "apply_on_approval": {
+          "default": false,
+          "type": "boolean"
+        },
         "checks": {
           "$ref": "#/definitions/apply-requirements-checks"
         },

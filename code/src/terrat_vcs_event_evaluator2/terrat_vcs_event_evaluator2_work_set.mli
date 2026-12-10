@@ -108,3 +108,14 @@ val next_round_ready :
   all_unapplied_matches:Terrat_change_match3.Dirspace_config.t list list ->
   just_ran:Terrat_dirspace.t list ->
   bool
+
+(** Whether a plain [terrateam plan] starts the run again (RFD 2108): every dirspace of the run
+    counts as unapplied and the run is planned from its first layer.
+
+    [plain_plan] is a plan job with no kind and the empty tag query, which a layer continuation is
+    too. The reset is the answer to a plan that has nothing to run, thus it needs a job that has
+    made no plan work manifest yet ([planned] is [false]), nothing to run ([to_run] is empty) and no
+    plan of the pull request in flight ([in_progress] is empty). A job that has planned is evaluated
+    again for each of its results, and an empty [to_run] there means its own plans found no changes:
+    those dirspaces count as applied. *)
+val resets_run : plain_plan:bool -> planned:bool -> to_run:'a list -> in_progress:'b list -> bool

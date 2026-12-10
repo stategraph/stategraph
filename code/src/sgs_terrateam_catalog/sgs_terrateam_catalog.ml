@@ -110,6 +110,19 @@ let tables =
             make ~name:"core_id" ~type_:Type_.Uuid ();
           ];
       Table.make
+        ~name:"github_pull_request_dirspace_summaries"
+        Column.
+          [
+            make ~name:"path" ~type_:Type_.Text ();
+            make ~name:"pull_number" ~type_:Type_.Bigint ();
+            make ~name:"repository" ~type_:Type_.Bigint ();
+            make ~name:"sha" ~type_:Type_.Text ();
+            make ~name:"state" ~type_:Type_.Text ();
+            make ~name:"updated_at" ~type_:Type_.Timestamptz ();
+            make ~name:"work_manifest" ~type_:Type_.Uuid ();
+            make ~name:"workspace" ~type_:Type_.Text ();
+          ];
+      Table.make
         ~name:"github_pull_request_latest_unlocks"
         Column.
           [

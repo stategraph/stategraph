@@ -61,6 +61,7 @@ Here, a change in `tf1` needs an approval from `jane`, and a change in `tf2` nee
 | --- | --- | --- |
 | `checks` | list | The check entries. Orchestration uses the first entry whose `tag_query` matches a directory and workspace. `checks` can also be one object with the `approved`, `merge_conflicts`, and `status_checks` keys, for every directory and workspace. |
 | `create_pending_apply_check` | boolean | Creates a pending `stategraph apply` commit status on the pull request until every directory and workspace with changes is applied. With branch protection, it blocks the merge until the apply completes. Default `true`. |
+| `apply_on_approval` | boolean | An approving review starts the apply. See [Apply on approval](#apply-on-approval). GitHub only. Default `false`. |
 | `create_completed_apply_check_on_noop` | boolean | Also creates a completed `stategraph apply` commit status when the pull request changes nothing that Orchestration manages. The pull request can then merge when branch protection requires the check. Default `true`. |
 
 ### Check Entry Keys
@@ -132,6 +133,29 @@ For scoped examples, see the [CODEOWNERS enforcement guide](/docs/orchestration/
 A pull request that changes nothing that Orchestration manages has nothing to plan or apply. By default, Orchestration still creates the `stategraph apply` commit status on it, as completed, so the pull request can merge when branch protection requires the check.
 
 With `create_completed_apply_check_on_noop: false`, Orchestration creates no `stategraph apply` status on that pull request, neither pending nor completed. If branch protection requires `stategraph apply`, the pull request cannot merge. Keep the default when the check is required.
+
+## Apply on Approval
+
+With `apply_on_approval: true`, an approving review starts the apply. Nobody comments `stategraph apply`.
+
+```yaml
+apply_requirements:
+  apply_on_approval: true
+  checks:
+    - tag_query: ""
+      approved:
+        enabled: true
+        any_of: ["team:infra-approvers"]
+automerge:
+  enabled: true
+```
+
+With this configuration, an approval from a member of `infra-approvers` applies the pull request, and the pull request merges after every directory and workspace is applied.
+
+- Each approving review runs the same apply as a `stategraph apply` comment from the reviewer. [Access control](/docs/reference/orchestration/configuration/access-control) checks the reviewer.
+- The apply starts only when every apply requirement passes. An approval that does not complete the requirements does nothing, and Orchestration posts no comment for it.
+- `apply_requirements` is in [`default_branch_overrides`](/docs/reference/orchestration/configuration/default-branch-overrides) by default, so `apply_on_approval` comes from the default branch and a pull request cannot turn it on.
+- An approval on GitLab does not start an apply.
 
 ## Apply Requirements on GitLab
 

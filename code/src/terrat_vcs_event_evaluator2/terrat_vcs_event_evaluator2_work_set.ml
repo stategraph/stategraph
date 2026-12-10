@@ -239,3 +239,6 @@ let next_round_ready ~config ~all_unapplied_matches ~just_ran =
        (Dirspace_set.diff
           (head_set all_unapplied_matches)
           (head_set (Terrat_change_match3.layers_of config before))))
+
+let resets_run ~plain_plan ~planned ~to_run ~in_progress =
+  plain_plan && (not planned) && CCList.is_empty to_run && CCList.is_empty in_progress

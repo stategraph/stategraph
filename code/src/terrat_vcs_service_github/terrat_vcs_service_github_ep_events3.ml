@@ -621,6 +621,54 @@ module Make (P : Terrat_vcs_provider2_github.S) = struct
     | Gw.Pull_request_event.Pull_request_unlocked _ ->
         Logs.debug (fun m -> m "%s : NOOP : PULL_REQUEST_UNLOCKED" request_id);
         Abbs_fc.return_ok ()
+    | Gw.Pull_request_event.Pull_request_review_submitted
+        {
+          Gw.Pull_request_review_submitted.installation =
+            Some { Gw.Installation_lite.id = installation_id; _ };
+          pull_request = Gw.Pull_request.{ number = pull_request_id; _ };
+          repository;
+          review = { Gw.Pull_request_review.state; _ };
+          sender;
+          _;
+        }
+      when CCString.equal_caseless state "approved" ->
+        Prmths.Counter.inc_one (Metrics.pr_events_total "review_approved");
+        Logs.info (fun m ->
+            m
+              "%s : PULL_REQUEST_EVENT : REVIEW_APPROVED : owner=%s : repo=%s : pull_number=%d : \
+               sender=%s"
+              request_id
+              repository.Gw.Repository.owner.Gw.User.login
+              repository.Gw.Repository.name
+              pull_request_id
+              sender.Gw.User.login);
+        let account = P.Api.Account.make installation_id in
+        let user = P.Api.User.make sender.Gw.User.login in
+        let repo =
+          P.Api.Repo.make
+            ~id:repository.Gw.Repository.id
+            ~name:repository.Gw.Repository.name
+            ~owner:repository.Gw.Repository.owner.Gw.User.login
+            ()
+        in
+        with_installation_recovery
+          config
+          storage
+          ~installation_id
+          ~login:repository.Gw.Repository.owner.Gw.User.login
+          ~target_type:(target_of_user_type repository.Gw.Repository.owner.Gw.User.type_)
+          ~sender:sender.Gw.User.login
+          (fun () ->
+            Evaluator2.pull_request_event
+              ~request_id
+              ~config
+              ~storage
+              ~exec
+              ~account
+              ~repo
+              ~pull_request_id
+              ~user
+              Evaluator2.Pull_request_event.Review_approved)
     | Gw.Pull_request_event.Pull_request_review_submitted _ ->
         Logs.debug (fun m -> m "%s : NOOP : PULL_REQUEST_REVIEW_SUBMITTED" request_id);
         Abbs_fc.return_ok ()

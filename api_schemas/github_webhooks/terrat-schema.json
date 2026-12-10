@@ -1152,6 +1152,20 @@
       "title": "Pull Request",
       "type": "object"
     },
+    "pull-request-review": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "description": "The state of the review, for example approved, commented or changes_requested.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "Pull Request Review",
+      "type": "object"
+    },
     "pull_request$assigned": {
       "$schema": "http://json-schema.org/draft-07/schema",
       "additionalProperties": false,
@@ -1679,6 +1693,7 @@
       "type": "object"
     },
     "pull_request$review_submitted": {
+      "additionalProperties": false,
       "properties": {
         "action": {
           "enum": [
@@ -1689,8 +1704,14 @@
         "installation": {
           "$ref": "#/definitions/installation-lite"
         },
+        "pull_request": {
+          "$ref": "#/definitions/pull-request"
+        },
         "repository": {
           "$ref": "#/definitions/repository"
+        },
+        "review": {
+          "$ref": "#/definitions/pull-request-review"
         },
         "sender": {
           "$ref": "#/definitions/user"
@@ -1700,6 +1721,7 @@
         "action",
         "pull_request",
         "repository",
+        "review",
         "sender"
       ],
       "title": "pull_request_review submitted event",
