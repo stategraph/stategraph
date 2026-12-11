@@ -8,6 +8,9 @@
     string (`Int 1) = None
     ]} *)
 
+(** The JSON of [text], or the parser's message when [text] is not JSON. *)
+val of_string : string -> (Yojson.Safe.t, string) result
+
 (** The value of the key, when the JSON is an object that has the key. *)
 val member : string -> Yojson.Safe.t -> Yojson.Safe.t option
 

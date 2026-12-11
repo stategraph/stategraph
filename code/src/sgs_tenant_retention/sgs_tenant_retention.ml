@@ -94,7 +94,7 @@ let update_schedule storage settings =
   | Ok r -> Abb.Future.return r
   | Error err ->
       log_err "TENANT_RETENTION : SCHEDULE" err;
-      Abb.Future.return None
+      Abbs_fc.none
 
 (* The deleted rows of each table, with the counts of the members that left with the tenant. *)
 let merge_rows tenant_rows user_rows =
@@ -171,11 +171,11 @@ let show_mode = function
 let run_counts settings storage =
   let open Abb.Future.Infix_monad in
   match settings.mode with
-  | `Off -> Abb.Future.return None
+  | `Off -> Abbs_fc.none
   | (`Schedule | `Delete) as mode -> (
       update_schedule storage settings
       >>= function
-      | None -> Abb.Future.return None
+      | None -> Abbs_fc.none
       | Some (scheduled, unscheduled) ->
           (match mode with
             | `Delete -> delete_due storage

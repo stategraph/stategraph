@@ -82823,6 +82823,30 @@
         ]
       }
     },
+    "/api/v4/user": {
+      "get": {
+        "description": "Get the currently authenticated user",
+        "operationId": "user/getApiV4User",
+        "produces": [
+          "application/json"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/API_Entities_UserPublic"
+                }
+              }
+            },
+            "description": "Get the currently authenticated user"
+          }
+        },
+        "tags": [
+          "user"
+        ]
+      }
+    },
     "/api/v4/user/activities": {
       "get": {
         "description": "Get a list of user activities",

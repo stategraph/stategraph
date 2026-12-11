@@ -28,6 +28,7 @@ pnpm-debug.log*
 # Python cache
 *__pycache__.*
 *.pyc
+__pycache__/
 
 # Rust build artifacts (cargo runs from each *-rs/ dir via dune rules)
 code/src/json_of_yaml-rs/target/

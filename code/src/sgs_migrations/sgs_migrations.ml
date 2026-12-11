@@ -800,6 +800,8 @@ let migrations =
       ( "add-work-manifest-comment-work-manifest-index",
         run_sql [%blob "./migrations/2026-12-09-add-work-manifest-comment-work-manifest-index.sql"]
       );
+      ( "add-gitlab-comment-tracking",
+        run_sql [%blob "./migrations/2026-07-21-add-gitlab-comment-tracking.sql"] );
     ]
 
 let names = CCList.map fst migrations

@@ -435,18 +435,18 @@ let run_counts config storage =
          tables. *)
       Logs.err (fun m -> m "REPO_TREE_RETENTION : %s" (Pgsql_pool.show_err err));
       Prmths.Counter.inc_one (errors_total ~t:"pgsql_pool");
-      Abb.Future.return None
+      Abbs_fc.none
   | Error (#Pgsql_io.err as err) ->
       Logs.err (fun m -> m "REPO_TREE_RETENTION : %a" Pgsql_io.pp_err err);
       Prmths.Counter.inc_one (errors_total ~t:"pgsql");
-      Abb.Future.return None
+      Abbs_fc.none
   | Error (`Mql_err err) ->
       (* The statement writer failed, a defect of the writer: logged and swallowed, never
          raised. *)
       Logs.err (fun m ->
           m "REPO_TREE_RETENTION : the statement writer failed: %s" (Mql.Ast.show_err err));
       Prmths.Counter.inc_one (errors_total ~t:"mql");
-      Abb.Future.return None
+      Abbs_fc.none
 
 let run config storage =
   let open Abb.Future.Infix_monad in

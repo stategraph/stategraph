@@ -126,13 +126,12 @@ let access_token ~redirect_uri ~code t =
     (decode "/login/oauth/access_token" Wire.Token_response.of_yojson json)
 
 let github_error_message body =
-  match Yojson.Safe.from_string body with
-  | `Assoc _ as json -> (
+  match Json.of_string body with
+  | Ok (`Assoc _ as json) -> (
       match Yojson.Safe.Util.member "message" json with
       | `String message -> message
       | _ -> body)
-  | _ -> body
-  | exception Yojson.Json_error _ -> body
+  | Ok _ | Error _ -> body
 
 let get ~access_token ~api_base path params =
   let open Abb.Future.Infix_monad in

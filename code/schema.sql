@@ -1728,6 +1728,22 @@ CREATE TABLE orchestration.gitlab_users2 (
 
 
 --
+-- Name: gitlab_work_manifest_comments; Type: TABLE; Schema: orchestration; Owner: -
+--
+
+CREATE TABLE orchestration.gitlab_work_manifest_comments (
+    comment_id bigint NOT NULL,
+    work_manifest uuid NOT NULL,
+    dir text NOT NULL,
+    workspace text NOT NULL,
+    pull_number bigint NOT NULL,
+    repository bigint NOT NULL,
+    unified_run_type text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
 -- Name: gitlab_work_manifests; Type: VIEW; Schema: orchestration; Owner: -
 --
 
@@ -3808,6 +3824,14 @@ ALTER TABLE ONLY orchestration.gitlab_users2
 
 
 --
+-- Name: gitlab_work_manifest_comments gitlab_work_manifest_comments_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_work_manifest_comments
+    ADD CONSTRAINT gitlab_work_manifest_comments_pkey PRIMARY KEY (repository, pull_number, dir, workspace, unified_run_type);
+
+
+--
 -- Name: installation_deletions installation_deletions_pkey; Type: CONSTRAINT; Schema: orchestration; Owner: -
 --
 
@@ -4708,6 +4732,13 @@ CREATE INDEX gitlab_pull_requests_sha_idx ON orchestration.gitlab_pull_requests 
 --
 
 CREATE INDEX gitlab_repositories_map_core_id_idx ON orchestration.gitlab_repositories_map USING hash (core_id);
+
+
+--
+-- Name: gitlab_work_manifest_comment_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_work_manifest_comment_idx ON orchestration.gitlab_work_manifest_comments USING btree (comment_id);
 
 
 --
@@ -5983,6 +6014,22 @@ ALTER TABLE ONLY orchestration.gitlab_user_installations2
 
 ALTER TABLE ONLY orchestration.gitlab_users2
     ADD CONSTRAINT gitlab_users2_user_id_fkey FOREIGN KEY (user_id) REFERENCES orchestration.users2(id);
+
+
+--
+-- Name: gitlab_work_manifest_comments gitlab_work_manifest_comments_repository_pull_number_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_work_manifest_comments
+    ADD CONSTRAINT gitlab_work_manifest_comments_repository_pull_number_fkey FOREIGN KEY (repository, pull_number) REFERENCES orchestration.gitlab_pull_requests(repository, pull_number);
+
+
+--
+-- Name: gitlab_work_manifest_comments gitlab_work_manifest_comments_work_manifest_dir_workspace_fkey; Type: FK CONSTRAINT; Schema: orchestration; Owner: -
+--
+
+ALTER TABLE ONLY orchestration.gitlab_work_manifest_comments
+    ADD CONSTRAINT gitlab_work_manifest_comments_work_manifest_dir_workspace_fkey FOREIGN KEY (work_manifest, dir, workspace) REFERENCES orchestration.work_manifest_results(work_manifest, path, workspace);
 
 
 --

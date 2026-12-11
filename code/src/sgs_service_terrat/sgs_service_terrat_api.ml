@@ -21,7 +21,7 @@ let name = "terrat_api"
 let nginx_metrics config =
   match Terrat_config.nginx_status_uri config with
   | Some uri -> Abb.Future.fork (Terrat_nginx_metrics.start uri) |> Abb.Future.map CCOption.return
-  | None -> Abb.Future.return None
+  | None -> Abbs_fc.none
 
 let start mgr =
   let open Abbs_fc.Infix_result_monad in

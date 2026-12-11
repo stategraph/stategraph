@@ -448,8 +448,21 @@ RUN if [ -n "$GIT_SHA" ]; then \
       printf 'let sha = "%s"\n' "$GIT_SHA" > code/src/terrat_build_info/terrat_build_info.ml; \
     fi
 # [[[end]]]
-RUN eval $(opam env) && \
-    make -C code terrat_ee
+# A builder that keeps cache mounts between builds (the release builds on Depot)
+# puts the previous build's _build back here, so dune rebuilds only what
+# changed, as in docker/stategraph/Dockerfile.
+# The mount has its own id because the non-FIPS _build is compiled against another libc and OpenSSL.
+# Bump the id to abandon a corrupted cache.
+ARG DUNE_CACHE_ID=dune-cache-fips-1
+RUN --mount=type=cache,id=${DUNE_CACHE_ID},target=/dune-cache,sharing=locked \
+    if [ -d /dune-cache/_build ]; then \
+      mkdir -p /tmp/mono/_build && \
+      cp -aT /dune-cache/_build /tmp/mono/_build; \
+    fi && \
+    eval $(opam env) && \
+    make -C code terrat_ee && \
+    rm -rf /dune-cache/_build && \
+    cp -aT /tmp/mono/_build /dune-cache/_build
 
 # ---------------------------------------------------------------------------
 # Runtime.

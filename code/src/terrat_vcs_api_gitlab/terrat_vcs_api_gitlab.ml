@@ -637,11 +637,93 @@ let comment_on_pull_request ~request_id client pull_request body =
           m "%s : COMMENT_ON_PULL_REQUEST : %a" request_id Openapic_abb.pp_call_err err);
       Abbs_fc.return_err `Error
 
-let delete_pull_request_comment ~request_id:_ _client _pull_request _comment_id =
-  raise (Failure "nyi")
+let delete_pull_request_comment ~request_id client pull_request comment_id =
+  let module Gl =
+    Gitlabc_projects_merge_requests.DeleteApiV4ProjectsIdMergeRequestsMergeRequestIidNotesNotesId
+  in
+  let run =
+    let open Abbs_fc.Infix_result_monad in
+    call
+      client.Client.client
+      Gl.(
+        make
+          (Parameters.make
+             ~id:(CCInt.to_string @@ Repo.id @@ Terrat_pull_request.repo pull_request)
+             ~merge_request_iid:(Terrat_pull_request.id pull_request)
+             ~note_id:comment_id))
+    >>= fun resp ->
+    match Openapi.Response.value resp with
+    | `OK -> Abb.Future.return (Ok ())
+    | `Not_found -> Abb.Future.return (Error `Not_found)
+  in
+  let open Abb.Future.Infix_monad in
+  run
+  >>= function
+  | Ok () -> Abb.Future.return (Ok ())
+  | Error (#Gl.Responses.t as err) ->
+      Logs.err (fun m ->
+          m "%s : DELETE_COMMENT_ON_PULL_REQUEST : %a" request_id Gl.Responses.pp err);
+      (* Ignore all errors as this can fail for a bunch of reasons and we don't
+         want to block the actual commenting *)
+      Abb.Future.return (Ok ())
+  | Error (#Openapic_abb.call_err as err) ->
+      Logs.err (fun m ->
+          m "%s : DELETE_COMMENT_ON_PULL_REQUEST : %a" request_id Openapic_abb.pp_call_err err);
+      Abb.Future.return (Ok ())
 
-let minimize_pull_request_comment ~request_id:_ _client _pull_request _comment_id =
-  raise (Failure "nyi")
+(* GitLab has no equivalent of GitHub's "minimize comment", so collapse the
+   note instead: replace its body with a closed [<details>] block.
+
+   Unlike GitHub's minimize this does not keep the original output, and the
+   generated client is why.  Reading the note first in order to wrap its body
+   needs [API_Entities_Note], which declares [system], [id] and [project_id] as
+   [string option] where GitLab sends booleans and integers, so decoding a real
+   note fails with a conversion error.  That is what made the first attempt at
+   this silently do nothing while delete worked.
+
+   Collapsing to a marker is therefore what minimize means here, and it is the
+   outcome audit item 05 allows for.  The full output is still in the run page
+   the comment links to and in the GitLab CI log.  Preserving it inline needs
+   the client's note schema fixed first. *)
+let minimize_pull_request_comment ~request_id client pull_request comment_id =
+  let module Gl =
+    Gitlabc_projects_merge_requests.PutApiV4ProjectsIdMergeRequestsMergeRequestIidNotesNotesId
+  in
+  let body =
+    "<details><summary>Outdated output (minimized)</summary>\n\n\
+     This output was superseded by a later run.\n\n\
+     </details>"
+  in
+  let run =
+    let open Abbs_fc.Infix_result_monad in
+    call
+      client.Client.client
+      Gl.(
+        make
+          (Parameters.make
+             ~body
+             ~id:(CCInt.to_string @@ Repo.id @@ Terrat_pull_request.repo pull_request)
+             ~merge_request_iid:(Terrat_pull_request.id pull_request)
+             ~note_id:comment_id))
+    >>= fun resp ->
+    match Openapi.Response.value resp with
+    | `OK -> Abb.Future.return (Ok ())
+    | `Not_found -> Abb.Future.return (Error `Not_found)
+  in
+  let open Abb.Future.Infix_monad in
+  run
+  >>= function
+  | Ok () -> Abb.Future.return (Ok ())
+  | Error (#Gl.Responses.t as err) ->
+      Logs.err (fun m ->
+          m "%s : MINIMIZE_COMMENT_ON_PULL_REQUEST : %a" request_id Gl.Responses.pp err);
+      (* Ignore all errors as this can fail for a bunch of reasons and we don't
+         want to block the actual commenting *)
+      Abb.Future.return (Ok ())
+  | Error (#Openapic_abb.call_err as err) ->
+      Logs.err (fun m ->
+          m "%s : MINIMIZE_COMMENT_ON_PULL_REQUEST : %a" request_id Openapic_abb.pp_call_err err);
+      Abb.Future.return (Ok ())
 
 let fetch_diff ~request_id ~client ~repo merge_request_iid =
   let module Gl =
@@ -733,8 +815,35 @@ let fetch_pull_request ~request_id _account client repo merge_request_iid =
       | "opened", _, _, _ -> Terrat_pull_request.State.Open
       | "merged", _, Some merge_commit_sha, Some merged_at ->
           Terrat_pull_request.State.(Merged { Merged.merged_hash = merge_commit_sha; merged_at })
+      (* A merged merge request without a merge commit sha is not a broken
+         response.  GitLab leaves it null for some merge methods, squash in
+         particular, where the resulting commit is reported elsewhere.  Fall
+         back to the head of the source branch rather than crashing, since the
+         merged hash is only used to identify what was merged. *)
+      | "merged", _, merge_commit_sha, Some merged_at ->
+          Terrat_pull_request.State.(
+            Merged
+              {
+                Merged.merged_hash =
+                  CCOption.get_or ~default:(Ref.to_string branch_ref) merge_commit_sha;
+                merged_at;
+              })
+      (* [merged_at] is not defaultable the way the hash is: it is stored as a timestamptz, and
+         Pgsql_io encodes that as text, so an empty string reaches Postgres verbatim and the insert
+         fails several frames away from here. A merged merge request GitLab reports without a
+         timestamp is treated as closed, which is the same "stop acting on it" outcome as an
+         unrecognised state below. *)
+      | "merged", _, _, None ->
+          Logs.info (fun m -> m "%s : MERGED_WITHOUT_MERGED_AT : %d" request_id merge_request_iid);
+          Terrat_pull_request.State.Closed
       | "closed", _, _, _ -> Terrat_pull_request.State.Closed
-      | _, _, _, _ -> assert false
+      (* "locked" is the remaining state GitLab documents, and it is transient
+         while a merge is in progress.  Treat anything unrecognised as closed:
+         it stops Terrateam acting on the merge request, which is the safe
+         outcome, and it used to raise. *)
+      | state, _, _, _ ->
+          Logs.info (fun m -> m "%s : UNEXPECTED_MERGE_REQUEST_STATE : %s" request_id state);
+          Terrat_pull_request.State.Closed
     in
     let draft = CCOption.get_or ~default:false draft in
     let provisional_merge_ref = None in
@@ -819,9 +928,26 @@ let create_commit_checks ~request_id ~brand client repo ref_ checks =
     let module Glp = Gitlabc_projects_pipelines.GetApiV4ProjectsIdPipelines in
     let module Glpb = Gitlabc_components_api_entities_ci_pipelinebasic in
     let module Tcc = Terrat_commit_check in
-    (* For GitLab, we only care about the terrateam apply status checks.  Status
-       checks do not show the same as in GitHub, so creating the extras is not
-       valuable. *)
+    (* Only the "terrateam apply" check is published, and unlike GitHub this is
+       load bearing rather than a display preference.
+
+       A GitLab commit status is attached to a pipeline, and the pipeline's own
+       status is the aggregate of the statuses attached to it.  Every check
+       below is posted against the merge request's pipeline (see
+       [lookup_mr_pipeline_id]), so publishing a check per dirspace would fold
+       each one into that pipeline's result: a queued or failed plan for a
+       single directory would drive the whole pipeline to pending or failed.
+       That feeds [detailed_merge_status] as [ci_must_pass], so on a project
+       that requires a green pipeline to merge it would block the merge on
+       Terrateam's own bookkeeping, and it would also make the merge request
+       read as broken while a plan is merely in flight.
+
+       GitHub has no equivalent coupling: its checks are independent of one
+       another, which is why the GitHub service publishes them all.
+
+       If per-dirspace visibility is wanted here, it needs its own status
+       grouping rather than the merge request pipeline -- do not simply widen
+       this filter. *)
     let checks =
       CCList.filter (fun { Tcc.title; _ } -> CCString.equal title "terrateam apply") checks
     in
@@ -892,7 +1018,7 @@ let create_commit_checks ~request_id ~brand client repo ref_ checks =
     let module C = Terrat_commit_check in
     let module Body = Gitlabc_components_postapiv4projectsidstatusessha in
     Abbs_fc.List_result.iter
-      ~f:(fun { C.status; title; description; _ } ->
+      ~f:(fun { C.status; title; description; details_url } ->
         let body =
           {
             (* Canonical internally; brand applied at the VCS boundary. *)
@@ -909,7 +1035,10 @@ let create_commit_checks ~request_id ~brand client repo ref_ checks =
               | C.Status.Completed -> `Success
               | C.Status.Failed -> `Failed
               | C.Status.Canceled -> `Canceled);
-            target_url = None;
+            (* GitLab renders this as the link on the status, the same as
+               GitHub's details_url.  It is empty when there is no work manifest
+               to point at, and GitLab rejects an empty string, so send None. *)
+            target_url = (if CCString.is_empty details_url then None else Some details_url);
           }
         in
         Logs.info (fun m ->
@@ -1186,7 +1315,12 @@ let merge_pull_request ~request_id ?(retain_pr_title = false) client pull_reques
   let is_squash = merge_strategy = Ms.Squash in
   let merge_commit_message = None in
   let merge_when_pipeline_succeeds = None in
-  let sha = None in
+  (* GitLab rejects a merge with "SHA must be provided when merging" unless the
+     head of the source branch is passed, so automerge failed outright without
+     it.  Sending it is also the safer behaviour: GitLab refuses the merge if
+     the branch has moved on since, rather than merging something newer than
+     what was planned and approved. *)
+  let sha = Some (Ref.to_string (Terrat_pull_request.branch_ref pull_request)) in
   let should_remove_source_branch = None in
   let skip_merge_train = None in
   let squash = Some is_squash in
@@ -1393,6 +1527,22 @@ let get_org_role ~request_id ~org user client =
       Logs.err (fun m -> m "%s : GET_ORG_ROLE : %a" request_id Openapic_abb.pp_call_err err);
       Abbs_fc.return_err `Error
 
+(* Deliberately a constant rather than a lookup.  The only caller is
+   [Access_control.is_ci_changed], which asks whether a merge request touches
+   the CI configuration so the ci_config_update policy can be applied, and it
+   treats [None] as "the CI config did not change".
+
+   Checking the repository for the file would therefore be a bypass: a merge
+   request that *adds* .gitlab-ci.yml is exactly the case the policy exists to
+   catch, and the file does not yet exist on the branch being compared against,
+   so the lookup would return [None] and the policy would not fire.  Returning
+   the conventional path unconditionally means the diff is always checked
+   against it, which is the safe direction to be wrong in.
+
+   GitLab reads the pipeline definition from .gitlab-ci.yml unless a project
+   overrides ci_config_path.  Honouring that override would be a genuine
+   improvement, but it must be read from the project settings rather than by
+   probing the repository, for the reason above. *)
 let find_workflow_file ~request_id:_ _repo _client = Abbs_fc.return_ok (Some ".gitlab-ci.yml")
 
 let find_known_workflow_file ~request_id:_ _client _repo _ref =

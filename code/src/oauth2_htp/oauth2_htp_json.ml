@@ -1,3 +1,8 @@
+let of_string text =
+  match Yojson.Safe.from_string text with
+  | json -> Ok json
+  | exception Yojson.Json_error msg -> Error msg
+
 let member name = function
   | `Assoc kvs -> Sln_list.String.assoc_opt name kvs
   | `Bool _ | `Float _ | `Int _ | `Intlit _ | `List _ | `Null | `String _ -> None

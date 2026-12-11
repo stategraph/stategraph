@@ -26,20 +26,30 @@ let run config storage tenant body =
                    ~data:"group_id must be a positive integer; name and access_token are required."
                    ctx)
           | `Available -> (
-              Pgsql_pool.with_conn storage ~f:(fun db ->
-                  let open Abbs_fc.Infix_result_monad in
-                  Sgs_tenant.enforce_user user tenant db
-                  >>= fun () ->
-                  Sgs_service_orchestration_gitlab_provision.provision
-                    ~tenant_id:(Sgs_tenant.id tenant)
-                    ~group_id
-                    ~name
-                    ~access_token
-                    db)
+              (let open Abbs_fc.Infix_result_monad in
+               Pgsql_pool.with_conn storage ~f:(fun db -> Sgs_tenant.enforce_user user tenant db)
+               >>= fun () ->
+               Sgs_service_orchestration_gitlab_group_access.verify
+                 ~api_base_url:(Uri.of_string (Sgs_config.gitlab_api_base config))
+                 ~access_token
+                 ~group_id
+               >>= fun proof ->
+               Pgsql_pool.with_conn storage ~f:(fun db ->
+                   Sgs_service_orchestration_gitlab_provision.provision
+                     ~tenant_id:(Sgs_tenant.id tenant)
+                     ~name
+                     ~proof
+                     db))
               >>= function
               | Ok provision ->
                   Logs.info (fun m ->
-                      m "%s : GITLAB_PROVISION_CREATED : group_id=%d" (Brtl_ctx.token ctx) group_id);
+                      m
+                        "%s : %s : group_id=%d"
+                        (Brtl_ctx.token ctx)
+                        (if Sgs_service_orchestration_gitlab_provision.claimed provision then
+                           "GITLAB_PROVISION_CLAIMED"
+                         else "GITLAB_PROVISION_CREATED")
+                        group_id);
                   let body =
                     Yojson.Safe.to_string
                     @@ Sgs_api_components.Gitlab_provision_response.to_yojson
@@ -53,7 +63,19 @@ let run config storage tenant body =
                     (Sgs_eplib.respond_error
                        ~status:`Conflict
                        ~id:"GITLAB_ALREADY_PROVISIONED"
-                       ~data:"This GitLab group already has an installation."
+                       ~data:"This GitLab group is already connected to this tenant."
+                       ctx)
+              | Error `Linked_elsewhere_err ->
+                  Logs.warn (fun m ->
+                      m
+                        "%s : GITLAB_PROVISION_LINKED_ELSEWHERE : group_id=%d"
+                        (Brtl_ctx.token ctx)
+                        group_id);
+                  Abb.Future.return
+                    (Sgs_eplib.respond_error
+                       ~status:`Conflict
+                       ~id:"GITLAB_LINKED_TO_OTHER_TENANT"
+                       ~data:"This GitLab group is connected to another tenant."
                        ctx)
               | Error `Uninstalled_err ->
                   Logs.warn (fun m ->
@@ -67,6 +89,61 @@ let run config storage tenant body =
                        ~id:"GITLAB_INSTALLATION_UNINSTALLED"
                        ~data:
                          "This GitLab group's installation is uninstalled. Restore it to use it."
+                       ctx)
+              | Error `Gitlab_token_rejected_err ->
+                  Logs.warn (fun m ->
+                      m
+                        "%s : GITLAB_PROVISION_TOKEN_REJECTED : group_id=%d"
+                        (Brtl_ctx.token ctx)
+                        group_id);
+                  Abb.Future.return
+                    (Sgs_eplib.respond_error
+                       ~status:`Forbidden
+                       ~id:"GITLAB_TOKEN_REJECTED"
+                       ~data:"GitLab rejected the access token."
+                       ctx)
+              | Error `Gitlab_not_group_member_err ->
+                  Logs.warn (fun m ->
+                      m
+                        "%s : GITLAB_PROVISION_NOT_GROUP_MEMBER : group_id=%d"
+                        (Brtl_ctx.token ctx)
+                        group_id);
+                  Abb.Future.return
+                    (Sgs_eplib.respond_error
+                       ~status:`Forbidden
+                       ~id:"GITLAB_NOT_GROUP_MEMBER"
+                       ~data:
+                         "The user of the access token is not a member of this GitLab group, or \
+                          the group does not exist."
+                       ctx)
+              | Error (`Gitlab_access_level_err access_level) ->
+                  Logs.warn (fun m ->
+                      m
+                        "%s : GITLAB_PROVISION_ACCESS_LEVEL : group_id=%d : access_level=%d"
+                        (Brtl_ctx.token ctx)
+                        group_id
+                        access_level);
+                  Abb.Future.return
+                    (Sgs_eplib.respond_error
+                       ~status:`Forbidden
+                       ~id:"GITLAB_GROUP_ACCESS_INSUFFICIENT"
+                       ~data:
+                         "The user of the access token must have the Maintainer or Owner role in \
+                          this GitLab group."
+                       ctx)
+              | Error (`Gitlab_call_err err) ->
+                  Logs.err (fun m ->
+                      m
+                        "%s : GITLAB_PROVISION_GITLAB_ERROR : group_id=%d : %a"
+                        (Brtl_ctx.token ctx)
+                        group_id
+                        Openapic_abb.pp_call_err
+                        err);
+                  Abb.Future.return
+                    (Sgs_eplib.respond_error
+                       ~status:`Bad_gateway
+                       ~id:"GITLAB_UNAVAILABLE"
+                       ~data:"GitLab did not answer the access check."
                        ctx)
               | Error `Tenant_not_found_err ->
                   Logs.warn (fun m ->

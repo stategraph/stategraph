@@ -11,10 +11,12 @@
   containers
   githubc2
   githubc2_abb
+  gitlabc
   jwt
   logs
   mql_sql
   openapi
+  openapic_abb
   pgsql_io
   pgsql_pool
   sgs_api

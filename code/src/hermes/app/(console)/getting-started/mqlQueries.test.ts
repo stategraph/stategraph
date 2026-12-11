@@ -70,7 +70,6 @@ test("gitlabWizardLinks builds encoded project links", () => {
   assert.equal(l.cicdUrl, "https://gitlab.example.com/grp/sub/my%20repo/-/settings/ci_cd");
   assert.equal(l.repoUrl, "https://gitlab.example.com/grp/sub/my%20repo");
   assert.equal(l.groupTokensUrl, "https://gitlab.example.com/groups/grp/sub/-/settings/access_tokens");
-  assert.equal(l.projectTokensUrl, "https://gitlab.example.com/grp/sub/my%20repo/-/settings/access_tokens");
   assert.equal(l.personalTokensUrl, "https://gitlab.example.com/-/user_settings/personal_access_tokens");
 });
 

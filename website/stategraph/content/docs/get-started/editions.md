@@ -56,7 +56,7 @@ Besides its Yes rows in the matrix, Open Source includes:
 
 ### What happens past 3 active users
 
-Each GitHub or GitLab installation allows up to 3 active users per month.
+Each GitHub or GitLab installation allows up to 3 active users per month. Open Source comes with support in the community Slack, and the limit keeps that support open to small teams. Larger teams move to [Pro](/pricing), which has no user limit.
 
 - The first 3 users who run a plan or apply in a calendar month keep working all month.
 - For other users, the plan or apply does not run. Orchestration posts an **Open Source Tier Limit Reached** comment on the pull request that lists the active users of the month.
