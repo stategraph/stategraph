@@ -114,10 +114,9 @@ After the restart, a tenant admin opens **Get Started → Set up your first repo
 1. Enter the GitLab URL, the group path as it shows in URLs, and the numeric group ID (under the group name, or **Copy group ID** in the group menu).
 2. Check the group ID yourself. The wizard does not check it, and a wrong ID gives an installation that never receives webhooks.
 3. Enter the project path under the group.
-4. Create an access token with the `api` scope, and enter it. Group and project tokens need at least the Developer role.
+4. Create an access token with the `api` scope, and enter it. The user of the token must have the Maintainer or Owner role in the group, or the connection is refused.
 
 - Group access token: the narrowest choice, not tied to a person. GitLab Premium or Ultimate on gitlab.com, any tier on self-managed GitLab.
-- Project access token: one project.
 - Personal access token: any plan, but it stops working if you lose access to the group. Use the classic form, so that you can grant `api`.
 
 Stategraph stores the token write-only. Merge request comments and pipelines for the group run as the user of the token.

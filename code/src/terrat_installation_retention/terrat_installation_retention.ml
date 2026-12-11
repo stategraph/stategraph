@@ -135,7 +135,7 @@ let update_schedule provider storage retention =
       log_err
         (Printf.sprintf "INSTALLATION_RETENTION : SCHEDULE : provider=%s" (provider_name provider))
         err;
-      Abb.Future.return None
+      Abbs_fc.none
 
 (* One deletion: lock the installation while its deletion is still due, delete its rows, and record
    the deletion.  [Ok None]: the deletion was no longer due. *)
@@ -237,11 +237,11 @@ let run_counts provider config storage =
   let open Abb.Future.Infix_monad in
   let retention = Terrat_config.installation_retention config in
   match R.mode retention with
-  | R.Off -> Abb.Future.return None
+  | R.Off -> Abbs_fc.none
   | (R.Schedule | R.Delete) as mode -> (
       update_schedule provider storage retention
       >>= function
-      | None -> Abb.Future.return None
+      | None -> Abbs_fc.none
       | Some (scheduled, unscheduled) ->
           (match mode with
             | R.Delete -> delete_due provider storage

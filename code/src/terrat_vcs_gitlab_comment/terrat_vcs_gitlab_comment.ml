@@ -6,6 +6,76 @@ let src = Logs.Src.create "vcs_gitlab_comment"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 
+module Sql = struct
+  let select_comment_id_sql = Mql_sql.read [%blob "sql/select_comment_id.sql"]
+
+  let select_comment_id =
+    Pgsql_io.Typed_sql.(
+      sql
+      //
+      (* comment_id *)
+      Ret.bigint
+      /^ select_comment_id_sql
+      /% Var.uuid "work_manifest"
+      /% Var.text "dir"
+      /% Var.text "workspace")
+
+  let select_comment_elements_sql = Mql_sql.read [%blob "sql/select_comment_elements.sql"]
+
+  let select_comment_elements =
+    Pgsql_io.Typed_sql.(
+      sql
+      //
+      (* work_manifest_id *)
+      Ret.uuid
+      //
+      (* comment.dir *)
+      Ret.text
+      //
+      (* comment.workspace *)
+      Ret.text
+      //
+      (* work_manifest.run_type *)
+      Ret.text
+      //
+      (* steps.ignore_errors *)
+      Ret.boolean
+      //
+      (* steps.payload *)
+      Ret.u
+        Ret.json
+        CCFun.(Terrat_api_components_workflow_step_output.Payload.of_yojson %> CCOption.of_result)
+      //
+      (* steps.scope *)
+      Ret.u
+        Ret.json
+        CCFun.(Terrat_api_components_workflow_step_output_scope.of_yojson %> CCOption.of_result)
+      //
+      (* steps.success *)
+      Ret.boolean
+      //
+      (* steps.step *)
+      Ret.text
+      /^ select_comment_elements_sql
+      /% Var.bigint "comment_id"
+      /% Var.uuid "work_manifest")
+
+  let upsert_gitlab_work_manifest_comment_sql =
+    Mql_sql.read [%blob "sql/upsert_gitlab_work_manifest_comment.sql"]
+
+  let upsert_gitlab_work_manifest_comment =
+    Pgsql_io.Typed_sql.(
+      sql
+      //
+      (* comment_id *)
+      Ret.bigint
+      /^ upsert_gitlab_work_manifest_comment_sql
+      /% Var.bigint "comment_id"
+      /% Var.uuid "work_manifest"
+      /% Var.text "dir"
+      /% Var.text "workspace")
+end
+
 module S = struct
   type t = {
     account_status : Terrat_vcs_provider2.Account_status.t;
@@ -34,6 +104,7 @@ module S = struct
     dirspace : Terrat_dirspace.t;
     steps : Terrat_api_components_workflow_step_output.t list;
     strategy : Terrat_vcs_comment.Strategy.t;
+    work_manifest_id : Uuidm.t;
   }
   [@@deriving show]
 
@@ -51,25 +122,138 @@ module S = struct
     type t = bool * bool * Terrat_dirspace.t [@@deriving ord]
   end
 
-  let create_el _t dirspace steps =
-    (* TODO: Once proper tables for GitLab exist, replace this function
-       with a similar implementation that is used in GITLAB *)
+  let create_el t ~work_manifest_id dirspace steps =
     let module St = Terrat_vcs_comment.Strategy in
-    let compact = false in
-    let strategy = St.Append in
-    Some { dirspace; steps; strategy; compact }
+    let module Cm3 = Terrat_change_match3 in
+    let module N = Terrat_base_repo_config_v1.Notifications in
+    let from_base_repo_policy_strategy st =
+      match st with
+      | N.Policy.Strategy.Append -> St.Append
+      | N.Policy.Strategy.Minimize -> St.Minimize
+      | N.Policy.Strategy.Delete -> St.Delete
+    in
+    let notification = Terrat_base_repo_config_v1.notifications t.repo_config in
+    let policies = notification.N.policies in
+    match Cm3.of_dirspace t.synthesized_config dirspace with
+    | Some config ->
+        let strategy =
+          match
+            CCList.find_opt
+              (fun p -> Cm3.match_tag_query ~tag_query:p.N.Policy.tag_query config)
+              policies
+          with
+          | Some { N.Policy.comment_strategy; _ } -> from_base_repo_policy_strategy comment_strategy
+          | None -> Terrat_vcs_comment.Strategy.Minimize
+        in
+        let compact = false in
+        Some { work_manifest_id; dirspace; steps; strategy; compact }
+    | _ -> None
 
-  let query_comment_id _t _el = raise (Failure "nyi")
-  let query_els_for_comment_id _t _cid = raise (Failure "nyi")
-  let upsert_comment_id _t _els _cid = Abbs_fc.return_ok ()
-  let delete_comment _t _comment_id = raise (Failure "nyi")
-  let minimize_comment _t _comment_id = raise (Failure "nyi")
+  let query_comment_id t el =
+    let open Abb.Future.Infix_monad in
+    let work_manifest_id = t.work_manifest.Terrat_work_manifest3.id in
+    let { Terrat_dirspace.dir; workspace } = el.dirspace in
+    Pgsql_io.Prepared_stmt.fetch
+      t.db
+      Sql.select_comment_id
+      ~f:CCFun.id
+      work_manifest_id
+      dir
+      workspace
+    >>= function
+    | Ok r ->
+        Abb.Future.return
+          (Ok
+             (CCOption.of_list r
+             |> CCOption.flat_map CCFun.(Int64.to_string %> Api.Comment.Id.of_string)))
+    | Error (#Pgsql_io.err as err) ->
+        Logs.err (fun m -> m "%s : ERROR : %a" t.request_id Pgsql_io.pp_err err);
+        Abb.Future.return (Error `Error)
+
+  let query_els_for_comment_id t comment_id =
+    let open Abb.Future.Infix_monad in
+    let module D = Terrat_api_components_workflow_step_output_scope_dirspace in
+    let module Step = Terrat_api_components_workflow_step_output in
+    let module Scope = Terrat_api_components_workflow_step_output_scope in
+    let cid = Api.Comment.Id.to_string comment_id |> Int64.of_string in
+    let current_work_manifest = t.work_manifest.Terrat_work_manifest3.id in
+    let module By_scope = Terrat_data.Group_by (struct
+      type t = Uuidm.t * string * Step.t
+      type key = Uuidm.t * string * Terrat_dirspace.t [@@deriving ord]
+
+      let key (work_manifest_id, run_type, step) =
+        match step.Step.scope with
+        | Scope.Workflow_step_output_scope_dirspace { D.dir; workspace; _ } ->
+            let dirspace = { Terrat_dirspace.dir; workspace } in
+            (work_manifest_id, run_type, dirspace)
+        | _ -> assert false
+
+      let compare = compare_key
+    end) in
+    Pgsql_io.Prepared_stmt.fetch
+      t.db
+      Sql.select_comment_elements
+      ~f:(fun wmid _ _ run_type ignore_errors payload scope success step ->
+        (wmid, run_type, { Step.ignore_errors; payload; scope; step; success }))
+      cid
+      current_work_manifest
+    >>= function
+    | Ok elements ->
+        let groups = By_scope.group elements in
+        let split =
+          CCList.map
+            (fun ((wid, run_type, d), v) -> (wid, run_type, d, CCList.map (fun (_, _, s) -> s) v))
+            groups
+        in
+        let els =
+          CCList.filter_map
+            (fun (work_manifest_id, _, dirspace, steps) ->
+              create_el t ~work_manifest_id dirspace steps)
+            split
+        in
+        Abb.Future.return (Ok els)
+    | Error (#Pgsql_io.err as err) ->
+        Logs.err (fun m -> m "%s : ERROR : %a" t.request_id Pgsql_io.pp_err err);
+        Abb.Future.return (Error `Error)
+
+  let upsert_comment_id t els comment_id =
+    let open Abb.Future.Infix_monad in
+    let cid = Api.Comment.Id.to_string comment_id |> Int64.of_string in
+    Abbs_fc.List_result.map
+      ~f:(fun el ->
+        let { Terrat_dirspace.dir; workspace } = el.dirspace in
+        Pgsql_io.Prepared_stmt.fetch
+          t.db
+          Sql.upsert_gitlab_work_manifest_comment
+          ~f:(fun _ -> ())
+          cid
+          el.work_manifest_id
+          dir
+          workspace)
+      els
+    >>= function
+    | Ok _ -> Abb.Future.return (Ok ())
+    | Error (#Pgsql_io.err as err) ->
+        Logs.err (fun m -> m "%s : ERROR : %a" t.request_id Pgsql_io.pp_err err);
+        Abb.Future.return (Error `Error)
+
+  let delete_comment t comment_id =
+    let request_id = t.request_id in
+    Terrat_vcs_api.collapse_call_err (fun () ->
+        Api.delete_pull_request_comment ~request_id t.client t.pull_request comment_id)
+
+  let minimize_comment t comment_id =
+    let request_id = t.request_id in
+    Terrat_vcs_api.collapse_call_err (fun () ->
+        Api.minimize_pull_request_comment ~request_id t.client t.pull_request comment_id)
 
   let pull_request_ref t =
     Some (Api.Pull_request.repo t.pull_request, Api.Pull_request.id t.pull_request)
 
-  (* GitLab has no Console run pages and does not yet track a per-dirspace
-     work manifest id, so there are no per-dirspace run links. *)
+  (* FIXME(gitlab-dirspace-run-urls): not implemented yet, so the comment carries no per-dirspace
+     deep links. Neither thing that used to block it still does: [Ui.run_url] returns [Some] for
+     GitLab as of this change, and [el] carries [work_manifest_id]. GitHub does it in
+     [Terrat_vcs_github_comment.dirspace_run_urls]. *)
   let dirspace_run_urls _t _els = []
 
   let summary_enabled t =
@@ -171,9 +355,7 @@ module S = struct
 
   let rendered_length rendered = rendered.length
   let dirspace el = el.dirspace
-
-  (* TODO: Remove this once proper GitLab migrations are also merged *)
-  let strategy _el = Terrat_vcs_comment.Strategy.Append
+  let strategy el = el.strategy
   let compact el = { el with compact = true }
 
   let compare_el el1 el2 =

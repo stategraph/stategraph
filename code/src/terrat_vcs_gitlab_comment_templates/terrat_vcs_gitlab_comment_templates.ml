@@ -271,7 +271,3 @@ module Tmpl = struct
   let repo_config_err_workflows_missing_plan_step_err =
     jinja [%blob "tmpl/repo_config_err_workflows_missing_plan_step_err.tmpl"]
 end
-
-module Ui = struct
-  let work_manifest_url _config _account = raise (Failure "nyi")
-end

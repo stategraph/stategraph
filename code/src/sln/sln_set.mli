@@ -7,3 +7,5 @@ module String : sig
   val show : t -> string
   val dedup_list : string list -> string list
 end
+
+module Uuidm : CCSet.S with type elt = Uuidm.t

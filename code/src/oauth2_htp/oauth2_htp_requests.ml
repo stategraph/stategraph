@@ -19,9 +19,7 @@ module Result = struct
   (* Only unmarshal the body if the response was successful. *)
   let unmarshal t =
     match status_code t with
-    | 200 -> (
-        try Ok (Yojson.Safe.from_string t.body)
-        with Yojson.Json_error msg -> Error (`Json_err msg))
+    | 200 -> CCResult.map_err (fun msg -> `Json_err msg) (Oauth2_htp_json.of_string t.body)
     | code -> Error (`Unexpected_status (code, t.body))
 end
 

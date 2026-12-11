@@ -1,3 +1,16 @@
+module Changes = struct
+  module Target_branch = struct
+    type t = {
+      current : string option; [@default None]
+      previous : string option; [@default None]
+    }
+    [@@deriving yojson { strict = false; meta = true }, make, show, eq]
+  end
+
+  type t = { target_branch : Target_branch.t option [@default None] }
+  [@@deriving yojson { strict = false; meta = true }, make, show, eq]
+end
+
 module Event_type = struct
   let t_of_yojson = function
     | `String "merge_request" -> Ok `Merge_request
@@ -54,6 +67,7 @@ module Object_attributes = struct
     action : Action.t;
     id : int;
     iid : int;
+    oldrev : string option; [@default None]
   }
   [@@deriving yojson { strict = false; meta = true }, make, show, eq]
 end
@@ -71,6 +85,7 @@ module Object_kind = struct
 end
 
 type t = {
+  changes : Changes.t option; [@default None]
   event_type : Event_type.t;
   object_attributes : Object_attributes.t;
   object_kind : Object_kind.t;

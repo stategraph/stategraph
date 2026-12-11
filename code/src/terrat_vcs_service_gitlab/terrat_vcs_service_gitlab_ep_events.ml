@@ -246,7 +246,8 @@ module Make (P : Terrat_vcs_provider2_gitlab.S) = struct
         {
           Mre.project = { Pr.id = repo_id; path_with_namespace; _ };
           user = { User.username; _ };
-          object_attributes = { Mreoa.action; iid = pull_request_id; _ };
+          object_attributes = { Mreoa.action; iid = pull_request_id; oldrev; _ };
+          changes;
           _;
         } -> (
         with_repo request_id storage installation_id repo_id path_with_namespace
@@ -274,7 +275,13 @@ module Make (P : Terrat_vcs_provider2_gitlab.S) = struct
               ~pull_request_id
               ~user
               Evaluator2.Pull_request_event.Open
-        | `Update ->
+        (* GitLab sends [update] for every change to a merge request, including the one that
+           accompanies a close.  Only new commits ([oldrev] is set) and a new target branch change
+           what there is to plan. *)
+        | `Update
+          when CCOption.is_some oldrev
+               || CCOption.is_some
+                    (CCOption.flat_map (fun c -> c.Mre.Changes.target_branch) changes) ->
             Logs.info (fun m ->
                 m
                   "%s : PULL_REQUEST_EVENT : SYNC : owner=%s : repo=%s : pull_number=%d : sender=%s"
@@ -293,6 +300,9 @@ module Make (P : Terrat_vcs_provider2_gitlab.S) = struct
               ~pull_request_id
               ~user
               Evaluator2.Pull_request_event.Sync
+        | `Update ->
+            Logs.debug (fun m -> m "%s : NOOP : MERGE_REQUEST_UPDATE" request_id);
+            Abbs_fc.return_ok ()
         | `Merge | `Close ->
             Logs.info (fun m ->
                 m

@@ -51,7 +51,10 @@ import {
   gitlabWizardLinks,
   isValidGroupId,
 } from "./mqlQueries";
-import { gitlabProvisionErrorMessage } from "./gitlabProvisionErrors";
+import {
+  gitlabProvisionConflictInTenant,
+  gitlabProvisionErrorMessage,
+} from "./gitlabProvisionErrors";
 import { gitlabRotateErrorMessage } from "@/lib/api/gitlabRotateErrors";
 import {
   CredentialsStep,
@@ -195,7 +198,7 @@ export function ConnectGitlab({
   const webhookUrl = `${getApiBase()}/api/v1/gitlab/events`;
   const base = gitlabBaseUrl(gitlabUrl) ?? "https://gitlab.com";
   const gitlabDotCom = base.toLowerCase() === "https://gitlab.com";
-  const { hooksUrl, cicdUrl, repoUrl, groupTokensUrl, projectTokensUrl, personalTokensUrl } =
+  const { hooksUrl, cicdUrl, repoUrl, groupTokensUrl, personalTokensUrl } =
     gitlabWizardLinks(base, groupName.trim(), project.trim());
 
   const advance = (from: Step, to: Step): void => {
@@ -277,9 +280,11 @@ export function ConnectGitlab({
     } catch (e) {
       // 409 is the already-provisioned answer: offer same-tenant rotation or,
       // for the example fork, another group, since this console cannot read the
-      // existing installation's webhook secret back.
+      // existing installation's webhook secret back. A group connected to
+      // another tenant gets neither rotation nor resume.
       const alreadyProvisioned = (e as { status?: number } | null)?.status === 409;
-      if (alreadyProvisioned) setConflict(true);
+      if (alreadyProvisioned && (demoSelected || gitlabProvisionConflictInTenant(e)))
+        setConflict(true);
       setError(
         alreadyProvisioned && demoSelected
           ? `${COPY.repo.demo.gitlabExistingGroup} ${COPY.repo.demo.gitlabChooseGroup}`
@@ -345,7 +350,7 @@ export function ConnectGitlab({
         // Rotation would 404 as well, so neither offer applies.
         setConflict(false);
         setError(
-          "This GitLab group's installation is not linked to this tenant, so there is no setup here to continue or rotate. Linking it to this tenant needs an instance admin.",
+          "This GitLab group's installation is not linked to this tenant, so there is no setup here to continue or rotate. Submit the token again to connect it to this tenant.",
         );
         return;
       }
@@ -701,13 +706,6 @@ export function ConnectGitlab({
               linkLabel="Open group access tokens"
             />
             <TokenChoice
-              title="Project access token"
-              badge="GitLab Premium or Ultimate"
-              body="Scoped to a single project. Use only if you are connecting one repository. Available on any tier for self-managed GitLab."
-              link={projectTokensUrl}
-              linkLabel="Open project access tokens"
-            />
-            <TokenChoice
               title="Personal access token"
               suffix="(fallback)"
               body="Works on any plan, but tied to your user account. If you lose access to the group, Stategraph loses access too. Use the classic form so you can grant the api scope; fine-grained tokens have no equivalent yet."
@@ -715,9 +713,9 @@ export function ConnectGitlab({
               linkLabel="Open personal access tokens"
             />
             <div className="border-t border-[var(--sg-border)] pt-3 text-xs text-[var(--sg-text-muted)]">
-              Whichever you pick, the token needs the <strong>api</strong> scope. Group and project
-              tokens also need at least the <strong>Developer</strong> role. Personal tokens have no
-              role selector.
+              The token needs the <strong>api</strong> scope. A group access token needs the{" "}
+              <strong>Maintainer</strong> or <strong>Owner</strong> role. A personal access token
+              works when its user is a Maintainer or Owner of the group.
             </div>
             <div className="space-y-1.5">
               <label htmlFor="gitlab-access-token" className="text-sm text-[var(--sg-text)] block">

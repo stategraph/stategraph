@@ -62,11 +62,11 @@ module Cookie = struct
         | Ok r -> Abb.Future.return r
         | Error `Pgsql_pool_error ->
             Logs.err (fun m -> m "Pool error");
-            Abb.Future.return None
+            Abbs_fc.none
         | Error (#Pgsql_io.err as err) ->
             Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
-            Abb.Future.return None)
-    | None -> Abb.Future.return None
+            Abbs_fc.none)
+    | None -> Abbs_fc.none
 
   let store storage id_opt user ctx =
     match id_opt with
@@ -136,19 +136,19 @@ module Bearer = struct
                   ~f:CCFun.id
                   access_token_id)
             >>= function
-            | Ok [] -> Abb.Future.return None
-            | Ok (_ :: _) -> Abb.Future.return (Some user)
+            | Ok [] -> Abbs_fc.none
+            | Ok (_ :: _) -> Abbs_fc.return_some user
             | Error (#Pgsql_io.err as err) ->
                 Logs.err (fun m -> m "%a" Pgsql_io.pp_err err);
-                Abb.Future.return None
+                Abbs_fc.none
             | Error (#Pgsql_pool.err as err) ->
                 Logs.err (fun m -> m "%a" Pgsql_pool.pp_err err);
-                Abb.Future.return None)
-        | None -> Abb.Future.return (Some user))
-    | Error (`Expired_token_err _) -> Abb.Future.return None
+                Abbs_fc.none)
+        | None -> Abbs_fc.return_some user)
+    | Error (`Expired_token_err _) -> Abbs_fc.none
     | Error (#Terrat_user.Token.of_token_err as err) ->
         Logs.err (fun m -> m "%a" Terrat_user.Token.pp_of_token_err err);
-        Abb.Future.return None
+        Abbs_fc.none
 
   let store _storage _keys _ = raise (Failure "nyi")
 end

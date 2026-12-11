@@ -418,13 +418,36 @@ module Provision_gitlab_installation = struct
     module Unauthorized = struct end
 
     module Forbidden = struct
-      type t = Sgs_capability_denied_response.t
-      [@@deriving yojson { strict = false; meta = false }, show, eq]
+      type t =
+        | Sgs_capability_denied_response of Sgs_capability_denied_response.t
+        | Error_response of Sgs_api_components.Error_response.t
+      [@@deriving show, eq]
+
+      let of_yojson =
+        Json_schema.one_of
+          (let open CCResult in
+           [
+             (fun v ->
+               map
+                 (fun v -> Sgs_capability_denied_response v)
+                 (Sgs_capability_denied_response.of_yojson v));
+             (fun v ->
+               map (fun v -> Error_response v) (Sgs_api_components.Error_response.of_yojson v));
+           ])
+
+      let to_yojson = function
+        | Sgs_capability_denied_response v -> Sgs_capability_denied_response.to_yojson v
+        | Error_response v -> Sgs_api_components.Error_response.to_yojson v
     end
 
     module Not_found = struct end
 
     module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Bad_gateway = struct
       type t = Sgs_api_components.Error_response.t
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
@@ -441,6 +464,7 @@ module Provision_gitlab_installation = struct
       | `Forbidden of Forbidden.t
       | `Not_found
       | `Conflict of Conflict.t
+      | `Bad_gateway of Bad_gateway.t
       | `Service_unavailable of Service_unavailable.t
       ]
     [@@deriving show, eq]
@@ -453,6 +477,7 @@ module Provision_gitlab_installation = struct
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
         ("404", fun _ -> Ok `Not_found);
         ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+        ("502", Openapi.of_json_body (fun v -> `Bad_gateway v) Bad_gateway.of_yojson);
         ("503", Openapi.of_json_body (fun v -> `Service_unavailable v) Service_unavailable.of_yojson);
       ]
   end

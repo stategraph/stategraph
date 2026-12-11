@@ -372,13 +372,15 @@ Orchestration is not enabled on this server, so GitLab groups cannot be connecte
 **Causes**:
 
 1. The error above (HTTP `503`): on a self-hosted deployment, Orchestration is off (the server answers `Orchestration is not enabled on this server.`).
-2. `This GitLab group already has an installation.` (HTTP `409`): the group is already connected.
-3. The wizard shows **Tenant admin required**: only a tenant admin can connect a group.
+2. `This GitLab group is already connected to this tenant.` (HTTP `409`).
+3. `This GitLab group is connected to another tenant.` (HTTP `409`).
+4. The wizard shows **Tenant admin required**: only a tenant admin can connect a group.
 
 **Solutions**:
 
 - Check that Orchestration is on: it is unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`. Remove that setting, as [Turn Orchestration off](/docs/admin/self-hosting/orchestration#turn-orchestration-off) shows for each deployment, and restart the server.
-- For a connected group, continue its setup, or rotate its credentials in the wizard.
+- For a group connected to this tenant, continue its setup, or rotate its credentials in the wizard.
+- For a group connected to another tenant, ask an instance admin to move it to this tenant.
 - Ask a tenant admin to connect the group.
 
 ### GitLab webhook test fails or the installation stays pending

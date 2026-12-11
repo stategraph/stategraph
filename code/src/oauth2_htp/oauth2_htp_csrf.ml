@@ -41,11 +41,7 @@ let load ~now ~secret req =
       | Some (encrypted, _) -> (
           Enc.decrypt ~secret encrypted
           >>= fun payload ->
-          match
-            CCResult.flat_map
-              Payload.of_yojson
-              (try Ok (Yojson.Safe.from_string payload) with Yojson.Json_error msg -> Error msg)
-          with
+          match CCResult.flat_map Payload.of_yojson (Oauth2_htp_json.of_string payload) with
           | Ok { Payload.s } -> Ok { state = s }
           | Error msg -> Error (`Malformed_cookie msg)))
 

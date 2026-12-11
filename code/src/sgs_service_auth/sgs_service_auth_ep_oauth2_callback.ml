@@ -212,6 +212,26 @@ let find_or_create_user
           Logs.err (fun m -> m "%s : Failed to create user for %s" token email);
           Abbs_fc.return_err `User_create_failed)
 
+(* Recompute-and-persist the effective capabilities of a sign-in: the user's manual baseline unioned
+   with the grants of every group rule matching their IdP groups. Login is the sole recompute point
+   for the [capability_trie] column, which the login session reads at each request. When the groups
+   could not be read, the user keeps the capabilities of their last sign-in. *)
+let sign_in_capabilities ~token ~email session user db =
+  let open Fc.Infix_result_monad in
+  match session.Oauth2_htp_session.groups with
+  | Some groups ->
+      Sgs_caps_rules.list_alive db
+      >>= fun rules ->
+      let group_caps = Sgs_caps_rules.eval rules ~groups in
+      Sgs_user.recompute_login_capabilities ~group_caps db (Sgs_user.id user)
+  | None ->
+      Logs.warn (fun m ->
+          m
+            "%s : OAUTH2_GROUPS_UNKNOWN : %s keeps the capabilities of their last sign-in"
+            token
+            email);
+      Abbs_fc.return_ok (Sgs_user.capabilities user)
+
 (* In hosted (Communism) mode a sign-up and a login are the same OAuth action,
    so the only authoritative "brand-new account" signal is the user INSERT in
    find_or_create_user. Tag the post-login redirect with sg_signup=1 on first
@@ -305,7 +325,7 @@ module Make (Cloud : Sgs_cloud.S) = struct
                       Logs.warn (fun m -> m "%s : UNSAFE_REDIRECT : %s" token rd);
                       "/"
                 in
-                let { Oauth2_htp_session.email; user; groups; avatar_url; access_token = _ } =
+                let { Oauth2_htp_session.email; user; groups = _; avatar_url; access_token = _ } =
                   session
                 in
                 let external_id = if CCString.is_empty user then email else user in
@@ -342,26 +362,7 @@ module Make (Cloud : Sgs_cloud.S) = struct
                         Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
                         >>| fun user -> (user, is_new))
                     >>= fun (user, is_new) ->
-                    (* Recompute-and-persist the effective capabilities before minting the session: the
-                       user's manual baseline unioned with the grants of every group rule matching
-                       their IdP [groups]. Login is the sole recompute point for the
-                       [capability_trie] column, which the session below reads at each request. When
-                       the groups could not be read, the user keeps the capabilities of their last
-                       sign-in. *)
-                    (match groups with
-                      | Some groups ->
-                          Sgs_caps_rules.list_alive db
-                          >>= fun rules ->
-                          let group_caps = Sgs_caps_rules.eval rules ~groups in
-                          Sgs_user.recompute_login_capabilities ~group_caps db (Sgs_user.id user)
-                      | None ->
-                          Logs.warn (fun m ->
-                              m
-                                "%s : OAUTH2_GROUPS_UNKNOWN : %s keeps the capabilities of their \
-                                 last sign-in"
-                                token
-                                email);
-                          Abbs_fc.return_ok (Sgs_user.capabilities user))
+                    sign_in_capabilities ~token ~email session user db
                     >>= fun capabilities ->
                     (* DB-backed login session. It may do what the user row allows at each request,
                        so a later capability change reaches it without a new sign-in. [capabilities]

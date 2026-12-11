@@ -185,10 +185,10 @@ let token_for_scope ~endpoints ~client_email ~private_key_pem ~admin_email ~now 
 (* The first of [possible_scopes] the credentials are authorized for. *)
 let admin_token ~endpoints ~now group =
   let { Group.service_account_json; admin_email; groups = _ } = group in
-  match Yojson.Safe.from_string service_account_json with
-  | exception Yojson.Json_error msg ->
+  match Oauth2_htp_json.of_string service_account_json with
+  | Error msg ->
       Abb.Future.return (Error (`Provider_err ("can't read Google service account key: " ^ msg)))
-  | creds -> (
+  | Ok creds -> (
       match decode "the service account key" Service_account.of_yojson creds with
       | Ok { Service_account.client_email; private_key = private_key_pem } ->
           let open Abb.Future.Infix_monad in
@@ -296,7 +296,7 @@ let groups_of ~endpoints ~now group email =
       >>= function
       | Error (`Provider_err msg) ->
           Logs.err (fun m -> m "Failed to get user groups for %s: %s" email msg);
-          Abb.Future.return None
+          Abbs_fc.none
       | Ok access_token -> (
           user_groups ~endpoints ~access_token email
           >>| function
@@ -309,7 +309,7 @@ let groups_of ~endpoints ~now group email =
       >>= function
       | Error (`Provider_err msg) ->
           Logs.err (fun m -> m "unable to build the google admin service: %s" msg);
-          Abb.Future.return (Some [])
+          Abbs_fc.return_some []
       | Ok access_token ->
           Abbs_fc.List.filter
             ~f:(fun group -> user_in_group ~endpoints ~access_token group email)

@@ -388,18 +388,18 @@ let load_session storage keys token =
   match Session.verify_token ~verifiers:(Session.verifiers keys) token with
   | Error (`Malformed_err | `Bad_signature_err) ->
       Logs.debug (fun m -> m "Not a stategraph token: no session");
-      Abb.Future.return None
+      Abbs_fc.none
   | Ok payload -> (
       Pgsql_pool.with_conn storage ~f:(fun db -> Session.of_payload ~token db payload)
       >>= function
-      | Ok session -> Abb.Future.return (Some session)
-      | Error (`User_not_found_err _) -> Abb.Future.return None
+      | Ok session -> Abbs_fc.return_some session
+      | Error (`User_not_found_err _) -> Abbs_fc.none
       | Error (#Session.of_token_err as err) ->
           Logs.err (fun m -> m "%a" Session.pp_of_token_err err);
-          Abb.Future.return None
+          Abbs_fc.none
       | Error (#Pgsql_pool.err as err) ->
           Logs.err (fun m -> m "%a" Pgsql_pool.pp_err err);
-          Abb.Future.return None)
+          Abbs_fc.none)
 
 module Cookie = struct
   let cookie_name = "session"

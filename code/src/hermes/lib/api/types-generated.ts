@@ -8994,6 +8994,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created: a new installation for the group, or the group's existing installation, linked to no tenant until now, linked to this tenant with the new access token and a new webhook secret. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -9016,12 +9017,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The caller lacks tenant admin, is not a member of the tenant (TENANT_MEMBERSHIP_REQUIRED), or GitLab does not confirm that the access token administers the group: GitLab rejected the token (GITLAB_TOKEN_REJECTED), the user of the token is not a member of the group (GITLAB_NOT_GROUP_MEMBER), or that user has a role below Maintainer in the group (GITLAB_GROUP_ACCESS_INSUFFICIENT). Nothing is provisioned. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["response"];
+                    "application/json": components["schemas"]["response"] | components["schemas"]["error-response"];
                 };
             };
             404: {
@@ -9030,7 +9032,17 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The group's installation is already linked to this tenant (GITLAB_ALREADY_PROVISIONED), is linked to this tenant and uninstalled (GITLAB_INSTALLATION_UNINSTALLED), or is linked to another tenant (GITLAB_LINKED_TO_OTHER_TENANT). Nothing is provisioned. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            /** @description GitLab could not be reached or gave an unexpected answer to the access check (GITLAB_UNAVAILABLE). Nothing is provisioned. */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

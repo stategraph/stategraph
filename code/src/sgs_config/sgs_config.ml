@@ -128,6 +128,8 @@ type t = {
      set. *)
   github_api_base : string;
   github_web_base : string;
+  (* GITLAB_API_BASE_URL: the root URL of the GitLab instance, gitlab.com unless set. *)
+  gitlab_api_base : string;
   (* STATEGRAPH_LICENSE_KEY: opaque self-hosted license key, validated at use-site. *)
   license_key : string option;
   ui_base : string;
@@ -467,6 +469,7 @@ let create ?(github_app_managed = false) () =
      chain rather than as "not configured" up front. *)
   let github_api_base = env_str_default "GITHUB_API_BASE_URL" ~default:"https://api.github.com" in
   let github_web_base = env_str_default "GITHUB_WEB_BASE_URL" ~default:"https://github.com" in
+  let gitlab_api_base = env_str_default "GITLAB_API_BASE_URL" ~default:"https://gitlab.com" in
   let github_app_id = env_str_opt "GITHUB_APP_ID" in
   let github_oauth =
     match (env_str_opt "GITHUB_APP_CLIENT_ID", env_str_opt "GITHUB_APP_CLIENT_SECRET") with
@@ -529,6 +532,7 @@ let create ?(github_app_managed = false) () =
       github_app_managed;
       github_api_base;
       github_web_base;
+      gitlab_api_base;
       magic_link_secret;
       invitation_ttl_hours;
       tenant_retention_mode;
@@ -595,6 +599,7 @@ let github_app_id t = t.github_app_id
 let github_app_managed t = t.github_app_managed
 let github_api_base t = t.github_api_base
 let github_web_base t = t.github_web_base
+let gitlab_api_base t = t.gitlab_api_base
 
 let make_github_oauth t ~client_id ~client_secret =
   { client_id; client_secret; api_base = t.github_api_base; web_base = t.github_web_base }

@@ -32,7 +32,7 @@ let check_webhook_secret config =
    forked last, once nothing can fail any more, so a refused start leaves no watcher behind. *)
 let fork_watcher = function
   | Some watch -> Abb.Future.fork (watch ()) |> Abb.Future.map CCOption.return
-  | None -> Abb.Future.return None
+  | None -> Abbs_fc.none
 
 let show_storage_err = function
   | #Pgsql_io.err as err -> Pgsql_io.show_err err

@@ -264,6 +264,10 @@ val github_api_base : t -> string
 (** GITHUB_WEB_BASE_URL, defaulting to https://github.com. *)
 val github_web_base : t -> string
 
+(** GITLAB_API_BASE_URL, defaulting to https://gitlab.com: the root URL of the GitLab instance,
+    without [/api/v4]. Same variable the engine reads. *)
+val gitlab_api_base : t -> string
+
 (** STATEGRAPH_LICENSE_KEY: opaque self-hosted license key. [None] when unset; validity is checked
     at use-site. *)
 val license_key : t -> string option

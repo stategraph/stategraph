@@ -11,11 +11,11 @@ type backend =
 
 let create_backend config =
   match Terrat_config.infracost config with
-  | Some (Terrat_config.Infracost.Proxy proxy) -> Abb.Future.return (Some (Proxy proxy))
+  | Some (Terrat_config.Infracost.Proxy proxy) -> Abbs_fc.return_some (Proxy proxy)
   | Some (Terrat_config.Infracost.Price_book price_book) ->
       Terrat_storage.create_pricing config price_book
       |> Abb.Future.map (fun pricing -> Some (Price_book pricing))
-  | None -> Abb.Future.return None
+  | None -> Abbs_fc.none
 
 module Metrics = struct
   module DefaultHistogram = Prmths.Histogram (struct

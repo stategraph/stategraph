@@ -156,6 +156,24 @@
     "merge-request-event": {
       "additionalProperties": false,
       "properties": {
+        "changes": {
+          "additionalProperties": false,
+          "properties": {
+            "target_branch": {
+              "additionalProperties": false,
+              "properties": {
+                "current": {
+                  "type": "string"
+                },
+                "previous": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
         "event_type": {
           "const": "merge_request",
           "type": "string"
@@ -182,6 +200,9 @@
             },
             "iid": {
               "type": "integer"
+            },
+            "oldrev": {
+              "type": "string"
             }
           },
           "required": [

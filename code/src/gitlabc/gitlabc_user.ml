@@ -826,6 +826,36 @@ module GetApiV4UserActivities = struct
       `Get
 end
 
+module GetApiV4User = struct
+  module Parameters = struct end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v4" / "user"
+
+  module Responses = struct
+    module OK = struct
+      type t = Gitlabc_components.API_Entities_UserPublic.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t = [ `OK of OK.t ] [@@deriving show, eq]
+
+    let t = [ ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson) ]
+  end
+
+  let url = "/api/v4/user"
+
+  let make () =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:[]
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
+end
+
 module GetApiV3User = struct
   module Parameters = struct end
 

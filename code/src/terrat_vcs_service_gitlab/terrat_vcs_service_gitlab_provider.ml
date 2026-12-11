@@ -3371,8 +3371,21 @@ module Apply_requirements = struct
                 | None -> Abbs_fc.return_ok false)
             | Ok None -> Abbs_fc.return_ok false
             | Error _ -> Abbs_fc.return_err `Error)
-        | None -> raise (Failure "nyi")
-        (* Abb.Future.return (Error (`Invalid_query query)) *))
+        (* The role named in the access control query is not one this VCS
+           defines, which is a mistake in the repo config.  It used to raise,
+           turning a config typo into a 500 with a backtrace.  Report it as an
+           error instead, and name the offending role so it is diagnosable.
+
+           This should really surface as `Invalid_query so the user is told
+           which role is wrong, and the renderers already handle that message.
+           Doing so means widening Terrat_access_control2.query_err and
+           Terrat_vcs_provider2.access_control_query_err past [`Error], which
+           ripples into the evaluator and every provider; each of those sites
+           needs a deliberate decision about how an unevaluatable policy should
+           behave, so it is left as follow-up rather than done here. *)
+        | None ->
+            Logs.err (fun m -> m "%s : ACCESS_CONTROL : UNKNOWN_ROLE : role=%s" request_id value);
+            Abbs_fc.return_err `Error)
     | M.Any -> Abbs_fc.return_ok true
 
   let compute_approved ~request_id client repo approved approved_reviews requested_reviews =
@@ -3931,10 +3944,11 @@ module Comment = struct
             fail_if_set;
           }
         in
+        let work_manifest_id = work_manifest.Terrat_work_manifest3.id in
         let els =
           CCList.filter_map
             (function
-              | Scope.Dirspace dirspace, steps -> Tcm.S.create_el t dirspace steps
+              | Scope.Dirspace dirspace, steps -> Tcm.S.create_el t ~work_manifest_id dirspace steps
               | Scope.Run _, _ -> None)
             by_scope
         in
@@ -5925,8 +5939,19 @@ module Commit_check = struct
   let make_dirspace_title ~run_type { Terrat_dirspace.dir; workspace } =
     Printf.sprintf "terrateam %s: %s %s" run_type dir workspace
 
-  let make ?work_manifest:_ ~config:_ ~description ~title ~status ~repo:_ ~account:_ () =
-    Terrat_commit_check.make ~details_url:"" ~description ~title ~status
+  let make ?work_manifest ~config ~description ~title ~status ~repo:_ ~account () =
+    let module Wm = Terrat_work_manifest3 in
+    let details_url =
+      match work_manifest with
+      | Some work_manifest ->
+          Printf.sprintf
+            "%s/i/%d/runs/%s"
+            (Uri.to_string @@ Terrat_config.terrateam_web_base_url @@ Api.Config.config config)
+            (Api.Account.id account)
+            (Uuidm.to_string work_manifest.Wm.id)
+      | None -> Uri.to_string @@ Terrat_config.terrateam_web_base_url @@ Api.Config.config config
+    in
+    Terrat_commit_check.make ~details_url ~description ~title ~status
 
   let make_str ?work_manifest ~config ~description ~status ~repo ~account s =
     make ?work_manifest ~config ~description ~title:s ~status ~repo ~account ()
@@ -6103,6 +6128,16 @@ module Work_manifest = struct
         /% Var.bigint "installation_id")
   end
 
+  let make_run_telemetry config step repo =
+    Terrat_telemetry.Event.Run
+      {
+        app_type = "gitlab";
+        app_id = Terrat_config.Gitlab.app_id @@ Api.Config.vcs_config config;
+        step;
+        owner = Api.Repo.owner repo;
+        repo = Api.Repo.name repo;
+      }
+
   let run ~request_id ~compute_node_id config client work_manifest =
     let module Pipeline_api = Gitlabc_projects_pipeline.PostApiV4ProjectsIdPipeline in
     let module Wm = Terrat_work_manifest3 in
@@ -6161,9 +6196,21 @@ module Work_manifest = struct
       Api.call
         (Api.Client.to_native client)
         Pipeline_api.(make ~body (Parameters.make ~id:(CCInt.to_string @@ Api.Repo.id repo)))
-      >>? fun resp ->
+      >>= fun resp ->
       match Openapi.Response.value resp with
-      | `Created _ -> Ok ()
+      | `Created _ -> (
+          (* GitLab usage was invisible in telemetry because only the GitHub
+             provider reported runs. *)
+          match CCList.last_opt work_manifest.Wm.steps with
+          | Some step ->
+              (* [send] is not in the result monad the rest of this function
+                 uses. *)
+              let open Abb.Future.Infix_monad in
+              Terrat_telemetry.send
+                (Terrat_config.telemetry @@ Api.Config.config config)
+                (make_run_telemetry config step repo)
+              >>= fun () -> Abb.Future.return (Ok ())
+          | None -> Abb.Future.return (Ok ()))
       | `Bad_request json
         when CCString.find ~sub:"Identity verification is required in order to run CI jobs"
              @@ Yojson.Safe.to_string json
@@ -6171,7 +6218,7 @@ module Work_manifest = struct
           (* The above is cheap trick to determine if our specific error message
              we care about is somewhere in the JSON error rather than decoding
              it. *)
-          Error (`Failed_to_start_with_msg_err "IDENTITY_VERIFICATION_ERR")
+          Abbs_fc.return_err (`Failed_to_start_with_msg_err "IDENTITY_VERIFICATION_ERR")
       | `Bad_request json
         when CCString.find
                ~sub:"Given inputs not defined in the `spec` section"
@@ -6179,8 +6226,9 @@ module Work_manifest = struct
              <> -1 ->
           let err_msg = "Given inputs not defined in the `spec` section" in
           Logs.err (fun m -> m "%s : %s : %s" request_id err_msg (Yojson.Safe.to_string json));
-          Error (`Failed_to_start_with_msg_err "GITLAB_INPUTS_MISSING_DEFAULTS")
-      | (`Bad_request _ | `Unauthorized _ | `Forbidden _ | `Not_found _) as err -> Error err
+          Abbs_fc.return_err (`Failed_to_start_with_msg_err "GITLAB_INPUTS_MISSING_DEFAULTS")
+      | (`Bad_request _ | `Unauthorized _ | `Forbidden _ | `Not_found _) as err ->
+          Abbs_fc.return_err err
     in
     let open Abb.Future.Infix_monad in
     Abbs_fc.retry

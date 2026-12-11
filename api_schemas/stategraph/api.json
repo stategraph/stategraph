@@ -11288,7 +11288,8 @@
                   "$ref": "#/components/schemas/gitlab-provision-response"
                 }
               }
-            }
+            },
+            "description": "Created: a new installation for the group, or the group's existing installation, linked to no tenant until now, linked to this tenant with the new access token and a new webhook secret."
           },
           "400": {
             "content": {
@@ -11304,10 +11305,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "capability-denied.json#/definitions/response"
+                  "description": "The refusal: a capability-denied body when the caller lacks tenant admin, otherwise an error-response.",
+                  "oneOf": [
+                    {
+                      "$ref": "capability-denied.json#/definitions/response"
+                    },
+                    {
+                      "$ref": "#/components/schemas/error-response"
+                    }
+                  ]
                 }
               }
-            }
+            },
+            "description": "The caller lacks tenant admin, is not a member of the tenant (TENANT_MEMBERSHIP_REQUIRED), or GitLab does not confirm that the access token administers the group: GitLab rejected the token (GITLAB_TOKEN_REJECTED), the user of the token is not a member of the group (GITLAB_NOT_GROUP_MEMBER), or that user has a role below Maintainer in the group (GITLAB_GROUP_ACCESS_INSUFFICIENT). Nothing is provisioned."
           },
           "404": {},
           "409": {
@@ -11317,7 +11327,18 @@
                   "$ref": "#/components/schemas/error-response"
                 }
               }
-            }
+            },
+            "description": "The group's installation is already linked to this tenant (GITLAB_ALREADY_PROVISIONED), is linked to this tenant and uninstalled (GITLAB_INSTALLATION_UNINSTALLED), or is linked to another tenant (GITLAB_LINKED_TO_OTHER_TENANT). Nothing is provisioned."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "GitLab could not be reached or gave an unexpected answer to the access check (GITLAB_UNAVAILABLE). Nothing is provisioned."
           },
           "503": {
             "content": {

@@ -115,9 +115,8 @@ module Server = struct
     Abbs_fc.timeout ~timeout:(Abb.Sys.sleep ping_timeout) (Pgsql_io.ping conn)
     >>= function
     | `Ok true ->
-        Abb.Sys.monotonic ()
-        >>= fun last_used -> Abb.Future.return (Some { Conn.conn; last_used; uses })
-    | `Ok false | `Timeout -> Pgsql_io.destroy conn >>= fun () -> Abb.Future.return None
+        Abb.Sys.monotonic () >>= fun last_used -> Abbs_fc.return_some { Conn.conn; last_used; uses }
+    | `Ok false | `Timeout -> Pgsql_io.destroy conn >>= fun () -> Abbs_fc.none
 
   let verify_conns t =
     Abbs_fc.List.fold_left

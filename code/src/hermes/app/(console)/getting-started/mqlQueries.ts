@@ -81,7 +81,6 @@ export function gitlabWizardLinks(
   cicdUrl: string;
   repoUrl: string;
   groupTokensUrl: string;
-  projectTokensUrl: string;
   personalTokensUrl: string;
 } {
   const seg = (v: string): string => v.split("/").map(encodeURIComponent).join("/");
@@ -91,7 +90,6 @@ export function gitlabWizardLinks(
     cicdUrl: projectPath ? `${base}/${projectPath}/-/settings/ci_cd` : "",
     repoUrl: projectPath ? `${base}/${projectPath}` : "",
     groupTokensUrl: group ? `${base}/groups/${seg(group)}/-/settings/access_tokens` : "",
-    projectTokensUrl: projectPath ? `${base}/${projectPath}/-/settings/access_tokens` : "",
     personalTokensUrl: `${base}/-/user_settings/personal_access_tokens`,
   };
 }

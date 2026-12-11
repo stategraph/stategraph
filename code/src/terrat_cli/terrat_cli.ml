@@ -147,12 +147,11 @@ struct
         Logs.info (fun m -> m "Starting GitHub Service");
         Github.Service.start config github storage exec
         >>= function
-        | Ok service ->
-            Abb.Future.return (Some (Terrat_vcs_service.Service ((module Github), service)))
+        | Ok service -> Abbs_fc.return_some (Terrat_vcs_service.Service ((module Github), service))
         | Error `Error ->
             Logs.err (fun m -> m "Failed to start GitHub Service");
             exit 1)
-    | None -> Abb.Future.return None
+    | None -> Abbs_fc.none
 
   let maybe_start_gitlab config storage exec =
     let open Abb.Future.Infix_monad in
@@ -161,12 +160,11 @@ struct
         Logs.info (fun m -> m "Starting GitLab Service");
         Gitlab.Service.start config gitlab storage exec
         >>= function
-        | Ok service ->
-            Abb.Future.return (Some (Terrat_vcs_service.Service ((module Gitlab), service)))
+        | Ok service -> Abbs_fc.return_some (Terrat_vcs_service.Service ((module Gitlab), service))
         | Error `Error ->
             Logs.err (fun m -> m "Failed to start GitLab Service");
             exit 1)
-    | None -> Abb.Future.return None
+    | None -> Abbs_fc.none
 
   (* The watcher exits the process when the stored App is no longer the one it
      runs, and runit starts it again on the new one. A database error refuses
