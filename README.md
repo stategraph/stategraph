@@ -8,13 +8,15 @@
 </p>
 
 <p align="center">
-  <b>Open-source pull request automation for Terraform and OpenTofu</b>
+  <b>Self-hosted pull request automation for Terraform and OpenTofu</b><br>
+  The most secure way to manage your infrastructure.
 </p>
 
 <p align="center">
   <a href="https://stategraph.com/docs/get-started/quickstart/self-hosted">Quickstart</a> ·
-  <a href="https://stategraph.com/docs/orchestration">Docs</a> ·
-  <a href="https://app.stategraph.cloud">Stategraph Cloud</a> ·
+  <a href="#deploy-to-production">Deploy</a> ·
+  <a href="#enterprise">Enterprise</a> ·
+  <a href="https://stategraph.com/docs/admin/self-hosting">Docs</a> ·
   <a href="https://stategraph.com/slack">Slack</a>
 </p>
 
@@ -31,8 +33,16 @@
   </picture>
 </p>
 
+Stategraph is open source. It plans every Terraform change on the pull request and applies it from a comment or on merge. You run all of it.
 
-Stategraph listens for pull request events from GitHub or GitLab, runs `terraform plan` for each changed directory, and comments back with the output. Changes apply from a `stategraph apply` comment or on merge. Plans and applies run as jobs in your own GitHub Actions or GitLab CI, with your own cloud credentials.
+Whatever runs `terraform apply` holds the keys to production. Self-host it, and the keys stay with you. The server, the credentials, and the state sit behind your own network, access controls, and audit logs.
+
+| | Where it lives |
+|---|---|
+| **Server** | A container and a PostgreSQL database that you run |
+| **Plans and applies** | Your GitHub Actions or GitLab CI runners |
+| **Cloud credentials** | Your runners. The server never receives them. |
+| **Terraform state** | The backend you already use, such as S3, GCS, or Azure Storage |
 
 ## Quickstart
 
@@ -44,9 +54,27 @@ docker compose up -d
 
 Open <http://localhost:8080> and follow the [self-hosted guide](https://stategraph.com/docs/get-started/quickstart/self-hosted) to connect GitHub or GitLab.
 
-To use the hosted version instead, sign up for [Stategraph Cloud](https://app.stategraph.cloud).
+## Deploy to production
 
-Moving from another Terraform automation tool is covered in the [migration guides](https://stategraph.com/docs/orchestration/migration).
+| Deploy on | With |
+|---|---|
+| [Kubernetes](https://stategraph.com/docs/admin/self-hosting/kubernetes) | [Helm chart](https://github.com/stategraph/helm-charts) |
+| [Amazon ECS](https://stategraph.com/docs/admin/self-hosting/ecs) | [Terraform module](https://github.com/stategraph/terraform-aws-stategraph-ecs) for Fargate and RDS |
+| [Google Cloud Run](https://stategraph.com/docs/admin/self-hosting/cloud-run) | Cloud SQL |
+
+Stategraph works with GitHub, GitHub Enterprise Server, GitLab, and self-managed GitLab. Moving from another tool is covered in the [migration guides](https://stategraph.com/docs/orchestration/migration).
+
+## Features
+
+- Parallel plans across every directory and workspace a pull request touches
+- Directory locks that prevent conflicting applies across pull requests
+- Policy checks with OPA and Conftest
+- Security scans with Checkov
+- Cost estimates in the pull request
+- Applies in dependency order across directories
+- Scheduled drift detection
+- Support for monorepos and multi-repo setups
+- Terraform, OpenTofu, Terragrunt, CDKTF, and Pulumi on GitHub and GitLab
 
 ## Configuration
 
@@ -67,39 +95,15 @@ drift:
 
 See the [configuration reference](https://stategraph.com/docs/orchestration/configuration) for all options.
 
-## Features
+## Enterprise
 
-- Parallel plans across every directory and workspace a pull request touches
-- Directory locks that prevent conflicting applies across pull requests
-- Policy checks with OPA and Conftest
-- Security scans with Checkov
-- Cost estimates in the pull request
-- Applies in dependency order across directories
-- Scheduled drift detection
-- Support for monorepos and multi-repo setups
-- Terraform, OpenTofu, Terragrunt, CDKTF, and Pulumi on GitHub and GitLab
+Enterprise runs in your infrastructure too, and adds Infrastructure as a Database: your Terraform state as a graph, in a PostgreSQL database that you run.
 
-## How it works
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-    <img src="assets/how-it-works-light.svg" alt="GitHub or GitLab sends a webhook to the Stategraph server, which starts a job on your CI runner. The runner plans and applies against your cloud and sends the results back, and Stategraph comments on the pull request." width="800">
-  </picture>
-</p>
-
-The Stategraph server works out which directories a pull request changes and starts plan and apply jobs on your CI runners. Terraform runs on those runners with your cloud credentials, and the results go back to the server for the pull request comment.
-
-## State as a graph
-
-Infrastructure as a Database replaces the state file with a dependency graph in PostgreSQL. Plans read only the resources a change touches, changes that do not overlap apply concurrently, and SQL queries run across every state:
-
-```console
-$ stategraph query "SELECT type, count(*) FROM resources GROUP BY type"
- aws_instance         20
- aws_security_group   15
- aws_subnet            6
-```
+- Pull requests on the same state apply together
+- Plans read only the resources a change touches
+- SQL across every state
+- RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration
+- Dedicated support
 
 <div align="center">
   <picture>
@@ -108,11 +112,19 @@ $ stategraph query "SELECT type, count(*) FROM resources GROUP BY type"
   </picture>
 </div>
 
-Infrastructure as a Database is commercial and not part of this repository. It runs on [Stategraph Cloud](https://app.stategraph.cloud) or self-hosted with a license key, and Orchestration can use it for pull request plans and applies. See the [documentation](https://stategraph.com/docs/infrastructure-as-a-database).
+To move an Open Source server to Enterprise, change the image and add a license key. Your repositories, configuration, and run history stay.
 
-## Editions
+```bash
+# docker/stategraph/.env
+STATEGRAPH_IMAGE=ghcr.io/stategraph/stategraph-server:latest
+STATEGRAPH_LICENSE_KEY=<key>
+```
 
-Everything above except Infrastructure as a Database is open source under MPL-2.0. Orchestration Pro adds RBAC, CODEOWNERS enforcement, approval gates, and centralized configuration. See [Editions](https://stategraph.com/docs/get-started/editions).
+[Contact sales](https://stategraph.com/contact-sales) for a license key, or to plan an air-gapped deployment. Pro has unlimited users and the governance features, without Infrastructure as a Database. See [Editions](https://stategraph.com/docs/get-started/editions).
+
+## Stategraph Cloud
+
+To have us run the server, sign up for [Stategraph Cloud](https://app.stategraph.cloud).
 
 ## Community
 
