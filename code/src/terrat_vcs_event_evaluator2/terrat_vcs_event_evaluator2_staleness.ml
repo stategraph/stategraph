@@ -113,9 +113,13 @@ module Autoapply = struct
     | Publish
   [@@deriving eq, show]
 
-  let decide_missing_plans ~uncompared missing =
-    if CCList.exists (CCFun.flip Terrat_data.Dirspace_set.mem uncompared) missing then Publish
-    else Silent
+  let decide_missing_plans ~pull_request ~uncompared missing =
+    match (pull_request, missing) with
+    | (`Merged | `Not_merged), [] -> Silent
+    | `Merged, _ :: _ -> Publish
+    | `Not_merged, _ :: _
+      when CCList.exists (CCFun.flip Terrat_data.Dirspace_set.mem uncompared) missing -> Publish
+    | `Not_merged, _ :: _ -> Silent
 end
 
 module Summary = struct

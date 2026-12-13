@@ -1954,15 +1954,22 @@ struct
               fetch Keys.job
               >>= function
               | { Tjc.Job.type_ = Tjc.Job.Type_.Autoapply; _ } -> (
+                  let pull_request =
+                    match S.Api.Pull_request.state pull_request with
+                    | Terrat_pull_request.State.Merged _ -> `Merged
+                    | Terrat_pull_request.State.Open | Terrat_pull_request.State.Closed ->
+                        `Not_merged
+                  in
                   match
                     St.Autoapply.decide_missing_plans
+                      ~pull_request
                       ~uncompared
                       (CCList.map (fun { Mp.dirspace; reason = _ } -> dirspace) dirspaces)
                   with
                   | St.Autoapply.Silent -> Abbs_fc.return_err `Noop
                   | St.Autoapply.Publish ->
                       Logs.info (fun m ->
-                          m "%s : MISSING_PLANS : AUTOAPPLY : UNCOMPARED" (Builder.log_id s));
+                          m "%s : MISSING_PLANS : AUTOAPPLY : PUBLISH" (Builder.log_id s));
                       publish ())
               | _ -> publish ()))
 
