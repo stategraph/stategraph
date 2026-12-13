@@ -107,6 +107,24 @@ module Drift_result : sig
   val restart : restart_on_change:bool -> restarts:int -> restart
 end
 
+(** What an autoapply does when the apply gate finds dirspaces that miss a plan. An autoapply that
+    misses a plan stops and says nothing, because the next plan of the pull request starts the next
+    autoapply. A plan that is missing only because its commits could not be compared is different:
+    no plan is coming, and on a merged pull request no other event evaluates the apply again. The
+    autoapply then publishes the missing plans, so that the user can plan and apply again. *)
+module Autoapply : sig
+  type decision =
+    | Silent
+    | Publish
+  [@@deriving eq, show]
+
+  (** [decide_missing_plans ~uncompared missing] is the decision for the dirspaces [missing] a plan.
+      [uncompared] is the set of dirspaces with a run that could not be compared, because the tree
+      of one of its commits is not stored. One such dirspace in [missing] publishes. *)
+  val decide_missing_plans :
+    uncompared:Terrat_data.Dirspace_set.t -> Terrat_dirspace.t list -> decision
+end
+
 (** The state of a dirspace of a pull request at its head, which the unified summary comment shows.
     A run on an older commit can still count for the head (RFD 2356), thus the state comes from the
     same rules as the checks, and not only from the runs on the head. *)

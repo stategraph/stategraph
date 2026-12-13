@@ -318,9 +318,44 @@ let test_summary_of_result =
         false;
       ())
 
+(* An autoapply that misses a plan says nothing, because the next plan starts the next autoapply.
+   A plan that is missing because its commits were not compared has no plan coming, and after a
+   merge no other event evaluates the apply again, thus the autoapply publishes. *)
+let test_autoapply_publishes_uncompared_missing_plans =
+  Oth.test
+    ~name:"an autoapply publishes the missing plans of a dirspace it did not compare"
+    (fun _ ->
+      let check name expected ~uncompared missing =
+        assert_eq
+          ~eq:St.Autoapply.equal_decision
+          ~pp:St.Autoapply.pp_decision
+          name
+          expected
+          (St.Autoapply.decide_missing_plans ~uncompared missing)
+      in
+      check
+        "the carried plan of a merged pull request was not compared with the merge commit"
+        St.Autoapply.Publish
+        ~uncompared:(Dss.of_list [ app ])
+        [ app ];
+      check
+        "one dirspace that was not compared is enough"
+        St.Autoapply.Publish
+        ~uncompared:(Dss.of_list [ app ])
+        [ tf; app ];
+      check "every plan was compared" St.Autoapply.Silent ~uncompared:Dss.empty [ tf; app ];
+      check
+        "the dirspace that was not compared does not miss its plan"
+        St.Autoapply.Silent
+        ~uncompared:(Dss.of_list [ docs ])
+        [ tf ];
+      check "no plan is missing" St.Autoapply.Silent ~uncompared:(Dss.of_list [ app ]) [];
+      ())
+
 let test =
   Oth.parallel
     [
+      test_autoapply_publishes_uncompared_missing_plans;
       test_summary_decide;
       test_summary_of_result;
       test_union;

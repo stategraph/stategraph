@@ -7,6 +7,7 @@
   buildsys
   logs
   ouuid
+  pgsql_io
   prmths
   sha
   sln

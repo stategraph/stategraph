@@ -107,6 +107,17 @@ module Drift_result = struct
     else Limit_reached
 end
 
+module Autoapply = struct
+  type decision =
+    | Silent
+    | Publish
+  [@@deriving eq, show]
+
+  let decide_missing_plans ~uncompared missing =
+    if CCList.exists (CCFun.flip Terrat_data.Dirspace_set.mem uncompared) missing then Publish
+    else Silent
+end
+
 module Summary = struct
   module Ds = Terrat_vcs_provider2.Dirspace_summary
 

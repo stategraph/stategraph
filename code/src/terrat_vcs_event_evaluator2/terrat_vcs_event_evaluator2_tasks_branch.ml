@@ -160,7 +160,8 @@ struct
                  out_of_order = [];
                  applied = applied_dirspaces;
                },
-               [] ))
+               [],
+               Terrat_data.Dirspace_set.empty ))
 
     (* A branch run prunes nothing, because it has no outputs to compare. *)
     let store_pruned_dirspaces =

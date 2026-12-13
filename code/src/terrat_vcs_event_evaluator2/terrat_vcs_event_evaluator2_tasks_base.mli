@@ -149,6 +149,27 @@ module Make
   val build_config_cache_ref :
     S.Api.Ref.t -> Terrat_base_repo_config_v1.raw Terrat_base_repo_config_v1.t -> S.Api.Ref.t
 
+  (** [ensure_repo_tree ~missing_tree ~tree_builder ref_] is the decision of
+      {!Terrat_vcs_event_evaluator2_repo_tree_gate.decide} for the tree of [ref_], carried out: on
+      [Fetch] the tree is read from the forge and stored, and the answer is then [Use]. The answer
+      is never [Fetch]. With [~tree_builder:true] only a tree the tree builder script made counts as
+      stored, and the call does not wait for one.
+
+      [fetch_failure] says what a read or a store that failed gives: with [`Fail] the error, and
+      with [`Give_up] a log line and the answer [Give_up]. An error of any other step is an error
+      with both. The call tries the read one time. With [`Give_up] the store runs in a savepoint,
+      thus a store that failed leaves the transaction of the evaluation usable. *)
+  val ensure_repo_tree :
+    Builder.Bs.state ->
+    client:S.Api.Client.t ->
+    repo:S.Api.Repo.t ->
+    missing_tree:[ `Fetch | `Unknown ] ->
+    fetch_failure:[ `Fail | `Give_up ] ->
+    tree_builder:bool ->
+    account:S.Api.Account.t ->
+    S.Api.Ref.t ->
+    (Terrat_vcs_event_evaluator2_repo_tree_gate.t, Builder.err) result Abb.Future.t
+
   (** [changed_between ~from_ref ~to_ref] is the set of dirspaces of [config] with a file that
       changed between the two commits, or [None] when the two commits cannot be compared.
 

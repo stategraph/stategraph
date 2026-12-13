@@ -628,6 +628,7 @@ struct
 
     let intra_pr_selection =
       run ~name:"intra_pr_selection" (fun s { Bs.Fetcher.fetch } ->
+          let module Gate = Terrat_vcs_event_evaluator2_repo_tree_gate in
           let module Ipr = Terrat_intra_pr_hash in
           let module Mp = P2.Missing_plan in
           let open Irm in
@@ -675,13 +676,19 @@ struct
              The pair of commits is the whole key.  The answer does depend on which trees are
              stored when the call runs, but every call from this rule passes
              [~missing_tree:`Unknown], and under that policy a missing tree is not read, thus no
-             call inside one evaluation can store a tree, and the answer for a pair cannot change
+             comparison inside one evaluation can store a tree.  The one tree this rule stores is
+             the tree of the destination head of a merged pull request, and it stores it before the
+             first comparison of a pair that names it, thus the answer for a pair cannot change
              under the key.
 
              [None] is a pair that could not be compared: the tree of one of the two commits is not
              stored.  It cannot hold the dirspaces of that case, because which dirspaces those are
              is a question about [layers] and the cache outlives one call. *)
           let changed_cache = ref [] in
+          (* The destination head is one commit for the whole evaluation, thus one attempt to
+             store its tree is all an evaluation makes, however many times the selection runs and
+             whether the attempt stored the tree or not. *)
+          let dest_head_prefetch = ref Gate.Not_attempted in
           let equal_pair (a_from, a_to) (b_from, b_to) =
             CCString.equal a_from b_from && CCString.equal a_to b_to
           in
@@ -821,7 +828,8 @@ struct
                       ~last_run_failed
                       ~depends_on
                       states,
-                    [] )
+                    [],
+                    Terrat_data.Dirspace_set.of_list dirspaces )
             | true ->
                 (* [None] when a pair could not be compared.  The comparison would answer the same
                   thing -- a tree which is not there must mean "run it" -- but it would do it by
@@ -934,6 +942,33 @@ struct
                       "%s : INTRA_PR_PAIRS : %s"
                       (Builder.log_id s)
                       (String.concat "," (CCList.map pair_str pairs)));
+                (* No evaluation of this pull request stores the tree of the destination head: the
+                   push event of that commit does, and nothing orders it before the apply after
+                   the merge.  A comparison that gives up on that tree leaves the apply with a
+                   missing plan and no event to evaluate it again.  With the tree builder on, only
+                   a tree build stores a tree: no tree is read here, and the call does not wait.
+                   A read or a store that fails leaves the tree not stored: the pair is then not
+                   compared, which is a safe answer, and an autoapply publishes it. *)
+                (match
+                   Gate.dest_head_to_prefetch
+                     !dest_head_prefetch
+                     ~dest_head:(CCOption.map S.Api.Ref.to_string dest_head)
+                     pairs
+                 with
+                  | Some dest_head ->
+                      dest_head_prefetch := Gate.Attempted;
+                      Tasks_base.ensure_repo_tree
+                        s
+                        ~client
+                        ~repo
+                        ~missing_tree:`Fetch
+                        ~fetch_failure:`Give_up
+                        ~tree_builder:script_only
+                        ~account
+                        (S.Api.Ref.of_string dest_head)
+                      >>| fun (Gate.Use | Gate.Fetch | Gate.Give_up) -> ()
+                  | None -> Abbs_fc.return_ok ())
+                >>= fun () ->
                 Abbs_fc.List_result.fold_left
                   ~init:[]
                   ~f:(fun acc pair ->
@@ -1020,7 +1055,15 @@ struct
                             ^ ")")
                         |> String.concat ","))
                 in
-                (selection, in_progress))
+                let uncompared =
+                  pair_owners
+                  |> CCList.filter_map (fun (pair, dirspace) ->
+                      match CCList.assoc_opt ~eq:equal_pair pair changed with
+                      | Some None -> Some dirspace
+                      | Some (Some _) | None -> None)
+                  |> Terrat_data.Dirspace_set.of_list
+                in
+                (selection, in_progress, uncompared))
 
     let is_draft_pr =
       run ~name:"is_draft_pr" (fun _s { Bs.Fetcher.fetch } ->
@@ -1802,6 +1845,7 @@ struct
           let module Ipr = Terrat_intra_pr_hash in
           let module Mp = P2.Missing_plan in
           let module R = Terrat_access_control2.R in
+          let module St = Terrat_vcs_event_evaluator2_staleness in
           let open Irm in
           fetch Keys.pull_request
           >>= fun pull_request ->
@@ -1860,7 +1904,7 @@ struct
           intra_pr_selection
             ~dirspaces:(all_matches |> CCList.flatten |> CCList.map (fun dc -> dc.Dc.dirspace))
             ~force:Terrat_data.Dirspace_set.empty
-          >>= fun ({ Ipr.Selection.to_run; out_of_order; applied = _ }, _in_progress) ->
+          >>= fun ({ Ipr.Selection.to_run; out_of_order; applied = _ }, _in_progress, uncompared) ->
           let without_plan = Terrat_data.Dirspace_set.of_list to_run in
           let out_of_order = Terrat_data.Dirspace_set.of_list out_of_order in
           let queried =
@@ -1901,16 +1945,26 @@ struct
           match missing with
           | [] -> Abbs_fc.return_ok ()
           | dirspaces -> (
+              let publish () =
+                fetch Keys.publish_comment
+                >>= fun publish_comment ->
+                publish_comment' publish_comment (Msg.Missing_plans dirspaces)
+                >>? fun () -> Error `Noop
+              in
               fetch Keys.job
               >>= function
-              | { Tjc.Job.type_ = Tjc.Job.Type_.Autoapply; _ } ->
-                  (* If it's an autoapply, don't publish *)
-                  Abbs_fc.return_err `Noop
-              | _ ->
-                  fetch Keys.publish_comment
-                  >>= fun publish_comment ->
-                  publish_comment' publish_comment (Msg.Missing_plans dirspaces)
-                  >>? fun () -> Error `Noop))
+              | { Tjc.Job.type_ = Tjc.Job.Type_.Autoapply; _ } -> (
+                  match
+                    St.Autoapply.decide_missing_plans
+                      ~uncompared
+                      (CCList.map (fun { Mp.dirspace; reason = _ } -> dirspace) dirspaces)
+                  with
+                  | St.Autoapply.Silent -> Abbs_fc.return_err `Noop
+                  | St.Autoapply.Publish ->
+                      Logs.info (fun m ->
+                          m "%s : MISSING_PLANS : AUTOAPPLY : UNCOMPARED" (Builder.log_id s));
+                      publish ())
+              | _ -> publish ()))
 
     let check_dirspaces_to_plan =
       run ~name:"check_dirspaces_to_plan" (fun s { Bs.Fetcher.fetch } ->

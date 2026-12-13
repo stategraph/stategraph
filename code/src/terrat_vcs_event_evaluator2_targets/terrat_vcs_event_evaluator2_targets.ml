@@ -268,11 +268,15 @@ module Make (S : Terrat_vcs_provider2.S) = struct
      changed since that plan started.  The selection itself stays unfiltered: a dirspace which is
      being planned has not run, and the reset and [revived] of the matches are questions about
      runs, not about work in flight.  A caller which decides what to plan applies
-     {!Terrat_intra_pr_hash.without_in_progress}. *)
+     {!Terrat_intra_pr_hash.without_in_progress}.  The third component is the dirspaces with a run
+     that could not be compared, because the tree of one of its commits is not stored: the
+     selection counts them as changed, and the apply gate must tell them from a proven change. *)
   let intra_pr_selection :
       (dirspaces:Terrat_dirspace.t list ->
       force:Terrat_data.Dirspace_set.t ->
-      ( Terrat_intra_pr_hash.Selection.t * (Terrat_dirspace.t * Terrat_data.Dirspace_set.t) list,
+      ( Terrat_intra_pr_hash.Selection.t
+        * (Terrat_dirspace.t * Terrat_data.Dirspace_set.t) list
+        * Terrat_data.Dirspace_set.t,
         err )
       result
       Abb.Future.t)
