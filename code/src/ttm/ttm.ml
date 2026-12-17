@@ -45,7 +45,6 @@ module Cmdline = struct
       [
         "abb.dns";
         "abb_curl";
-        "abb_curl_easy";
         "cohttp_abb";
         "cohttp_abb.io";
         "cohttp_abb.tls";

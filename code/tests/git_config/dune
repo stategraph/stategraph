@@ -1,3 +1,0 @@
-(test
- (name test)
- (libraries oth git_config))

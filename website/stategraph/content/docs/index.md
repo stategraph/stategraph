@@ -10,13 +10,13 @@ Stategraph runs Terraform and OpenTofu plans and applies from your pull requests
 ## Start here
 
 <div class="docs-products">
-  <a href="/docs/get-started/quickstart/cloud" class="docs-product-card">
-    <h3>Stategraph Cloud</h3>
-    <p>Sign up, connect GitHub or GitLab, and get your first plan on a pull request.</p>
-  </a>
   <a href="/docs/get-started/quickstart/self-hosted" class="docs-product-card">
     <h3>Self-hosted</h3>
     <p>Run Stategraph Open Source with Docker Compose, connect GitHub or GitLab, and get your first plan on a pull request.</p>
+  </a>
+  <a href="/docs/get-started/quickstart/cloud" class="docs-product-card">
+    <h3>Stategraph Cloud</h3>
+    <p>Sign up, connect GitHub or GitLab, and get your first plan on a pull request.</p>
   </a>
   <a href="/docs/get-started/agents" class="docs-product-card">
     <h3>With an AI agent</h3>
