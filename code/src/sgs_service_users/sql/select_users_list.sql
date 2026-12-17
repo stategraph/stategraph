@@ -81,7 +81,8 @@ from matching as m
 -- needed: users created in the same instant share a created_at (a bulk import, or any two inserts
 -- inside one transaction), so a created_at-only cursor drops every user holding the timestamp a
 -- page boundary lands on -- silently, since the listing still looks well-formed.  The pair matches
--- the (created_at, id) sort exactly.  Same reasoning, and same shape, as select_tenant_users.sql.
+-- the (created_at, id) sort exactly.  Same reasoning as the (joined_at, user_id) order of the tenant
+-- members listing.
 where $cursor is null or (m.created_at, m.id) < ($cursor, $cursor_id)
 order by m.created_at desc, m.id desc
 limit $limit

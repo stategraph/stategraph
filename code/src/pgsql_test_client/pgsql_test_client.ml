@@ -2746,6 +2746,140 @@ let test_copy_pipe_target_error =
       ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err r);
       Abb.Future.return ())
 
+(* A TCP proxy between one connection and the database.  [stall] stops forwarding the bytes of the
+   client until [resume], so a statement larger than the socket buffers stays half written, as on a
+   slow link.  The bytes of the database are always forwarded.  When either end closes, the proxy
+   closes both.
+
+   The proxy runs on domains of its own, with blocking sockets: it reads and writes one socket at
+   the same time, which the scheduler does not support on one socket. *)
+module Stall_proxy = struct
+  type t = {
+    port : int;
+    stalled : bool Atomic.t;
+  }
+
+  let stall t = Atomic.set t.stalled true
+  let resume t = Atomic.set t.stalled false
+  let shutdown sock = try Unix.shutdown sock Unix.SHUTDOWN_ALL with Unix.Unix_error _ -> ()
+
+  let rec write_all sock buf pos len =
+    if len > 0 then
+      let n = Unix.write sock buf pos len in
+      write_all sock buf (pos + n) (len - n)
+
+  (* Forward [src] to [dst] until either end closes, then shut both down.  The other direction then
+     ends too. *)
+  let pump ~stalled src dst =
+    let buf = Bytes.create 65536 in
+    let rec loop () =
+      if Atomic.get stalled then (
+        Unix.sleepf 0.01;
+        loop ())
+      else
+        match Unix.read src buf 0 (Bytes.length buf) with
+        | 0 -> ()
+        | n ->
+            write_all dst buf 0 n;
+            loop ()
+    in
+    (try loop () with Unix.Unix_error _ -> ());
+    shutdown src;
+    shutdown dst
+
+  let start () =
+    let listener = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Unix.bind listener (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+    Unix.listen listener 1;
+    let port =
+      match Unix.getsockname listener with
+      | Unix.ADDR_INET (_, port) -> port
+      | Unix.ADDR_UNIX _ -> Oth.Assert.false_ "getsockname returned a Unix address"
+    in
+    let database_addr =
+      match Unix.getaddrinfo host "5432" Unix.[ AI_FAMILY PF_INET; AI_SOCKTYPE SOCK_STREAM ] with
+      | info :: _ -> info.Unix.ai_addr
+      | [] -> Oth.Assert.false_ "the database host does not resolve"
+    in
+    let t = { port; stalled = Atomic.make false } in
+    ignore
+      (Domain.spawn (fun () ->
+           let client, _ = Unix.accept listener in
+           Unix.close listener;
+           let database = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+           Unix.connect database database_addr;
+           let down = Domain.spawn (fun () -> pump ~stalled:(Atomic.make false) database client) in
+           pump ~stalled:t.stalled client database;
+           Domain.join down;
+           Unix.close client;
+           Unix.close database));
+    t
+end
+
+(* A transaction aborted while it writes a statement, as a request is when it hits the handler
+   timeout.  The statement is larger than the socket buffers and the link stalls, thus the abort
+   lands with the statement half written.  The server then waits for the rest of the message with
+   the transaction open, in a state where neither [idle_in_transaction_session_timeout] nor
+   [statement_timeout] applies.  The abort must finish, and it must close the connection so that the
+   server rolls the transaction back and releases its locks. *)
+let test_tx_abort_mid_write =
+  Oth_abb.test
+    ~desc:"A transaction aborted while it writes a statement closes its connection"
+    ~name:"tx_abort_mid_write"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let lock_row =
+        Pgsql_io.Typed_sql.(sql /^ "update tx_abort_lock set v = 'held' where id = 1")
+      in
+      let insert_big =
+        Pgsql_io.Typed_sql.(sql /^ "insert into tx_abort_big (v) values ($v)" /% Var.text "v")
+      in
+      let big = CCString.make (32 * 1024 * 1024) 'x' in
+      let lock_is_free other =
+        let open Abbs_fc.Infix_result_monad in
+        Pgsql_io.execute_script other "set lock_timeout = '5s'"
+        >>= fun () ->
+        Pgsql_io.execute_script other "update tx_abort_lock set v = 'free' where id = 1"
+      in
+      with_conn (fun conn ->
+          Abbs_fc.List_result.iter
+            ~f:(Pgsql_io.execute_script conn)
+            [
+              "create table if not exists tx_abort_lock (id integer primary key, v text)";
+              "insert into tx_abort_lock values (1, 'free') on conflict (id) do nothing";
+              "create table if not exists tx_abort_big (v text)";
+            ])
+      >>= fun setup ->
+      ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err setup);
+      let proxy = Stall_proxy.start () in
+      Pgsql_io.create ~port:proxy.Stall_proxy.port ~host:"127.0.0.1" ~user ~passwd database
+      >>= fun created ->
+      let conn = Oth.Assert.ok_pp ~pp:pp_pgsql_create_err created in
+      Abb.Future.fork
+        (Abb.Task.run (fun () ->
+             Pgsql_io.tx conn ~f:(fun () ->
+                 let open Abbs_fc.Infix_result_monad in
+                 Pgsql_io.Prepared_stmt.execute conn lock_row
+                 >>= fun () ->
+                 Stall_proxy.stall proxy;
+                 Pgsql_io.Prepared_stmt.execute conn insert_big big))
+        >>= fun task -> task)
+      >>= fun request ->
+      (* Give the write of the large statement the time to fill the buffers and block. *)
+      Abb.Sys.sleep 2.0
+      >>= fun () ->
+      (* The link is slow, not dead: its bytes flow again once the abort has started. *)
+      Abb.Future.fork (Abb.Sys.sleep 0.5 >>| fun () -> Stall_proxy.resume proxy)
+      >>= fun _ ->
+      Abbs_fc.timeout ~timeout:(Abb.Sys.sleep 10.0) (Abb.Future.abort request)
+      >>= (function
+      | `Ok () -> Abb.Future.return ()
+      | `Timeout -> Oth.Assert.false_ "HANG : the abort of the transaction did not finish")
+      >>= fun () ->
+      Oth.Assert.not_true (Pgsql_io.connected conn);
+      with_conn lock_is_free
+      >>| fun freed -> ignore (Oth.Assert.ok_pp ~pp:pp_pgsql_combined_err freed))
+
 let test =
   Oth_abb.(
     serial
@@ -2811,6 +2945,7 @@ let test =
         test_copy_pipe;
         test_copy_pipe_source_error;
         test_copy_pipe_target_error;
+        test_tx_abort_mid_write;
       ])
 
 let reporter ppf =

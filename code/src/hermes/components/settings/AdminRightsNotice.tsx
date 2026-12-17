@@ -15,9 +15,7 @@ export function getAdminRightsNoticeCopy(change: AdminRightsChange): string {
     case 'granted':
       return 'For the new rights to take effect in the CLI, the affected user must create a new API key.';
     case 'invited':
-      // Accepting an invitation leaves the invitee's current session with its old rights, and a
-      // key is minted with the rights of the session that creates it.
-      return 'Once the invitation is accepted, the invitee must sign out and back in, then create a new API key for the tenant-admin rights to take effect in the CLI.';
+      return 'Once the invitation is accepted, the invitee must create a new API key for the tenant-admin rights to take effect in the CLI.';
   }
 }
 

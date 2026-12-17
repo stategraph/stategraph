@@ -6,7 +6,6 @@ import { Download } from "lucide-react";
 
 import {
   CostBasisSelector,
-  CostDisabledNotice,
   CostRangeSelector,
   DeltaBadge,
   PillGroup,
@@ -224,7 +223,7 @@ export function CostExplorerClient() {
     );
   }
   if (!costSupported) {
-    return <CostDisabledNotice />;
+    return null;
   }
   if (!currentTenant) {
     return (

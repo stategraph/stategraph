@@ -216,6 +216,10 @@ module Caps : sig
   val denied_body : denial_reason list -> string
 end
 
+(** The name of the response header that carries the fingerprint of the session's capabilities; see
+    {!with_session}. *)
+val caps_fingerprint_header : string
+
 (** [with_user ~caps ~f] is {!with_session} for an endpoint that needs only the acting user: the
     same two checks, the same answers when one fails, and [f] receives the session's stored user in
     place of the session. *)
@@ -239,7 +243,12 @@ val with_user :
     user acting through it.
 
     When both checks pass, [f] receives the session, with its stored user and resolved capabilities,
-    and the request context; its response is the endpoint's. *)
+    and the request context; its response is the endpoint's.
+
+    {b Fingerprint.} A response to a request that carries a session, the [403] of a denial included,
+    has the header {!caps_fingerprint_header}: a short hash of the capabilities the session resolved
+    to. Equal capabilities give the same hash, so a client that sees a hash other than the one of an
+    earlier response learns that what the session may do changed since then. *)
 val with_session :
   caps:Caps.t ->
   f:

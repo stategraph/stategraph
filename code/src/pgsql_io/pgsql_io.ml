@@ -89,12 +89,14 @@ let stmt_cache_remove t query = Hashtbl.remove t.stmt_cache query
 let stmt_cache_clear t = Hashtbl.reset t.stmt_cache
 
 (* Defined up here (rather than near the other lifecycle functions) so the Io
-   module can call it directly when it needs to fail a connection. *)
+   module can call it directly when it needs to fail a connection.
+
+   Closing the reader closes the socket the writer shares, and drops the bytes the writer has not sent:
+   a flush could wait on a link that does not move. *)
 let destroy t =
-  (* Destroy is idempotent *)
   if t.connected then (
     t.connected <- false;
-    Abbs_fc.ignore (Abbs_io_buffered.close_writer t.w))
+    Abbs_fc.ignore (Abbs_io_buffered.close t.r))
   else Abb.Future.return ()
 
 type integrity_err = {
@@ -126,6 +128,13 @@ module Io = struct
 
   let write_buf bytes = Abb_intf.Write_buf.{ buf = bytes; pos = 0; len = Bytes.length bytes }
 
+  (* An abort or an exception can stop a send with part of a message written.  The server then waits
+     for the rest of the message, with its transaction open, and no frame can follow on this
+     connection: a [Sync] or a [ROLLBACK] would be read as the rest of the message, and their answer
+     would never come.  Destroy the connection, so the server ends the session and rolls the
+     transaction back. *)
+  let sent_whole conn send = Abbs_fc.on_failure send ~failure:(fun () -> destroy conn)
+
   let send_frame conn frame =
     if conn.connected then (
       let send_frame' =
@@ -138,7 +147,7 @@ module Io = struct
         >>= fun _ -> Abbs_io_buffered.flushed conn.w
       in
       let open Abb.Future.Infix_monad in
-      send_frame'
+      sent_whole conn (fun () -> send_frame')
       >>| function
       | Ok _ as r -> r
       | Error `E_io | Error `E_no_space | Error (`Unexpected _) ->
@@ -167,7 +176,7 @@ module Io = struct
         Abbs_io_buffered.write conn.w ~bufs >>= fun _ -> Abbs_io_buffered.flushed conn.w
       in
       let open Abb.Future.Infix_monad in
-      send_frames'
+      sent_whole conn (fun () -> send_frames')
       >>| function
       | Ok _ as r -> r
       | Error `E_io | Error `E_no_space | Error (`Unexpected _) ->

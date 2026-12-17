@@ -3,7 +3,6 @@
 import { CostRangeSelector, KpiCard } from "@/components/cost";
 import { PageHeader, PageSurface } from "@/components/page";
 import {
-  SecurityDisabledNotice,
   SecurityTrendChart,
   type SecurityDimension,
 } from "@/components/security";
@@ -83,8 +82,6 @@ export function SecurityPostureClient() {
       ? history.points[history.points.length - 1]
       : null;
 
-  // While the security capability is resolving, hold off so we don't flash the
-  // disabled notice before we know.
   if (securityLoading || tenantLoading) {
     return (
       <div className="flex items-center justify-center min-h-[40vh] text-[var(--sg-text-muted)]">
@@ -94,7 +91,7 @@ export function SecurityPostureClient() {
   }
 
   if (!securitySupported) {
-    return <SecurityDisabledNotice />;
+    return null;
   }
 
   if (!currentTenant) {

@@ -8,7 +8,9 @@ import {
   isStateAreaNav,
   mainNav,
   navEntryActive,
+  navForFeatures,
   navForMode,
+  serverFeatureGate,
   stateAreaForRoute,
   type NavEntry,
   type ProductId,
@@ -296,6 +298,88 @@ test("routes outside the state areas, coming-soon screens and the routes a scree
     "/statesman",
   ]) {
     assert.equal(stateAreaForRoute(pathname), null, pathname);
+  }
+});
+
+const ALL_ON = { security: true, costs: true };
+const SECURITY_OFF = { security: false, costs: true };
+const COSTS_OFF = { security: true, costs: false };
+const ALL_OFF = { security: false, costs: false };
+
+test("the sidebar lists Security and Costs only when the server runs them", () => {
+  const ids = (entries: NavEntry[]) => entries.map((e) => e.product.id);
+  const without = (...gone: string[]) => ids(mainNav).filter((id) => !gone.includes(id));
+  assert.deepEqual(ids(navForFeatures(mainNav, ALL_ON)), ids(mainNav));
+  assert.deepEqual(ids(navForFeatures(mainNav, SECURITY_OFF)), without("security"));
+  assert.deepEqual(ids(navForFeatures(mainNav, COSTS_OFF)), without("costs"));
+  assert.deepEqual(ids(navForFeatures(mainNav, ALL_OFF)), without("security", "costs"));
+  assert.deepEqual(ids(navForFeatures(mainNav, null)), without("security", "costs"));
+  assert.deepEqual(ids(navForFeatures(accountNav, ALL_OFF)), ids(accountNav));
+});
+
+const SECURITY_ROUTES = [
+  "/security",
+  "/security/overview",
+  "/security/findings",
+  "/security/findings/detail",
+];
+const COSTS_ROUTES = [
+  "/costs",
+  "/cost-overview",
+  "/cost-explorer",
+  "/cost-analysis",
+  "/cost-budgets",
+  "/cost-policies",
+  "/cost-optimization",
+  "/billing-connections",
+];
+
+test("every route under an area the server does not run is off", () => {
+  for (const pathname of SECURITY_ROUTES) {
+    assert.equal(serverFeatureGate(pathname, SECURITY_OFF), "off", pathname);
+    assert.equal(serverFeatureGate(pathname, COSTS_OFF), "open", pathname);
+    assert.equal(serverFeatureGate(pathname, ALL_ON), "open", pathname);
+  }
+  for (const pathname of COSTS_ROUTES) {
+    assert.equal(serverFeatureGate(pathname, COSTS_OFF), "off", pathname);
+    assert.equal(serverFeatureGate(pathname, SECURITY_OFF), "open", pathname);
+    assert.equal(serverFeatureGate(pathname, ALL_ON), "open", pathname);
+  }
+});
+
+test("a Security or Costs route is pending until the server has answered", () => {
+  for (const pathname of [...SECURITY_ROUTES, ...COSTS_ROUTES]) {
+    assert.equal(serverFeatureGate(pathname, null), "pending", pathname);
+  }
+});
+
+test("routes outside Security and Costs are open whatever the server runs", () => {
+  for (const pathname of [
+    "/",
+    "/orchestration",
+    "/runs",
+    "/instances",
+    "/states/detail",
+    "/timeline",
+    "/query",
+    "/getting-started",
+    "/settings",
+    "/support",
+    "/securityx",
+    "/cost",
+  ]) {
+    for (const features of [ALL_ON, ALL_OFF, null]) {
+      assert.equal(serverFeatureGate(pathname, features), "open", pathname);
+    }
+  }
+});
+
+test("every Security and Costs screen in the sidebar is covered by the gate", () => {
+  for (const id of ["security", "costs"] as const) {
+    const area = mainNav.find((e) => e.product.id === id)!;
+    for (const node of [area, ...(area.children ?? [])]) {
+      assert.equal(serverFeatureGate(node.product.href, ALL_OFF), "off", node.product.href);
+    }
   }
 });
 

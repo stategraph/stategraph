@@ -10,9 +10,7 @@ export interface SelfHostedOnlyNoticeProps {
 /**
  * Shown in place of a feature's UI when the server runs in COMMUNISM mode (the
  * shared hosted substrate) and that feature is only available on self-hosted
- * Stategraph for now. Keeping the nav item visible and rendering this notice --
- * rather than hiding the page -- mirrors the CostDisabledNotice convention and
- * keeps the section layout consistent.
+ * Stategraph for now. The route stays reachable and renders this notice.
  */
 export function SelfHostedOnlyNotice({ feature }: SelfHostedOnlyNoticeProps) {
   return (

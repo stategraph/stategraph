@@ -1179,7 +1179,8 @@ module type Shared = sig
        [start_timeout] is how long a dispatched work manifest has to call
        home before it counts as stale.  A stale work manifest is aborted,
        because it holds the locks of its dirspaces and the queue waits behind it
-       with no end (RFD 2826). *)
+       with no end (RFD 2826).  One whose row another transaction holds is not
+       aborted, and the answer is [Maybe_stale] with it. *)
     val query_conflicting_work_manifests_in_repo_for_context :
       request_id:string ->
       job_id:Uuidm.t ->
@@ -1195,7 +1196,7 @@ module type Shared = sig
         Terrat_work_manifest3.Existing.t
         Conflicting_work_manifests.t
         option,
-        [> `Error ] )
+        [> `Error | Pgsql_io.err ] )
       result
       Abb.Future.t
 

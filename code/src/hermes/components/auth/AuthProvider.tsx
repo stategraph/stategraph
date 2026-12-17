@@ -2,7 +2,15 @@
 
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { checkAuth, initializeAuth, getSetupStatus, setSessionExpiredHandler } from '@/lib/api/client';
+import {
+  checkAuthWithCapsFingerprint,
+  initializeAuth,
+  getSetupStatus,
+  setCapsChangedHandler,
+  setSessionExpiredHandler,
+  whoami,
+  type CapsFingerprint,
+} from '@/lib/api/client';
 import { SERVER_STARTING_MESSAGE, untilServerAnswers } from '@/lib/api/serverUnavailable';
 import { identifyUser, linkWebsiteVisitor, pushSignupEvent } from '@/lib/analytics';
 import { loginHref } from '@/lib/auth/loginHref';
@@ -17,6 +25,8 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   error: string | null;
   user: WhoAmIResponse | null;
+  /** The user's rights changed since the page loaded: the page follows the old ones until a reload. */
+  rightsChanged: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -66,6 +76,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authenticated, setAuthenticated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<WhoAmIResponse | null>(null);
+  const [capsFingerprint, setCapsFingerprint] = useState<CapsFingerprint | null>(null);
+  const [rightsChanged, setRightsChanged] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [checkingSetup, setCheckingSetup] = useState(true);
   const [serverStarting, setServerStarting] = useState(false);
@@ -108,6 +120,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setSessionExpiredHandler(null);
   }, [router]);
 
+  // Rights changes: a response whose capabilities fingerprint is not the loaded whoami's means the
+  // user's rights changed. A tab that sends no request asks whoami again when it becomes visible; a
+  // 401 there goes to the session-expiry handler like any other. The banner stays until the
+  // reload, so the first change ends the watch.
+  useEffect(() => {
+    if (capsFingerprint === null || rightsChanged) return;
+    setCapsChangedHandler({ loaded: capsFingerprint, onChange: () => setRightsChanged(true) });
+    const recheck = () => {
+      if (document.visibilityState === 'visible') whoami().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      setCapsChangedHandler(null);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [capsFingerprint, rightsChanged]);
+
   useEffect(() => {
     if (!mounted) return;
 
@@ -148,11 +177,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCheckingSetup(false);
 
         // 1. First, check if we're already authenticated (cookie might be set)
-        const userResponse = await checkAuth();
-        if (userResponse) {
+        const signedIn = await checkAuthWithCapsFingerprint();
+        if (signedIn) {
           if (isNewSignup) pushSignupEvent('oauth');
           setAuthenticated(true);
-          setUser(userResponse);
+          setUser(signedIn.user);
+          setCapsFingerprint(signedIn.capsFingerprint);
           console.log('[AuthProvider] ✓ Already authenticated!');
           return;
         }
@@ -178,15 +208,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // is, so we clear the loading gate immediately; only if the very
             // first check misses do we retry once after a short beat (instead
             // of a blind fixed delay that prolongs the first-login screen).
-            let verifyUser = await checkAuth();
-            if (!verifyUser) {
+            let verified = await checkAuthWithCapsFingerprint();
+            if (!verified) {
               await new Promise(resolve => setTimeout(resolve, 150));
-              verifyUser = await checkAuth();
+              verified = await checkAuthWithCapsFingerprint();
             }
-            if (verifyUser) {
+            if (verified) {
               if (isNewSignup) pushSignupEvent('oauth');
               setAuthenticated(true);
-              setUser(verifyUser);
+              setUser(verified.user);
+              setCapsFingerprint(verified.capsFingerprint);
               // Persist session ID for future visits
               localStorage.setItem('stategraph-session-id', sessionId);
               console.log('[AuthProvider] ✓ Authentication successful!');
@@ -225,7 +256,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ isLoading, isAuthenticated: authenticated, error, user }}>
+    <AuthContext.Provider
+      value={{ isLoading, isAuthenticated: authenticated, error, user, rightsChanged }}
+    >
       {children}
     </AuthContext.Provider>
   );

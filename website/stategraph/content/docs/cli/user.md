@@ -1,11 +1,11 @@
 ---
 title: User Commands
-description: Use the stategraph user commands to see who you are, list your tenants, manage your access tokens, list users, and set installation admins.
+description: Use the stategraph user commands to see who you are, list your tenants, manage your access tokens, and list, promote, or delete users.
 order: 1
 ---
 
 
-The `stategraph user` commands show who you are and which tenants you belong to, and create, list, and delete your access tokens. For an installation admin, they also list the installation's users and grant or revoke installation admin.
+The `stategraph user` commands show who you are and which tenants you belong to, and create, list, and delete your access tokens. For an installation admin, they also list and delete the installation's users, and grant or revoke installation admin.
 
 ## Commands
 
@@ -18,6 +18,7 @@ The `stategraph user` commands show who you are and which tenants you belong to,
 | `stategraph user access-tokens delete` | Delete (revoke) an access token |
 | `stategraph user list` | List the users you manage, with their IDs and admin rights |
 | `stategraph user set-instance-admin` | Grant or revoke installation admin |
+| `stategraph user delete` | Delete a user |
 
 ## stategraph user whoami
 
@@ -228,6 +229,44 @@ The default output is an `id | is_instance_admin` table. With `--format json`:
 
 ```json
 { "id": "550e8400-e29b-41d4-a716-446655440000", "is_instance_admin": true }
+```
+
+## stategraph user delete
+
+Deletes a user. It requires the admin or users-manage capability, and authority over the user. Get the user ID from `stategraph user list`.
+
+```bash
+stategraph user delete <user-id>
+```
+
+The deletion is soft: the user is marked deleted and is no longer listed, but stays in the database. Every access token and browser session of the deleted user stops working at once. Deleting the user whose API key your scripts use breaks those scripts.
+
+The command exits non-zero when the deletion is refused:
+
+- `CANNOT_DELETE_OWN_ACCOUNT`: you cannot delete your own account.
+- `CANNOT_DELETE_LAST_ADMIN`: you cannot delete the last installation admin.
+- `Forbidden`: you lack the capability, or authority over the user. Unless you are an installation admin, you cannot delete a user who holds as much authority as you or more, nor one who belongs to a tenant that your grant does not reach.
+- `USER_NOT_FOUND`: no such user, or the user is already deleted.
+
+### Example
+
+```bash
+stategraph user delete 550e8400-e29b-41d4-a716-446655440000
+```
+
+The default output is an `id | deleted` table. With `--format json`:
+
+```json
+{ "id": "550e8400-e29b-41d4-a716-446655440000", "deleted": true }
+```
+
+### Replace the initial admin
+
+Promote the new admin, then delete the initial admin with the API key of another admin, because you cannot delete your own account:
+
+```bash
+stategraph user set-instance-admin <new-admin-id>
+STATEGRAPH_API_KEY=<new-admin-api-key> stategraph user delete <initial-admin-id>
 ```
 
 ## Scripting Examples

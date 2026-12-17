@@ -12,6 +12,7 @@
   digestif
   logs
   mirage-crypto-rng
+  mql
   mql_sql
   pgsql_io
   pgsql_pool
@@ -20,6 +21,7 @@
   sgs_cloud
   sgs_config
   sgs_eplib
+  sgs_mql
   sgs_service
   sgs_service_config
   sgs_service_storage
@@ -33,4 +35,4 @@
  (preprocessor_deps
   (glob_files_rec sql/*))
  (preprocess
-  (pps ppx_blob ppx_deriving.show)))
+  (pps ppx_blob ppx_deriving.show ppx_deriving_yojson)))

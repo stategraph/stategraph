@@ -1666,6 +1666,11 @@ module List_members = struct
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
 
+    module Bad_request = struct
+      type t = Sgs_api_components.Bad_request_err.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     module Unauthorized = struct end
 
     module Forbidden = struct
@@ -1675,6 +1680,7 @@ module List_members = struct
 
     type t =
       [ `OK of OK.t
+      | `Bad_request of Bad_request.t
       | `Unauthorized
       | `Forbidden of Forbidden.t
       ]
@@ -1683,6 +1689,7 @@ module List_members = struct
     let t =
       [
         ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
       ]

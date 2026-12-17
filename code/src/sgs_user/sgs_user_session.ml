@@ -639,16 +639,34 @@ let unauthorized ctx =
     Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Unauthorized body) ctx)
   else Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Unauthorized "") ctx
 
+let caps_fingerprint_header = "X-Stategraph-Caps-Fingerprint"
+
+(* MD5 is sufficient: the fingerprint protects no secret, it only tells two capability sets apart.
+   [Sg_caps_json.to_json] writes equal capability sets the same way. *)
+let caps_fingerprint caps =
+  Digest.to_hex (Digest.string (Yojson.Safe.to_string (Sg_caps_json.to_json caps)))
+
 let with_session ~caps ~f ctx =
+  let open Abb.Future.Infix_monad in
   match Brtl_mw_session.get_session_value key ctx with
-  | Some (Brtl_mw_session.Auth.Cookie session) | Some (Brtl_mw_session.Auth.Bearer session) -> (
-      match caps (Session.capabilities session) (Session.user session) with
-      | Caps.Allowed -> f session ctx
-      | Caps.Denied reasons ->
-          Abb.Future.return
-            (Brtl_ctx.set_response
-               (Brtl_rspnc.create ~status:`Forbidden (Caps.denied_body reasons))
-               ctx))
+  | Some (Brtl_mw_session.Auth.Cookie session) | Some (Brtl_mw_session.Auth.Bearer session) ->
+      let capabilities = Session.capabilities session in
+      let add_fingerprint ctx =
+        Brtl_ctx.set_response
+          (Brtl_rspnc.add_header
+             caps_fingerprint_header
+             (caps_fingerprint capabilities)
+             (Brtl_ctx.response ctx))
+          ctx
+      in
+      (match caps capabilities (Session.user session) with
+        | Caps.Allowed -> f session ctx
+        | Caps.Denied reasons ->
+            Abb.Future.return
+              (Brtl_ctx.set_response
+                 (Brtl_rspnc.create ~status:`Forbidden (Caps.denied_body reasons))
+                 ctx))
+      >>| add_fingerprint
   | None -> Abb.Future.return (unauthorized ctx)
 
 let with_user ~caps ~f = with_session ~caps ~f:(fun session ctx -> f (Session.user session) ctx)
