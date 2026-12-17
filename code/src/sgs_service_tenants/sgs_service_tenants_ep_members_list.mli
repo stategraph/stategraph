@@ -13,3 +13,15 @@ val run :
   cursor:string option ->
   limit:int ->
   Brtl_rtng.Handler.t
+
+module Tests : sig
+  (** [page tenant ~search ~cursor ~limit db] is the page that [run] answers: [run] without the
+      session, the membership check and the HTTP. *)
+  val page :
+    'a Sgs_tenant.t ->
+    search:string option ->
+    cursor:string option ->
+    limit:int ->
+    Pgsql_io.t ->
+    (Sgs_api_components_tenant_members_response.t, [> Sgs_tenant.err ]) result Abb.Future.t
+end

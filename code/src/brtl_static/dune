@@ -1,3 +1,0 @@
-(library
- (name brtl_static)
- (libraries brtl magic-mime))
