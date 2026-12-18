@@ -21,6 +21,8 @@ stategraph [name=value ...] apply [tag-query]
 
 Without a tag query, the command applies every stored plan. A [tag query](/docs/reference/orchestration/configuration/tag-queries) filters by `dir:<path>`, `workspace:<name>`, or tag name, with `and`, `or`, and `not`.
 
+With [`notifications.plan.dirspace_apply_commands.enabled: true`](/docs/reference/orchestration/configuration/notifications#plan-and-apply), the plan comment also lists, for each directory and workspace with changes, the command that applies it alone, for example `stategraph apply dir:aws and workspace:dev-aps1`. Comment one of these commands to apply one directory and workspace at a time.
+
 ## Parameters
 
 A comment sets a parameter as a `name=value` token before the verb:

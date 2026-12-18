@@ -37,6 +37,14 @@ module Github = struct
   let default_github_app_url = Uri.of_string "https://github.com/apps/stategraph"
   let default_github_web_base_url = Uri.of_string "https://github.com"
 
+  (* The longest pause the client takes before a request, in seconds. A computed pause
+     beyond it fails the request instead of stalling it. The value mirrors
+     [Githubc2_abb.default_max_wait]. *)
+  let default_rate_limit_max_wait = 10.0
+
+  (* The pause length, in seconds, at or above which the client logs and reports the wait. *)
+  let default_rate_limit_log_wait_threshold = 5.0
+
   type t = {
     api_base_url : Uri.t;
     app_client_id : string;
@@ -45,6 +53,8 @@ module Github = struct
     app_pem : (Mirage_crypto_pk.Rsa.priv[@opaque]);
     app_url : Uri.t;
     call_timeout : float;
+    rate_limit_log_wait_threshold : float;
+    rate_limit_max_wait : float;
     web_base_url : Uri.t;
     webhook_secret : (string[@opaque]) option;
     workflow_path_override : string option;
@@ -58,6 +68,8 @@ module Github = struct
   let app_pem t = t.app_pem
   let app_url t = t.app_url
   let call_timeout t = t.call_timeout
+  let rate_limit_log_wait_threshold t = t.rate_limit_log_wait_threshold
+  let rate_limit_max_wait t = t.rate_limit_max_wait
   let web_base_url t = t.web_base_url
   let webhook_secret t = t.webhook_secret
   let workflow_path_override t = t.workflow_path_override
@@ -179,10 +191,19 @@ let of_opt fail = function
 
 let env_str ~getenv key = of_opt (`Key_error key) (getenv key)
 
+(* Unset or empty reads as the default. A value must parse, be finite and be
+   greater than zero, so "nan" and "1e999", which both parse, fail too. *)
+let load_positive_float ~getenv ~key ~default =
+  match getenv key with
+  | None | Some "" -> Ok default
+  | Some v ->
+      let fail = `Key_error (Printf.sprintf "%s: must be a positive number" key) in
+      let open CCResult.Infix in
+      of_opt fail (CCFloat.of_string_opt v)
+      >>= fun v -> of_opt fail (if v > 0.0 && Float.is_finite v then Some v else None)
+
 let vcs_call_timeout ~getenv =
-  match getenv "TERRAT_VCS_CALL_TIMEOUT" with
-  | None | Some "" -> Ok default_vcs_call_timeout
-  | Some timeout -> of_opt (`Key_error "TERRAT_VCS_CALL_TIMEOUT") (CCFloat.of_string_opt timeout)
+  load_positive_float ~getenv ~key:"TERRAT_VCS_CALL_TIMEOUT" ~default:default_vcs_call_timeout
 
 let infracost_sslmode ~getenv =
   match getenv "PRICING_DB_SSLMODE" with
@@ -261,6 +282,16 @@ let github_of_parts
   in
   vcs_call_timeout ~getenv
   >>= fun call_timeout ->
+  load_positive_float
+    ~getenv
+    ~key:"GITHUB_RATE_LIMIT_MAX_WAIT"
+    ~default:Github.default_rate_limit_max_wait
+  >>= fun rate_limit_max_wait ->
+  load_positive_float
+    ~getenv
+    ~key:"GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD"
+    ~default:Github.default_rate_limit_log_wait_threshold
+  >>= fun rate_limit_log_wait_threshold ->
   let workflow_path_override = getenv "GITHUB_WORKFLOW_PATH_OVERRIDE" in
   Ok
     {
@@ -271,6 +302,8 @@ let github_of_parts
       app_pem;
       app_url;
       call_timeout;
+      rate_limit_log_wait_threshold;
+      rate_limit_max_wait;
       web_base_url;
       webhook_secret;
       workflow_path_override;

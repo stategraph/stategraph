@@ -93,6 +93,7 @@ A query can have more than one join. Write the join type: `JOIN` alone, `LEFT OU
 | `transaction_logs` | Transaction log entries |
 | `tenants` | Tenants |
 | `users` | Users |
+| `tenant_members` | Members of the tenants whose members you manage (as a tenant administrator or with `users-manage`): name, email, type, avatar and when they joined. Empty for any other tenant |
 | `check_results` | Check results |
 | `check_entries` | Check entries |
 | `cost_snapshots` | Cost snapshot summaries. See [Cost](/docs/infrastructure-as-a-database/cost) |

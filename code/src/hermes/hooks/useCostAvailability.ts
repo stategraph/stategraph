@@ -6,8 +6,7 @@ import type { CostAvailability, DedicatedAvailability } from "@/lib/api/client";
 /**
  * Whether the server supports the cost feature. A thin selector on top of
  * {@link useCapabilities} (driven by STATEGRAPH_PRICING_SERVICE_URL on the
- * backend); falls back to [enabled: false] so the UI degrades to the
- * not-configured (cost-docs) experience.
+ * backend); falls back to [enabled: false] so the UI shows no cost surface.
  */
 export function useCostAvailability(): {
   capability: CostAvailability | null;

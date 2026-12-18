@@ -86,15 +86,6 @@ struct
     let open Abb.Future.Infix_monad in
     f msg >>| Publish_failure.answer
 
-  (* The handlers that announce an evaluation error are nested, so a
-     [`Publish_failure] that stayed one would be published by each of them: a
-     comment the forge refused once would become up to three.  Converted here,
-     after the announcement is attempted, the handlers above it find no message
-     in [msg_of_err]. *)
-  let announced : Builder.err -> Builder.err = function
-    | `Publish_failure -> (Publish_failure.announced `Publish_failure :> Builder.err)
-    | #Builder.err as err -> err
-
   (* Commit checks are not the user's only channel, so unlike [publish_comment']
      a failure here is worth a comment of its own.
 
@@ -792,6 +783,15 @@ struct
     | `Error -> Some (Msg.Operation_failed (`Internal_err "UNKNOWN"))
     | `Publish_failure -> Some (Msg.Operation_failed (`Vcs_api_err Publish_failure.operation))
     | `Noop | `Suspend_eval _ | `Rerun _ | `Silent_failure -> None
+
+  (* The log keeps the error, because the silence that replaces it names nothing. *)
+  let announce s ~publish err =
+    match msg_of_err err with
+    | None -> Abb.Future.return err
+    | Some msg ->
+        let open Abb.Future.Infix_monad in
+        Logs.info (fun m -> m "%s : ANNOUNCE : %a" (Builder.log_id s) Builder.pp_err err);
+        publish msg >>| fun attempt -> Publish_failure.announced ~attempt err
 
   let forward_std_keys s store =
     store

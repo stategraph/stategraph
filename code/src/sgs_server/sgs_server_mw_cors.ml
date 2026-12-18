@@ -36,7 +36,9 @@ let post_handler default_origin ctx =
     Brtl_ctx.response ctx
     |> Brtl_rspnc.add_header "Access-Control-Allow-Origin" origin
     |> Brtl_rspnc.add_header "Access-Control-Allow-Credentials" "true"
-    |> Brtl_rspnc.add_header "Access-Control-Expose-Headers" "link"
+    |> Brtl_rspnc.add_header
+         "Access-Control-Expose-Headers"
+         ("link, " ^ Sgs_user_session.caps_fingerprint_header)
   in
   Abb.Future.return (Brtl_ctx.set_response response ctx)
 

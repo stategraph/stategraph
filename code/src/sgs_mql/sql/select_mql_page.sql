@@ -37,6 +37,37 @@ tenants as (
     on tu.tenant_id = t.id
   where tu.user_id = $user_id and t.ended_at is null
 ),
+tenant_members as not materialized (
+  -- SECURITY (per-role gate, #3991): the member directory of a tenant, emails
+  -- included, is an administrative record: it is read under the admin or
+  -- users-manage grant that manages those members, not under membership alone
+  -- (see sg_caps.mli).  $managed_tenant_ids is that set, decided in OCaml by
+  -- Sgs_mql_paged.managed_tenants from the session's capabilities, so the
+  -- glob-and-negation rules have one implementation.  It is empty unless the
+  -- query names this table.  The join to the tenants CTE keeps the caller's
+  -- open tenants only.
+  --
+  -- No capability column, on purpose: what a member holds over other tenants is
+  -- not the manager's to read.
+  --
+  -- This CTE comes before the tenant_users and users CTEs so that it reads the
+  -- real tables: the users CTE holds the caller's own row only, and the
+  -- tenant_users CTE has no created_at.
+  select
+    tu.tenant_id as tenant_id,
+    u.id as user_id,
+    u.name as name,
+    u.email as email,
+    u.type as type,
+    u.avatar_url as avatar_url,
+    tu.created_at as joined_at
+  from tenant_users as tu
+  inner join tenants as t
+    on t.id = tu.tenant_id
+  inner join users as u
+    on u.id = tu.user_id
+  where tu.tenant_id = any($managed_tenant_ids) and u.state = 'active'
+),
 tenant_users as (
   select
     tu.tenant_id as tenant_id,

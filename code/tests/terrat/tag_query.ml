@@ -595,6 +595,59 @@ let test_selects_dirspaces_only =
         ];
       Oth.Assert.not_true (Terrat_tag_query.selects_dirspaces_only Terrat_tag_query.any))
 
+module Of_dirspace = struct
+  let tags = [ "of_dirspace" ]
+
+  let tag_set_of { Terrat_dirspace.dir; workspace } =
+    Terrat_tag_set.of_list [ "dir:" ^ dir; "workspace:" ^ workspace ]
+
+  let matches query dirspace =
+    let ctx = Terrat_tag_query.Ctx.make ~dirspace () in
+    Terrat_tag_query.match_ ~ctx ~tag_set:(tag_set_of dirspace) query
+
+  let test_text =
+    Oth.test ~tags ~name:"Of dirspace: text" (fun _ ->
+        let text dir workspace =
+          Terrat_tag_query.to_string
+            (Terrat_tag_query.of_dirspace { Terrat_dirspace.dir; workspace })
+        in
+        Oth.Assert.Eq.string ~expected:"dir:aws and workspace:dev" ~actual:(text "aws" "dev");
+        Oth.Assert.Eq.string
+          ~expected:{|"dir:my dir" and workspace:dev|}
+          ~actual:(text "my dir" "dev");
+        Oth.Assert.Eq.string
+          ~expected:{|dir:a\b and "workspace:x\"y\\z"|}
+          ~actual:(text {|a\b|} {|x"y\z|});
+        ())
+
+  (* The text a user comments selects the dirspace it was made of, and neither its neighbour in
+     the same directory nor its neighbour in the same workspace. *)
+  let test_round_trip =
+    Oth.test ~tags ~name:"Of dirspace: text parses back" (fun _ ->
+        CCList.iter
+          (fun ({ Terrat_dirspace.dir; workspace } as dirspace) ->
+            let query = Terrat_tag_query.of_dirspace dirspace in
+            let parsed = of_string_exn (Terrat_tag_query.to_string query) in
+            Oth.Assert.none (Terrat_tag_query.warning parsed);
+            CCList.iter
+              (fun q ->
+                Oth.Assert.true_ (matches q dirspace);
+                Oth.Assert.not_true (matches q { Terrat_dirspace.dir; workspace = workspace ^ "2" });
+                Oth.Assert.not_true (matches q { Terrat_dirspace.dir = dir ^ "2"; workspace }))
+              [ query; parsed ])
+          [
+            { Terrat_dirspace.dir = "."; workspace = "default" };
+            { Terrat_dirspace.dir = "envs/prod"; workspace = "prod-use1" };
+            { Terrat_dirspace.dir = "my dir"; workspace = "my\tworkspace" };
+            { Terrat_dirspace.dir = "it's"; workspace = {|say "hi"|} };
+            { Terrat_dirspace.dir = "f(x)"; workspace = {|back\slash and space|} };
+            { Terrat_dirspace.dir = "and"; workspace = "or" };
+          ];
+        ())
+
+  let tests = [ test_text; test_round_trip ]
+end
+
 (* RFD 2110, "Unit tests: tag query".  In a [depends_on] the dirspace of the
    context is the candidate dependency, so [outputs:app/db] asks whether the
    candidate is [app/db] and one of its outputs changed.  The outputs of the
@@ -865,6 +918,7 @@ let test =
        test_implicit_and_binds_like_and;
        test_selects_dirspaces_only;
      ]
+    @ Of_dirspace.tests
     @ Rfd_2110.tests)
 
 let () =

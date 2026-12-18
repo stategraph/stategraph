@@ -4,22 +4,20 @@ import { Button } from "@/components/ui/button";
 
 export interface FeatureDisabledNoticeProps {
   icon: LucideIcon;
-  /** Heading, e.g. "Cost tracking isn't enabled on this server". */
+  /** Heading, e.g. "Orchestration isn't enabled on this server". */
   title: string;
   /** One-paragraph explanation ending with a pointer at the docs. */
   body: string;
   docsHref: string;
-  /** Docs button label, e.g. "Read the cost docs". */
+  /** Docs button label, e.g. "Read the docs". */
   docsLabel: string;
 }
 
 /**
- * The one shape for "this feature isn't available here" notices — feature
- * disabled on the server, self-hosted-only in COMMUNISM mode, orchestration
- * off. The convention: keep the page and its nav item visible and point the
- * user at how to turn the feature on, rather than hiding or redirecting.
- * Consumers (CostDisabledNotice and friends) supply only the copy, so every
- * such notice renders identically.
+ * The one shape for "this feature isn't available here" notices —
+ * self-hosted-only in COMMUNISM mode, orchestration off. Consumers
+ * (SelfHostedOnlyNotice, OrchestrationUnavailable) supply only the copy, so
+ * every such notice renders identically.
  */
 export function FeatureDisabledNotice({ icon: Icon, title, body, docsHref, docsLabel }: FeatureDisabledNoticeProps) {
   return (

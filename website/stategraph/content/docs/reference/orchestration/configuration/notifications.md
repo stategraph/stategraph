@@ -24,6 +24,8 @@ notifications:
     visible_on: always
     status_checks:
       enabled: true
+    dirspace_apply_commands:
+      enabled: false
   apply:
     visible_on: always
     status_checks:
@@ -80,12 +82,13 @@ In `header` mode, the per-dirspace changes tables of the plan and apply comments
 
 ### Plan and Apply
 
-`plan` and `apply` set what a run of that kind posts: its comment and its per-dirspace status check. They are separate from `summary`, so they work with or without the summary, in either mode. They are not a Pro feature.
+`plan` and `apply` set what a run of that kind posts: its comment, the apply commands of the plan comment, and its per-dirspace status check. They are separate from `summary`, so they work with or without the summary, in either mode. They are not a Pro feature.
 
 | Key | Type | Description |
 | --- | --- | --- |
 | `plan.visible_on` | string | When the plan comment of each run posts: `always`, `change_or_failure`, `failure`, `success`, or `never`. Default is `always`. |
 | `plan.status_checks.enabled` | boolean | `true` gives each dirspace of a plan its own status check, `stategraph plan: <directory> <workspace>`. Default is `true`. |
+| `plan.dirspace_apply_commands.enabled` | boolean | `true` makes the plan comment list, for each dirspace with changes, the command that applies that dirspace alone, for example `stategraph apply dir:aws and workspace:dev-aps1`. Default is `false`. |
 | `apply.visible_on` | string | When the apply comment of each run posts: `always`, `failure`, `success`, or `never`. Default is `always`. |
 | `apply.status_checks.enabled` | boolean | `true` gives each dirspace of an apply its own status check, `stategraph apply: <directory> <workspace>`. Default is `true`. |
 

@@ -115,10 +115,23 @@ stale_work_manifests as (
                           from job_work_manifests as jwm
                           where jwm.work_manifest = gwm.id and jwm.job_id = $job_id)
 ),
+-- The stale work manifests whose row no other transaction holds.  Any pull
+-- request of the repository can own a stale work manifest, thus a wait here
+-- would let one held row stop every operation on its dirspaces until the lock
+-- timeout.  A held one stays running, and the SELECT that follows this UPDATE
+-- reports it as maybe stale.  The duplicates above do wait: the new plan
+-- replaces them.
+free_stale_work_manifests as (
+    select id
+    from work_manifests
+    where id in (select id from stale_work_manifests)
+    for no key update
+    skip locked
+),
 work_manifests_to_abort as (
     select id from work_manifests_for_dirspace
     union
-    select id from stale_work_manifests
+    select id from free_stale_work_manifests
 )
 update work_manifests
 set state = 'aborted', completed_at = now()

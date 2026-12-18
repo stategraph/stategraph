@@ -1,4 +1,9 @@
-import { stateAreaForRoute, type ProductId, type StateAreaId } from "@/config/products";
+import {
+  stateAreaForRoute,
+  type ProductId,
+  type ServerFeatures,
+  type StateAreaId,
+} from "@/config/products";
 import type { AttentionKind } from "@/app/(console)/home/dashboard";
 import type { NextStepId } from "./next-steps";
 
@@ -152,13 +157,11 @@ export function homeLayout(firstRunSetup: boolean | null, shape: SetupShape | nu
 }
 
 /** Where a locked area's sidebar row leads: the Orchestration setup before the first run, the area
- *  itself after it. An area the server has turned off leads to its own page, which says so. */
+ *  itself after it. */
 export function featureNavLockTarget(
   lock: Exclude<FeatureNavLock, "unlocked">,
   areaHref: string,
-  featureOff = false,
 ): { href: string; hint: string } {
-  if (featureOff) return { href: areaHref, hint: SETUP_COPY.featureNav.offHint };
   return lock === "first-run"
     ? { href: ORCHESTRATION_SETUP_HREF, hint: SETUP_COPY.featureNav.firstRunHint }
     : { href: areaHref, hint: SETUP_COPY.featureNav.stateHint };
@@ -171,21 +174,25 @@ const SELF_HOSTED_ONLY_SCREENS: ReadonlySet<ProductId> = new Set<ProductId>([
 ]);
 
 /** The state area whose page body gives way to the Infrastructure as a Database empty state, or
- *  `null` to render the page. A feature that is off on this server keeps its own notice. */
+ *  `null` to render the page. */
 export function stateAreaGate(args: {
   lock: FeatureNavLock;
   pathname: string;
   mode: string | undefined;
-  costsEnabled: boolean;
-  securityEnabled: boolean;
 }): StateAreaId | null {
   if (args.lock !== "needs-state") return null;
   const route = stateAreaForRoute(args.pathname);
   if (!route) return null;
-  if (route.area === "costs" && !args.costsEnabled) return null;
-  if (route.area === "security" && !args.securityEnabled) return null;
   if (args.mode === "COMMUNISM" && SELF_HOSTED_ONLY_SCREENS.has(route.screen)) return null;
   return route.area;
+}
+
+/** What Infrastructure as a Database adds on this server, as a sentence fragment. */
+function stateAdditions(features: ServerFeatures | null): string {
+  const items = ["inventory", "search", "queries"];
+  if (features?.security) items.push("security scans");
+  if (features?.costs) items.push("cost estimates");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 export const SETUP_COPY = {
@@ -207,7 +214,6 @@ export const SETUP_COPY = {
   featureNav: {
     firstRunHint: "After your first run",
     stateHint: "Needs a state",
-    offHint: "Not enabled on this server",
   },
   stateArea: {
     title: (area: string) => `${area} needs Infrastructure as a Database`,
@@ -230,7 +236,8 @@ export const SETUP_COPY = {
     },
     state: {
       title: "Infrastructure as a Database",
-      body: "With Orchestration, your state stays in your own backend, such as S3 or GCS. Infrastructure as a Database imports it into PostgreSQL and adds inventory, search, queries, security scans, and cost estimates for every resource.",
+      body: (features: ServerFeatures | null) =>
+        `With Orchestration, your state stays in your own backend, such as S3 or GCS. Infrastructure as a Database imports it into PostgreSQL and adds ${stateAdditions(features)} for every resource.`,
       action: "Set up Infrastructure as a Database",
       docsAction: "Learn more",
     },

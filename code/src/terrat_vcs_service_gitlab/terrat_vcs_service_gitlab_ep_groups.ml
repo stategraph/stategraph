@@ -10,12 +10,7 @@ module List = struct
     let vcs_config = Terrat_vcs_service_gitlab_provider.Api.Config.vcs_config config in
     Pgsql_pool.with_conn storage ~f:(fun db -> Oauth.access_token ~config:vcs_config db user)
     >>= fun token ->
-    let client =
-      Openapic_abb.create
-        ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-        ~user_agent:"Terrateam"
-        (`Bearer token)
-    in
+    let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token () in
     let module Groups = Gitlabc_groups.GetApiV4Groups in
     Openapic_abb.collect_all
       ~page:Openapic_abb.Page.gitlab

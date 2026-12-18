@@ -590,8 +590,7 @@ let test_parameter_err_value_not_allowed_no_values =
       Oth.Assert.String.contains_all
         ~haystack:body
         ~needles:[ "`mode`"; "`NOPE`"; "accepts no value at all" ];
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"- `DEBUG`";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"{{";
+      Oth.Assert.String.doesnt_contain_any ~haystack:body ~needles:[ "- `DEBUG`"; "{{" ];
       let terrateam = render_brand Terrat_brand.Terrateam Tmpl.parameter_err_value_not_allowed kv in
       Oth.Assert.String.contains ~haystack:terrateam ~needle:"terrateam.io";
       Oth.Assert.String.doesnt_contain ~haystack:terrateam ~needle:"stategraph")
@@ -738,8 +737,9 @@ let test_maybe_stale_work_manifests_unlock_key =
              ])
       in
       Oth.Assert.String.contains ~haystack:body ~needle:"stategraph unlock 123 drift";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"unlock 123 123";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"drift drift";
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:body
+        ~needles:[ "unlock 123 123"; "drift drift" ];
       (* The table keeps one row per stuck run even though the command dedupes. *)
       Oth.Assert.String.contains
         ~haystack:body
@@ -886,8 +886,7 @@ let test_terrateam_brand_rewrite =
              ~suggestion:(Some "dir:foo or dir:bar"))
       in
       Oth.Assert.String.contains ~haystack:body ~needle:"terrateam apply dir:foo or dir:bar";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"stategraph";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"Stategraph")
+      Oth.Assert.String.doesnt_contain_any ~haystack:body ~needles:[ "stategraph"; "Stategraph" ])
 
 (* #1651: the unknown-command reply is the one place a reader learns the trigger
    word, so it is stored in the shipped Stategraph wording and reaches the
@@ -980,6 +979,8 @@ type counts = {
 let plan_complete2_kv
     ?counts
     ?(summary_unified = false)
+    ?(applied = [])
+    ?(dirspace_apply_commands = false)
     ~changes
     ~is_layered_run
     ~num_more_layers
@@ -1022,6 +1023,7 @@ let plan_complete2_kv
       ("gates", `List []);
       ("compact_view", `Bool false);
       ("compact_dirspaces", `Bool false);
+      ("dirspace_apply_commands", `Bool dirspace_apply_commands);
       ( "dirspaces",
         `List
           (CCList.mapi
@@ -1030,6 +1032,7 @@ let plan_complete2_kv
                  [
                    ("dir", `String (Printf.sprintf "dir-%d" idx));
                    ("workspace", `String "default");
+                   ("tag_query", `String (Printf.sprintf "dir:dir-%d and workspace:default" idx));
                    ("success", `Bool true);
                    ( "steps",
                      `List
@@ -1046,7 +1049,7 @@ let plan_complete2_kv
                        ] );
                    ("has_changes", `Bool has_changes);
                    ("run_url", `Null);
-                   ("applied", `Bool false);
+                   ("applied", `Bool (Sln_list.Int.mem idx applied));
                    ("imported", `String imported);
                    ("created", `String created);
                    ("updated", `String updated);
@@ -1082,8 +1085,7 @@ let test_plan_complete2_no_changes_last_layer =
       in
       Oth.Assert.String.contains ~haystack:body ~needle:no_changes_layer;
       Oth.Assert.String.contains ~haystack:body ~needle:"with 1 layer remaining to apply";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:next_layer;
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:apply_footer)
+      Oth.Assert.String.doesnt_contain_any ~haystack:body ~needles:[ next_layer; apply_footer ])
 
 let test_plan_complete2_upgrade_link =
   Oth.test ~tags:[ "plan_complete" ] ~name:"Plan complete: upgrade link" (fun _ ->
@@ -1110,8 +1112,7 @@ let test_plan_complete2_no_changes_not_layered =
           (plan_complete2_kv ~changes:[ false ] ~is_layered_run:false ~num_more_layers:0 ())
       in
       Oth.Assert.String.contains ~haystack:body ~needle:"There are no changes.";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"in this layer";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:apply_footer)
+      Oth.Assert.String.doesnt_contain_any ~haystack:body ~needles:[ "in this layer"; apply_footer ])
 
 (* The summary header carries the per-dirspace resource counts from the plan step's
    [resource_summary] payload, plus a totals row (#1929). *)
@@ -1312,6 +1313,116 @@ let test_plan_complete2_mixed_keeps_apply =
       in
       Oth.Assert.String.contains ~haystack:body ~needle:apply_footer;
       Oth.Assert.String.doesnt_contain ~haystack:body ~needle:no_changes_layer)
+
+let single_dirspace_footer = "To apply the changes of a single directory and workspace, comment:"
+
+(* [notifications.plan.dirspace_apply_commands] is off unless the repository turns it on: the plan
+   comment then keeps the single [stategraph apply] of a repository that never configured it. *)
+let test_plan_complete2_apply_commands_off_by_default =
+  Oth.test
+    ~tags:[ "plan_complete" ]
+    ~name:"Plan complete: no apply command list by default"
+    (fun _ ->
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv ~changes:[ true; true ] ~is_layered_run:false ~num_more_layers:0 ())
+      in
+      Oth.Assert.String.contains ~haystack:body ~needle:apply_footer;
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:body
+        ~needles:[ single_dirspace_footer; "dir:dir-0 and" ];
+      ())
+
+(* With the setting on, each dirspace to apply gets the command that applies it alone, in the brand of the repository.  A
+   dirspace without changes is not listed. *)
+let test_plan_complete2_apply_commands =
+  Oth.test ~tags:[ "plan_complete" ] ~name:"Plan complete: one apply command per dirspace" (fun _ ->
+      let body =
+        render_brand
+          Terrat_brand.Terrateam
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~changes:[ true; false; true ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.contains
+        ~haystack:body
+        ~needle:
+          (single_dirspace_footer
+          ^ "\n\n\
+             - `terrateam apply dir:dir-0 and workspace:default`\n\
+             - `terrateam apply dir:dir-2 and workspace:default`\n");
+      ())
+
+(* The workspaces of one directory are planned in work manifests of their own, thus a plan comment
+   often holds one dirspace.  It still lists the command of that dirspace: [stategraph apply] applies
+   every plan of the pull request, and not only the plan of this comment. *)
+let test_plan_complete2_apply_command_for_one_dirspace =
+  Oth.test
+    ~tags:[ "plan_complete" ]
+    ~name:"Plan complete: apply command for a single dirspace"
+    (fun _ ->
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~changes:[ true; false ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.contains_all
+        ~haystack:body
+        ~needles:
+          [
+            apply_footer;
+            single_dirspace_footer ^ "\n\n- `stategraph apply dir:dir-0 and workspace:default`\n";
+          ];
+      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"dir:dir-1 and";
+      ())
+
+(* A dirspace applied earlier stays in the comment for history, and has nothing left to apply. *)
+let test_plan_complete2_apply_commands_skip_applied =
+  Oth.test
+    ~tags:[ "plan_complete" ]
+    ~name:"Plan complete: no apply command for an applied dirspace"
+    (fun _ ->
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~applied:[ 1 ]
+             ~changes:[ true; true; true ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.contains
+        ~haystack:body
+        ~needle:
+          (single_dirspace_footer
+          ^ "\n\n\
+             - `stategraph apply dir:dir-0 and workspace:default`\n\
+             - `stategraph apply dir:dir-2 and workspace:default`\n");
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~applied:[ 0; 1 ]
+             ~changes:[ true; true ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:single_dirspace_footer;
+      ())
 
 (* The payload [Terrat_vcs_service_github_provider] builds for a [depends_on] that
    reaches out of its stack.  The message is only useful if it names both
@@ -1521,10 +1632,9 @@ let test_work_manifest_stale_apply =
             "Plan and apply these directories again.";
             "stategraph plan";
           ];
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"The apply is complete";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"You can continue";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"This plan is stale.";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"plan dir:";
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:body
+        ~needles:[ "The apply is complete"; "You can continue"; "This plan is stale."; "plan dir:" ];
       ())
 
 (* An apply whose files cannot be compared does not apply the head either. *)
@@ -1937,8 +2047,7 @@ let test_plan_complete2_not_stale =
              `Null
              (plan_complete2_kv ~changes:[ true ] ~is_layered_run:false ~num_more_layers:0 ()))
       in
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"Commits moved";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"[!WARNING]";
+      Oth.Assert.String.doesnt_contain_any ~haystack:body ~needles:[ "Commits moved"; "[!WARNING]" ];
       ())
 
 (* The publisher always adds the keys [parameters] and [fail_if_set] to the data of the run
@@ -2094,15 +2203,17 @@ let test_run_parameters_absent =
           Tmpl.plan_complete2
           (plan_complete2_kv ~changes:[ true ] ~is_layered_run:false ~num_more_layers:0 ())
       in
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"**Parameters**";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"so this run counts as failed";
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:body
+        ~needles:[ "**Parameters**"; "so this run counts as failed" ];
       let body =
         render
           Tmpl.apply_complete2
           (apply_complete2_kv ~compact_view:false ~applied:false ~num_dirspaces:1 ())
       in
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"**Parameters**";
-      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"so this run counts as failed";
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:body
+        ~needles:[ "**Parameters**"; "so this run counts as failed" ];
       ())
 
 (* Several parameters render in one line, in the order the run set them. *)
@@ -2188,8 +2299,9 @@ let test_run_parameters_brand =
         (CCString.equal
            (CCList.hd stategraph)
            (CCList.hd (block (render_brand Terrat_brand.Terrateam Tmpl.plan_complete2 kv))));
-      Oth.Assert.String.doesnt_contain ~haystack:(CCList.hd stategraph) ~needle:"terrateam";
-      Oth.Assert.String.doesnt_contain ~haystack:(CCList.hd stategraph) ~needle:"stategraph";
+      Oth.Assert.String.doesnt_contain_any
+        ~haystack:(CCList.hd stategraph)
+        ~needles:[ "terrateam"; "stategraph" ];
       ())
 
 let test =
@@ -2229,6 +2341,10 @@ let test =
       test_apply_complete2_unified_details;
       test_plan_complete2_changes_keep_apply;
       test_plan_complete2_mixed_keeps_apply;
+      test_plan_complete2_apply_commands_off_by_default;
+      test_plan_complete2_apply_commands;
+      test_plan_complete2_apply_command_for_one_dirspace;
+      test_plan_complete2_apply_commands_skip_applied;
       test_published_bodies_carry_the_self_marker;
       test_operation_failed_branch_not_found;
       test_operation_failed_compute_aborted;

@@ -31,7 +31,6 @@ import { StateFilter } from "@/components/filters";
 import {
   ActualResourceTable,
   CostBasisSelector,
-  CostDisabledNotice,
   CostHistoryChart,
   CostRangeSelector,
   CoverageGapsPanel,
@@ -253,14 +252,12 @@ export function CostAnalysisClient() {
     );
   }, [actuals]);
 
-  // When cost is disabled on the server (capabilities.costs.enabled is false),
-  // show the shared "enable cost" notice -- the same one Overview and Explorer
-  // show, so every cost page stays consistent. A supported-but-empty tenant
-  // still renders the normal UI: the StateFilter greys out states without data
-  // and the chart surface shows the inline "No cost data yet" empty state.
+  // A supported-but-empty tenant renders the normal UI: the StateFilter greys
+  // out states without data and the chart surface shows the inline "No cost
+  // data yet" empty state.
   const costSupported = !costLoading && costCapability?.enabled === true;
   if (!costLoading && !costSupported) {
-    return <CostDisabledNotice />;
+    return null;
   }
 
   if (statesLoading || costLoading || latestCostsLoading) {

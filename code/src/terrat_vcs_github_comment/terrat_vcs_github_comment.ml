@@ -264,6 +264,10 @@ module S = struct
     let module N = Terrat_base_repo_config_v1.Notifications in
     N.Summary.enabled (Terrat_base_repo_config_v1.notifications t.repo_config).N.summary
 
+  let dirspace_apply_commands t =
+    let module N = Terrat_base_repo_config_v1.Notifications in
+    (Terrat_base_repo_config_v1.notifications t.repo_config).N.plan.N.Plan.dirspace_apply_commands
+
   (* Whether the summary runs in pull_request mode: the unified comment carries the per-dirspace
      rollup, so the classic comment collapses its changes table into a details block whose summary
      line shows the totals. *)
@@ -322,6 +326,7 @@ module S = struct
       ~compacted_dirspaces
       ~summary:(summary_enabled t)
       ~summary_unified:(summary_unified_enabled t)
+      ~dirspace_apply_commands:(dirspace_apply_commands t)
       ~pull_request_ref:(pull_request_ref t)
       ~dirspace_run_urls:(dirspace_run_urls t els)
       ~fail_if_set:t.fail_if_set

@@ -1,5 +1,13 @@
 {
   "components": {
+    "headers": {
+      "caps-fingerprint": {
+        "description": "A short hash of the capabilities of the request's session, the same for equal capabilities. Every response to a request that carries a session has it, a 403 included. A client compares it with the one of an earlier response: a different hash means that what the session may do changed since then.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
     "parameters": {
       "user_id": {
         "description": "The user the request is about, as a UUID.",
@@ -7729,7 +7737,24 @@
         },
         "responses": {
           "200": {},
-          "401": {}
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/error-response"
+                    },
+                    {
+                      "$ref": "capability-denied.json#/definitions/response"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing)."
+          }
         }
       }
     },
@@ -7801,7 +7826,24 @@
         },
         "responses": {
           "200": {},
-          "401": {}
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/error-response"
+                    },
+                    {
+                      "$ref": "capability-denied.json#/definitions/response"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing)."
+          }
         }
       }
     },
@@ -10326,6 +10368,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bad-request-err"
+                }
+              }
+            },
+            "description": "A cursor that does not apply to this query (APPLY_PAGE_ERR), or a timed-out query (TIMEOUT_ERR)."
           },
           "401": {},
           "403": {
@@ -13049,6 +13101,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/user"
                 }
+              }
+            },
+            "headers": {
+              "X-Stategraph-Caps-Fingerprint": {
+                "$ref": "#/components/headers/caps-fingerprint"
               }
             }
           },

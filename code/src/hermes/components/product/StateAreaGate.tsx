@@ -7,7 +7,7 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getProductById, type StateAreaId } from "@/config/products";
 import { useLicense } from "@/contexts";
-import { useCapabilities, useDeepLinkRouter, useFeatureNavLock } from "@/hooks";
+import { useDeepLinkRouter, useFeatureNavLock } from "@/hooks";
 import {
   SETUP_COPY,
   STATE_DOCS_HREF,
@@ -23,15 +23,8 @@ export function StateAreaGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const lock = useFeatureNavLock();
   const { mode } = useLicense();
-  const { capabilities } = useCapabilities();
 
-  const area = stateAreaGate({
-    lock,
-    pathname,
-    mode,
-    costsEnabled: capabilities?.costs.enabled === true,
-    securityEnabled: capabilities?.security.enabled === true,
-  });
+  const area = stateAreaGate({ lock, pathname, mode });
   if (area === null) return <>{children}</>;
   return <StateAreaEmptyState area={area} />;
 }

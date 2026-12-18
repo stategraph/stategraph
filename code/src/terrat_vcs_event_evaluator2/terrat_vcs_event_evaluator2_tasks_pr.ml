@@ -2438,7 +2438,7 @@ struct
           Builder.run_db s ~f:(fun db -> store_stacks s db account repo pull_request config))
 
     let can_run_plan =
-      run ~name:"can_run_plan" (fun _s { Bs.Fetcher.fetch } ->
+      run ~name:"can_run_plan" (fun s { Bs.Fetcher.fetch } ->
           let maybe_publish_msg msg =
             let open Irm in
             fetch Keys.publish_comment
@@ -2476,13 +2476,8 @@ struct
           >>= function
           | Ok _ as r -> Abb.Future.return r
           | Error err ->
-              (* Publish best effort: failing to comment must not replace the
-                 error that actually stopped the operation. *)
-              CCOption.map_or
-                ~default:(Abbs_fc.return_ok ())
-                maybe_publish_msg
-                (Tasks_base.msg_of_err err)
-              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
+              Tasks_base.announce s ~publish:maybe_publish_msg err
+              >>= fun err -> Abbs_fc.return_err err)
 
     let can_run_apply =
       run ~name:"can_run_apply" (fun s { Bs.Fetcher.fetch } ->
@@ -2533,13 +2528,8 @@ struct
           >>= function
           | Ok _ as r -> Abb.Future.return r
           | Error err ->
-              (* Publish best effort: failing to comment must not replace the
-                 error that actually stopped the operation. *)
-              CCOption.map_or
-                ~default:(Abbs_fc.return_ok ())
-                maybe_publish_msg
-                (Tasks_base.msg_of_err err)
-              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
+              Tasks_base.announce s ~publish:maybe_publish_msg err
+              >>= fun err -> Abbs_fc.return_err err)
 
     let get_context_for_pull_request =
       run ~name:"get_context_for_pull_request" (fun s { Bs.Fetcher.fetch } ->
@@ -2671,22 +2661,18 @@ struct
                 (* A configuration read that fails ends the evaluation, but the repository's
                    owner still hears the reason: publish it best effort, the way [iter_job]
                    does, and let the error stand. *)
-                let maybe_publish_err err =
+                let maybe_publish_msg msg =
                   let open Irm in
-                  CCOption.map_or
-                    ~default:(Abbs_fc.return_ok ())
-                    (fun msg ->
-                      fetch Keys.publish_comment
-                      >>= fun publish_comment -> publish_comment' publish_comment msg)
-                    (Tasks_base.msg_of_err err)
+                  fetch Keys.publish_comment
+                  >>= fun publish_comment -> publish_comment' publish_comment msg
                 in
                 let open Abb.Future.Infix_monad in
                 eval
                 >>= function
                 | Ok _ as r -> Abb.Future.return r
                 | Error err ->
-                    maybe_publish_err err
-                    >>= fun _ -> Abb.Future.return (Error (Tasks_base.announced err))))
+                    Tasks_base.announce s ~publish:maybe_publish_msg err
+                    >>= fun err -> Abbs_fc.return_err err))
           >>= fun job_type ->
           match job_type with
           | Some job_type ->

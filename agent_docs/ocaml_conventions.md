@@ -21,6 +21,16 @@ This project uses **dune**. `dune-project` lives at the repo root; per-package `
 - The root `code/dune` defines the `@code/stategraph` aggregate alias and the dev/release env flags. Touch it only when adding a new top-level component.
 - `_build/` lives at the repo root, not under `code/`. Don't commit it.
 
+**Avoid cold builds:**
+
+A cold build starts from an empty `_build/`, so dune recompiles the whole tree: many minutes before the first error or test result. Work needs a fast feedback loop, and a cold build breaks it. These start a cold build:
+
+- a build in a new git worktree (for example `.claude/worktrees/*`) or in a fresh clone,
+- a build of a `git archive` export, or a build with `--root` or `--build-dir` pointed at another directory,
+- `dune clean`, or deleting `_build/`.
+
+Instead, edit and build in the existing checkout. Its `_build/` is warm, so dune recompiles only what changed. Build the narrowest target that shows the result (see the Build System rules in `CLAUDE.md`).
+
 **Adding a new OCaml module:**
 1. Create files in `code/src/<module_name>/` (always `<name>.ml` + `<name>.mli`).
 2. Create a `dune` file alongside them. See `code/src/abb_intf/dune` for the minimal shape.

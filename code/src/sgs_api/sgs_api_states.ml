@@ -1235,13 +1235,42 @@ module Backend_set_workspace = struct
     module OK = struct end
     module Unauthorized = struct end
 
+    module Forbidden = struct
+      type t =
+        | Error_response of Sgs_api_components.Error_response.t
+        | Sgs_capability_denied_response of Sgs_capability_denied_response.t
+      [@@deriving show, eq]
+
+      let of_yojson =
+        Json_schema.one_of
+          (let open CCResult in
+           [
+             (fun v ->
+               map (fun v -> Error_response v) (Sgs_api_components.Error_response.of_yojson v));
+             (fun v ->
+               map
+                 (fun v -> Sgs_capability_denied_response v)
+                 (Sgs_capability_denied_response.of_yojson v));
+           ])
+
+      let to_yojson = function
+        | Error_response v -> Sgs_api_components.Error_response.to_yojson v
+        | Sgs_capability_denied_response v -> Sgs_capability_denied_response.to_yojson v
+    end
+
     type t =
       [ `OK
       | `Unauthorized
+      | `Forbidden of Forbidden.t
       ]
     [@@deriving show, eq]
 
-    let t = [ ("200", fun _ -> Ok `OK); ("401", fun _ -> Ok `Unauthorized) ]
+    let t =
+      [
+        ("200", fun _ -> Ok `OK);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
   end
 
   let url = "/api/v1/states/backend/{group_id}/{workspace}"
@@ -1330,13 +1359,42 @@ module Backend_set = struct
     module OK = struct end
     module Unauthorized = struct end
 
+    module Forbidden = struct
+      type t =
+        | Error_response of Sgs_api_components.Error_response.t
+        | Sgs_capability_denied_response of Sgs_capability_denied_response.t
+      [@@deriving show, eq]
+
+      let of_yojson =
+        Json_schema.one_of
+          (let open CCResult in
+           [
+             (fun v ->
+               map (fun v -> Error_response v) (Sgs_api_components.Error_response.of_yojson v));
+             (fun v ->
+               map
+                 (fun v -> Sgs_capability_denied_response v)
+                 (Sgs_capability_denied_response.of_yojson v));
+           ])
+
+      let to_yojson = function
+        | Error_response v -> Sgs_api_components.Error_response.to_yojson v
+        | Sgs_capability_denied_response v -> Sgs_capability_denied_response.to_yojson v
+    end
+
     type t =
       [ `OK
       | `Unauthorized
+      | `Forbidden of Forbidden.t
       ]
     [@@deriving show, eq]
 
-    let t = [ ("200", fun _ -> Ok `OK); ("401", fun _ -> Ok `Unauthorized) ]
+    let t =
+      [
+        ("200", fun _ -> Ok `OK);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
   end
 
   let url = "/api/v1/states/backend/{group_id}"

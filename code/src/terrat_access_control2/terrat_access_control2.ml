@@ -72,14 +72,27 @@ module Make (S : S) = struct
     let set_user user t = { t with user }
   end
 
-  let rec test_queries ctx = function
-    | [] -> Abbs_fc.return_ok None
+  module Answers = CCMap.Make (Terrat_base_repo_config_v1.Access_control.Match)
+
+  (* [answers] holds the answer of each rule already asked for [ctx.user]: the answer of a rule in
+     it is used again, without a query. *)
+  let rec test_queries' ctx answers = function
+    | [] -> Abbs_fc.return_ok (None, answers)
     | q :: qs -> (
         let open Abbs_fc.Infix_result_monad in
-        S.query ~request_id:ctx.Ctx.request_id ctx.Ctx.client ctx.Ctx.repo ctx.Ctx.user q
-        >>= function
-        | true -> Abbs_fc.return_ok (Some q)
-        | false -> test_queries ctx qs)
+        (match Answers.find_opt q answers with
+          | Some answer -> Abbs_fc.return_ok answer
+          | None ->
+              S.query ~request_id:ctx.Ctx.request_id ctx.Ctx.client ctx.Ctx.repo ctx.Ctx.user q)
+        >>= fun answer ->
+        let answers = Answers.add q answer answers in
+        match answer with
+        | true -> Abbs_fc.return_ok (Some q, answers)
+        | false -> test_queries' ctx answers qs)
+
+  let test_queries ctx qs =
+    let open Abbs_fc.Infix_result_monad in
+    test_queries' ctx Answers.empty qs >>| fst
 
   let eval_ci_change ctx ci_config_change diff =
     let open Abbs_fc.Infix_result_monad in
@@ -122,25 +135,27 @@ module Make (S : S) = struct
     else Abbs_fc.return_ok true
 
   let eval ctx policies change_matches =
+    let open Abbs_fc.Infix_result_monad in
     Abbs_fc.List_result.fold_left
-      ~f:(fun (R.{ pass; deny } as r) change ->
+      ~f:(fun ((R.{ pass; deny } as r), answers) change ->
         match
           CCList.find_opt
             (fun Policy.{ tag_query; _ } -> Terrat_change_match3.match_tag_query ~tag_query change)
             policies
         with
         | Some Policy.{ policy; _ } -> (
-            let open Abbs_fc.Infix_result_monad in
-            test_queries ctx policy
+            test_queries' ctx answers policy
             >>| function
-            | Some _ -> R.{ r with pass = change :: pass }
-            | None ->
-                R.{ r with deny = Deny.{ change_match = change; policy = Some policy } :: deny })
+            | Some _, answers -> (R.{ r with pass = change :: pass }, answers)
+            | None, answers ->
+                ( R.{ r with deny = Deny.{ change_match = change; policy = Some policy } :: deny },
+                  answers ))
         | None ->
             Abbs_fc.return_ok
-              R.{ r with deny = Deny.{ change_match = change; policy = None } :: deny })
-      ~init:R.{ pass = []; deny = [] }
+              (R.{ r with deny = Deny.{ change_match = change; policy = None } :: deny }, answers))
+      ~init:(R.{ pass = []; deny = [] }, Answers.empty)
       change_matches
+    >>| fst
 
   let eval_match_list ctx match_list =
     let open Abbs_fc.Infix_result_monad in

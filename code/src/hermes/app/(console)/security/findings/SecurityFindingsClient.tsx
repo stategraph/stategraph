@@ -6,7 +6,6 @@ import { Globe } from "lucide-react";
 import { StateFilter } from "@/components/filters";
 import { KpiCard } from "@/components/cost";
 import {
-  SecurityDisabledNotice,
   SeverityBadge,
   SEVERITY_ORDER,
   severityRank,
@@ -286,7 +285,7 @@ export function SecurityFindingsClient() {
   }
 
   if (!securitySupported) {
-    return <SecurityDisabledNotice />;
+    return null;
   }
 
   if (states.length === 0) {

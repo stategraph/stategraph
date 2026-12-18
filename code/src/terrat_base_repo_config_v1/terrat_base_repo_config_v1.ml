@@ -810,6 +810,7 @@ module File_pattern = struct
     if negate then not m else m
 
   let is_negate { negate; _ } = negate
+  let prefix { prefix; _ } = prefix
   let file_pattern { s; _ } = s
   let equal fp1 fp2 = CCString.equal (file_pattern fp1) (file_pattern fp2)
   let pp formatter { s; _ } = Format.fprintf formatter "%s" s
@@ -1215,10 +1216,15 @@ module Notifications = struct
      summary on can still hide a comment it does not want, and one that did turn it on keeps both
      comments unless it says otherwise.  [Always] is the default for both, which is the behaviour
      of every repository that configures neither. *)
+  module Dirspace_apply_commands = struct
+    type t = { enabled : bool [@default false] } [@@deriving make, show, yojson, eq]
+  end
+
   module Plan = struct
     type t = {
       visible_on : Plan_visible_on.t; [@default Plan_visible_on.Always]
       status_checks : Status_checks.t; [@default Status_checks.make ()]
+      dirspace_apply_commands : Dirspace_apply_commands.t; [@default Dirspace_apply_commands.make ()]
     }
     [@@deriving make, show, yojson, eq]
   end
@@ -2993,11 +2999,17 @@ let of_version_1_notifications notifications =
   in
   let plan = function
     | None -> Notifications.Plan.make ()
-    | Some { N.Plan.visible_on = v; status_checks = sc } ->
+    | Some { N.Plan.visible_on = v; status_checks = sc; dirspace_apply_commands = dac } ->
         Notifications.Plan.make
           ~visible_on:(plan_visible_on v)
           ~status_checks:
             (status_checks (CCOption.map (fun { N.Plan.Status_checks.enabled } -> enabled) sc))
+          ~dirspace_apply_commands:
+            (CCOption.map_or
+               ~default:(Notifications.Dirspace_apply_commands.make ())
+               (fun { N.Plan.Dirspace_apply_commands.enabled } ->
+                 Notifications.Dirspace_apply_commands.make ~enabled ())
+               dac)
           ()
   in
   let apply = function
@@ -4113,13 +4125,20 @@ let to_version_1_notifications notifications =
     | Notifications.Plan_visible_on.Never -> `Never
   in
   let plan =
-    let { Notifications.Plan.visible_on; status_checks = { Notifications.Status_checks.enabled } } =
+    let {
+      Notifications.Plan.visible_on;
+      status_checks = { Notifications.Status_checks.enabled = status_checks };
+      dirspace_apply_commands =
+        { Notifications.Dirspace_apply_commands.enabled = dirspace_apply_commands };
+    } =
       plan
     in
     Some
       {
         N.Plan.visible_on = Some (plan_visible_on_of visible_on);
-        status_checks = Some { N.Plan.Status_checks.enabled };
+        status_checks = Some { N.Plan.Status_checks.enabled = status_checks };
+        dirspace_apply_commands =
+          Some { N.Plan.Dirspace_apply_commands.enabled = dirspace_apply_commands };
       }
   in
   let apply =

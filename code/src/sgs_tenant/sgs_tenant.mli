@@ -87,26 +87,15 @@ val remove_user : 'b t -> 'a Sgs_user.t -> Pgsql_io.t -> (unit, [> err ]) result
 
 val list_by_user : 'a Sgs_user.t -> Pgsql_io.t -> (stored t list, [> err ]) result Abb.Future.t
 
-(** [list_users ?search ?cursor ~limit t db] pages this tenant's active members, oldest membership
-    first, and returns the page along with the number of members that match, on every page.
-
-    [search] keeps the members whose name or email contains it, ignoring case. It is a literal
-    substring: no character of it is a wildcard.
-
-    [cursor] is the [(joined_at, id)] of the last row of the previous page — the full sort key, so
-    members who joined in the same instant are not skipped or repeated across a page boundary. *)
-val list_users :
-  ?search:string ->
-  ?cursor:string * Uuidm.t ->
-  limit:int ->
-  'a t ->
-  Pgsql_io.t ->
-  (Member.t list * int, [> err ]) result Abb.Future.t
-
 (** [fetch t db] resolves a tenant reference into its stored form, chiefly to read its name — routes
     parse the path uuid into a [minted] tenant, which carries no name. [None] when no such tenant
     exists. *)
 val fetch : 'a t -> Pgsql_io.t -> (stored t option, [> err ]) result Abb.Future.t
+
+(** [find_members t user_ids db] is the membership rows of those of [user_ids] who are active
+    members of the tenant, in no particular order. *)
+val find_members :
+  'a t -> Uuidm.t list -> Pgsql_io.t -> (Member.t list, [> err ]) result Abb.Future.t
 
 (** [find_member t user_id db] is that user's membership row, or [None] when they are not an active
     member of the tenant. *)

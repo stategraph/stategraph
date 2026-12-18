@@ -17,5 +17,7 @@ assert.match(grantCopy, /new rights to take effect in the CLI/);
 
 const invitationGrantCopy = getAdminRightsNoticeCopy('invited');
 assert.match(invitationGrantCopy, /Once the invitation is accepted/);
-assert.match(invitationGrantCopy, /sign out and back in, then create a new API key for/);
+assert.match(invitationGrantCopy, /the invitee must create a new API key for/);
 assert.match(invitationGrantCopy, /tenant-admin rights to take effect in the CLI/);
+// The invitee's browser session gets the new rights at its next request: no sign-out is needed.
+assert.doesNotMatch(invitationGrantCopy, /sign out/);

@@ -52,6 +52,7 @@ module Publisher_tools : sig
     view:[> `Compact ] ->
     compacted_dirspaces:Terrat_dirspace.t list ->
     summary:bool ->
+    dirspace_apply_commands:Terrat_base_repo_config_v1.Notifications.Dirspace_apply_commands.t ->
     pull_request_ref:(Api.Repo.t * int) option ->
     dirspace_run_urls:(Terrat_dirspace.t * string) list ->
     fail_if_set:string list ->

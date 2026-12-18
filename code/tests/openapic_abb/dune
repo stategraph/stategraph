@@ -1,0 +1,12 @@
+(test
+ (name test)
+ (libraries
+  abb
+  abb_curl
+  containers
+  openapi
+  openapic_abb
+  oth_abb
+  threads.posix
+  unix
+  uri))

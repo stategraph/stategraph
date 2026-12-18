@@ -30,6 +30,17 @@ type warning = Implicit_and of { suggestion : string option } [@@deriving show]
 val of_string : string -> (t, [> Terrat_tag_query_ast.err ]) result
 val to_string : t -> string
 
+(** The query that selects [dirspace] and no other dirspace. Its text parses back to the same query,
+    whatever the directory and the workspace hold, thus a user can comment it as is:
+
+    {v
+      { dir = "aws"; workspace = "dev" }     -> dir:aws and workspace:dev
+      { dir = "my dir"; workspace = "dev" }  -> "dir:my dir" and workspace:dev
+    v}
+
+    The [and] is explicit, thus the query has no {!warning}. *)
+val of_dirspace : Terrat_dirspace.t -> t
+
 (** The warning, if any, the query was parsed with. It stays on the query rather than being returned
     by {!of_string} so that it survives a round trip through storage, and so that only the call
     points that act on a warning have to know it exists. *)

@@ -101,17 +101,43 @@ module Page = struct
         |> CCOption.return
 end
 
+(* [`Cont] lets the request go out: the instance has already taken any pause it wanted.
+   [`Rate_limit_exceeded] is a computed pause above the instance's own ceiling: the
+   instance slept nothing and [call] refuses the request with [`Rate_limit_err]. *)
+type decision =
+  [ `Cont
+  | `Rate_limit_exceeded
+  ]
+
+module type RATE_LIMIT = sig
+  type t
+
+  val create : unit -> t
+  val update : t -> status:int -> headers:(string * string) list -> unit
+  val decide : t -> decision Abb.Future.t
+end
+
+type rate_limit = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> rate_limit
+
+(* The client holds the instance opaquely, so only the transport unpacks it: [decide] asks it
+   for the pre-request answer and [update] feeds it the latest response. *)
+let decide = function
+  | None -> Abb.Future.return `Cont
+  | Some (Rate_limit ((module R), t)) -> R.decide t
+
+let update rate_limit ~status ~headers =
+  CCOption.iter (fun (Rate_limit ((module R), t)) -> R.update t ~status ~headers) rate_limit
+
 type t = {
-  (* TODO: [auth] is captured by [create] but never read. Verify whether the auth header is
-     actually being applied to outgoing requests, or wire it up if not. *)
   auth : Authorization.t;
   base_url : Uri.t;
   headers : (string * string) list;
   call_timeout : float option;
+  rate_limit : rate_limit option;
 }
 [@@warning "-69"]
 
-let create ?(user_agent = "Openapic_abb") ?call_timeout ~base_url auth =
+let create ?(user_agent = "Openapic_abb") ?call_timeout ?rate_limit ~base_url auth =
   let base_url =
     base_url
     |> Uri.to_string
@@ -133,6 +159,7 @@ let create ?(user_agent = "Openapic_abb") ?call_timeout ~base_url auth =
           | `Bearer bearer -> [ ("authorization", "Bearer " ^ bearer) ]);
         ];
     call_timeout;
+    rate_limit;
   }
 
 let call_timeout t = t.call_timeout
@@ -155,31 +182,55 @@ let maybe_with_base_url base_url req =
 
 let call ?log t req =
   let open Abb.Future.Infix_monad in
-  CCOption.iter (fun f -> f (`Req req)) log;
-  match t.call_timeout with
-  | None -> (
-      Api.call Openapi.Request.(req |> maybe_with_base_url t.base_url |> add_headers t.headers)
-      >>= function
-      | Ok resp ->
-          CCOption.iter (fun f -> f (`Resp resp)) log;
-          Abbs_fc.return_ok resp
-      | Error (#call_err as call_err) ->
-          CCOption.iter (fun f -> f (`Err call_err)) log;
-          Abbs_fc.return_err call_err)
-  | Some timeout -> (
-      Abbs_fc.first
-        (Abb.Sys.sleep timeout >>= fun () -> Abbs_fc.return_err `Timeout)
-        (Api.call Openapi.Request.(req |> with_base_url t.base_url |> add_headers t.headers))
-      >>= fun (r, fut) ->
-      Abb.Future.abort fut
-      >>= fun () ->
-      match r with
-      | Ok resp ->
-          CCOption.iter (fun f -> f (`Resp resp)) log;
-          Abbs_fc.return_ok resp
-      | Error (#call_err as call_err) ->
-          CCOption.iter (fun f -> f (`Err call_err)) log;
-          Abbs_fc.return_err call_err)
+  (* A status the generated client has no binding for arrives as [`Missing_response], so a
+     rate limit rejection from an endpoint whose spec declares no such status never
+     arrives as [Ok] and reading only that case would miss it. *)
+  (* [Ok] and [`Missing_response] carry response headers that both feed the pacing state, but
+     an or-pattern over them does not typecheck: the payloads have different types ('a
+     versus string [Openapi.Response.t]), so the union pins 'a = string. A polymorphic
+     helper shares the update across the two arms instead. *)
+  let update_headers resp =
+    update
+      t.rate_limit
+      ~status:(Openapi.Response.status resp)
+      ~headers:(Openapi.Response.headers resp)
+  in
+  let record = function
+    | Ok resp -> update_headers resp
+    | Error (`Missing_response resp) -> update_headers resp
+    | Error _ -> ()
+  in
+  let finish = function
+    | Ok resp ->
+        CCOption.iter (fun f -> f (`Resp resp)) log;
+        Abbs_fc.return_ok resp
+    | Error (#call_err as call_err) ->
+        CCOption.iter (fun f -> f (`Err call_err)) log;
+        Abbs_fc.return_err call_err
+  in
+  (* The decision runs before the dispatch and never after a response has been
+     received. The [`Rate_limit_exceeded] map sits outside the timeout race below: a
+     refusal must not start the call timeout. *)
+  decide t.rate_limit
+  >>= function
+  | `Rate_limit_exceeded -> Abbs_fc.return_err `Rate_limit_err
+  | `Cont -> (
+      CCOption.iter (fun f -> f (`Req req)) log;
+      match t.call_timeout with
+      | None ->
+          Api.call Openapi.Request.(req |> maybe_with_base_url t.base_url |> add_headers t.headers)
+          >>= fun res ->
+          record res;
+          finish res
+      | Some timeout ->
+          Abbs_fc.first
+            (Abb.Sys.sleep timeout >>= fun () -> Abbs_fc.return_err `Timeout)
+            (Api.call Openapi.Request.(req |> with_base_url t.base_url |> add_headers t.headers))
+          >>= fun (r, fut) ->
+          Abb.Future.abort fut
+          >>= fun () ->
+          record r;
+          finish r)
 
 let rec fold' page t ~init ~f req =
   let open Abbs_fc.Infix_result_monad in

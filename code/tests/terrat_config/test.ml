@@ -295,27 +295,149 @@ let test_with_github =
       Oth.Assert.Eq.string ~expected:"42" ~actual:(Terrat_config.Github.app_id github);
       ())
 
+(* [of_env] gives the configuration its own view of the environment, so these cases do not
+   depend on what the process environment holds. *)
+let github_of_env extra =
+  let env =
+    base_env
+    @ [
+        ("STATEGRAPH_UI_BASE", "https://console.example.com");
+        ("TERRAT_UI_BASE", unset);
+        ("TERRAT_WEB_BASE_URL", unset);
+        ("GITHUB_APP_ID", "42");
+        ("GITHUB_APP_PEM", pem);
+        ("GITHUB_APP_CLIENT_ID", "Iv1.test");
+        ("GITHUB_APP_CLIENT_SECRET", "secret");
+      ]
+    @ extra
+  in
+  let getenv key = CCList.Assoc.get ~eq:CCString.equal key env in
+  Terrat_config.of_env getenv
+
+let github_of_env_ok extra =
+  let config = Oth.Assert.ok_show ~show:Terrat_config.show_err (github_of_env extra) in
+  Oth.Assert.some (Terrat_config.github config)
+
+let test_rate_limit_defaults =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"an unset rate-limit knob is 10 seconds of ceiling and a 5 second log threshold"
+    (fun _ ->
+      let github = github_of_env_ok [] in
+      Oth.Assert.true_ (CCFloat.equal (Terrat_config.Github.rate_limit_max_wait github) 10.0);
+      Oth.Assert.true_
+        (CCFloat.equal (Terrat_config.Github.rate_limit_log_wait_threshold github) 5.0))
+
+let test_rate_limit_passthrough =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"a rate-limit knob set in the environment passes through"
+    (fun _ ->
+      let github =
+        github_of_env_ok
+          [
+            ("GITHUB_RATE_LIMIT_MAX_WAIT", "3.5"); ("GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD", "1.25");
+          ]
+      in
+      Oth.Assert.true_ (CCFloat.equal (Terrat_config.Github.rate_limit_max_wait github) 3.5);
+      Oth.Assert.true_
+        (CCFloat.equal (Terrat_config.Github.rate_limit_log_wait_threshold github) 1.25))
+
+(* A rejected knob fails with the full sentence naming its key, never the bare key
+   that an unset required key carries. *)
+let assert_knob_rejected ~expected_key r =
+  match r with
+  | Error (`Key_error msg) ->
+      Oth.Assert.Eq.string
+        ~expected:(Printf.sprintf "%s: must be a positive number" expected_key)
+        ~actual:msg
+  | Ok _ -> Oth.Assert.false_ "an invalid rate-limit knob was accepted"
+  | Error err -> Oth.Assert.false_ (Terrat_config.show_err err)
+
+let test_rate_limit_max_wait_not_a_positive_number =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"a GITHUB_RATE_LIMIT_MAX_WAIT that is not a positive number is a config error"
+    (fun _ ->
+      assert_knob_rejected
+        ~expected_key:"GITHUB_RATE_LIMIT_MAX_WAIT"
+        (github_of_env [ ("GITHUB_RATE_LIMIT_MAX_WAIT", "soon") ]))
+
+(* One rejection per knob per defeating value: -1 and 0 fail the range, nan and
+   1e999 parse but fail the finiteness check. *)
+let knob_rejections =
+  CCList.map
+    (fun (key, value) ->
+      (Printf.sprintf "a %s of %s is a config error" key value, key, [ (key, value) ]))
+    [
+      ("GITHUB_RATE_LIMIT_MAX_WAIT", "-1");
+      ("GITHUB_RATE_LIMIT_MAX_WAIT", "0");
+      ("GITHUB_RATE_LIMIT_MAX_WAIT", "nan");
+      ("GITHUB_RATE_LIMIT_MAX_WAIT", "1e999");
+      ("GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD", "-1");
+      ("GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD", "0");
+      ("GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD", "nan");
+      ("GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD", "1e999");
+      ("TERRAT_VCS_CALL_TIMEOUT", "-1");
+      ("TERRAT_VCS_CALL_TIMEOUT", "0");
+      ("TERRAT_VCS_CALL_TIMEOUT", "nan");
+      ("TERRAT_VCS_CALL_TIMEOUT", "1e999");
+    ]
+
+let knob_rejection_tests =
+  CCList.map
+    (fun (name, key, extra) ->
+      Oth.test ~tags:[ "github_app" ] ~name (fun _ ->
+          assert_knob_rejected ~expected_key:key (github_of_env extra)))
+    knob_rejections
+
+(* An unset required key fails with its bare key as the message, so a rejected
+   knob must produce a different string: the sentence names the guard. *)
+let test_rate_limit_rejected_differs_from_unset =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"a rejected knob errors where an unset one reads as its default"
+    (fun _ ->
+      let unset_outcome = github_of_env [ ("GITHUB_RATE_LIMIT_MAX_WAIT", unset) ] in
+      let rejected_outcome = github_of_env [ ("GITHUB_RATE_LIMIT_MAX_WAIT", "-1") ] in
+      Oth.Assert.true_ (CCResult.is_ok unset_outcome);
+      match rejected_outcome with
+      | Error (`Key_error msg) ->
+          Oth.Assert.Eq.string
+            ~expected:"GITHUB_RATE_LIMIT_MAX_WAIT: must be a positive number"
+            ~actual:msg;
+          Oth.Assert.true_ CCString.(msg <> "GITHUB_RATE_LIMIT_MAX_WAIT")
+      | Ok _ -> Oth.Assert.false_ "a rejected knob was accepted"
+      | Error err -> Oth.Assert.false_ (Terrat_config.show_err err))
+
 let test =
   Oth.serial
-    [
-      test_brand_picks_its_own_base;
-      test_falls_back_to_web_base_url;
-      test_default_web_base_url;
-      test_trailing_slash;
-      test_rebrand_url;
-      test_github_of_stored;
-      test_github_of_stored_bad_pem;
-      test_with_github;
-      test_retention_days_empty;
-      test_retention_days_passthrough;
-      test_retention_days_zero;
-      test_retention_days_negative;
-      test_retention_days_not_an_integer;
-      test_installation_retention_default;
-      test_installation_retention_delete;
-      test_installation_retention_bad_mode;
-      test_installation_retention_zero_days;
-    ]
+    ([
+       test_brand_picks_its_own_base;
+       test_falls_back_to_web_base_url;
+       test_default_web_base_url;
+       test_trailing_slash;
+       test_rebrand_url;
+       test_github_of_stored;
+       test_github_of_stored_bad_pem;
+       test_with_github;
+       test_rate_limit_defaults;
+       test_rate_limit_passthrough;
+       test_rate_limit_max_wait_not_a_positive_number;
+       test_rate_limit_rejected_differs_from_unset;
+     ]
+    @ knob_rejection_tests
+    @ [
+        test_retention_days_empty;
+        test_retention_days_passthrough;
+        test_retention_days_zero;
+        test_retention_days_negative;
+        test_retention_days_not_an_integer;
+        test_installation_retention_default;
+        test_installation_retention_delete;
+        test_installation_retention_bad_mode;
+        test_installation_retention_zero_days;
+      ])
 
 let () =
   Random.self_init ();

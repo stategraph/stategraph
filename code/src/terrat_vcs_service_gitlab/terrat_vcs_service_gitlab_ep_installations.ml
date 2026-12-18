@@ -61,12 +61,7 @@ let update_user_installations ~config ~storage ~user () =
   let vcs_config = Terrat_vcs_service_gitlab_provider.Api.Config.vcs_config config in
   Pgsql_pool.with_conn storage ~f:(fun db -> User.Oauth.access_token ~config:vcs_config db user)
   >>= fun token ->
-  let client =
-    Openapic_abb.create
-      ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-      ~user_agent:"Terrateam"
-      (`Bearer token)
-  in
+  let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token () in
   Openapic_abb.collect_all
     ~page:Openapic_abb.Page.gitlab
     client
@@ -175,12 +170,7 @@ module Make (S : S with type Account_id.t = int) = struct
       let vcs_config = Terrat_vcs_service_gitlab_provider.Api.Config.vcs_config config in
       Pgsql_pool.with_conn storage ~f:(fun db -> Oauth.access_token ~config:vcs_config db user)
       >>= fun access_token ->
-      let client =
-        Openapic_abb.create
-          ~user_agent:"Terrateam"
-          ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-          (`Bearer access_token)
-      in
+      let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token:access_token () in
       Pgsql_pool.with_conn storage ~f:(fun db -> User.query_user_id db user)
       >>= fun user_id ->
       Abbs_fc.Infix_result_app.(
@@ -1456,12 +1446,7 @@ module Make (S : S with type Account_id.t = int) = struct
       let vcs_config = Terrat_vcs_service_gitlab_provider.Api.Config.vcs_config config in
       Pgsql_pool.with_conn storage ~f:(fun db -> Oauth.access_token ~config:vcs_config db user)
       >>= fun token ->
-      let client =
-        Openapic_abb.create
-          ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-          ~user_agent:"Terrateam"
-          (`Bearer token)
-      in
+      let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token () in
       Pgsql_pool.with_conn storage ~f:(fun db -> User.query_user_id db user)
       >>= fun user_id ->
       Abbs_fc.Infix_result_app.(
@@ -1587,12 +1572,7 @@ module Make (S : S with type Account_id.t = int) = struct
       let vcs_config = Terrat_vcs_service_gitlab_provider.Api.Config.vcs_config config in
       Pgsql_pool.with_conn storage ~f:(fun db -> Oauth.access_token ~config:vcs_config db user)
       >>= fun token ->
-      let client =
-        Openapic_abb.create
-          ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-          ~user_agent:"Terrateam"
-          (`Bearer token)
-      in
+      let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token () in
       Pgsql_pool.with_conn storage ~f:(fun db -> User.query_user_id db user)
       >>= fun user_id ->
       Webhook.affirm_is_admin client installation_id user_id

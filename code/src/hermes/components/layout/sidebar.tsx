@@ -8,6 +8,7 @@ import {
   accountNav,
   isStateAreaNav,
   navEntryActive,
+  navForFeatures,
   navForMode,
   type Product,
 } from "@/config/products";
@@ -15,7 +16,7 @@ import { Building2, Lock, LogOut, X } from "lucide-react";
 import { logout } from "@/lib/api/client";
 import { trackLogout, trackSlackLinkClicked } from "@/lib/analytics";
 import { useVersion, useLicense, useTenant } from "@/contexts";
-import { useCapabilities, useFeatureNavLock, useSetupRecheck } from "@/hooks";
+import { useFeatureNavLock, useServerFeatures, useSetupRecheck } from "@/hooks";
 import { featureNavLockTarget } from "@/lib/getting-started/setup-progress";
 import { SidebarTenantSelector } from "@/components/tenant/SidebarTenantSelector";
 import { TenantSelector } from "@/components/tenant/TenantSelector";
@@ -38,10 +39,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const showUpdateDot = mode !== "COMMUNISM" && updateAvailable;
   const featureLock = useFeatureNavLock();
   useSetupRecheck(featureLock !== "unlocked");
-  const { capabilities } = useCapabilities();
-  const featureOff = (id: string) =>
-    (id === "costs" && capabilities?.costs?.enabled === false) ||
-    (id === "security" && capabilities?.security?.enabled === false);
+  const serverFeatures = useServerFeatures();
 
   return (
     <aside
@@ -133,13 +131,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       {/* Navigation — one item per product area; an active area lists its
           screens as indented child rows so each is a one-click destination */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {navForMode(mainNav, mode).map((entry) => {
+        {navForFeatures(navForMode(mainNav, mode), serverFeatures).map((entry) => {
           if (featureLock !== "unlocked" && isStateAreaNav(entry)) {
-            const target = featureNavLockTarget(
-              featureLock,
-              entry.product.href,
-              featureOff(entry.product.id),
-            );
+            const target = featureNavLockTarget(featureLock, entry.product.href);
             return (
               <LockedNavLink
                 key={entry.product.id}

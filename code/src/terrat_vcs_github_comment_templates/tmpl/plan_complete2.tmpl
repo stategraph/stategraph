@@ -406,6 +406,14 @@ To apply all these changes, comment:
 ```
 stategraph apply
 ```
+{%- set pending = changed | rejectattr("applied") | list %}
+    {%- if dirspace_apply_commands and pending %}
+
+To apply the changes of a single directory and workspace, comment:
+{% for d in pending %}
+- `stategraph apply {{ d.tag_query }}`
+{%- endfor %}
+    {%- endif %}
 
   {%- else %}
 

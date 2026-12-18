@@ -94,7 +94,10 @@ module Make (S : S) : sig
 
   (** Evaluate a policy and a list of changes. Policies are evaluating in order, comparing to the
       first one that has a matching tag query. The result partitions the passing and deny. All input
-      changes will be represented in these two.. *)
+      changes will be represented in these two..
+
+      Each rule is queried at most once, because its answer depends only on the user: 400 changes
+      under the policy [team:platform, role:maintain] make at most 2 queries. *)
   val eval :
     Ctx.t ->
     Policy.t list ->

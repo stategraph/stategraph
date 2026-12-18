@@ -8,7 +8,6 @@ import {
   BreakdownTable,
   CostBasisSelector,
   CostRangeSelector,
-  CostDisabledNotice,
   DeltaBadge,
   KpiCard,
   PillGroup,
@@ -429,10 +428,8 @@ export function CostOverviewClient() {
     );
   }
 
-  // Cost disabled on the server -- show the shared notice (consistent with
-  // Analysis and Explorer).
   if (!costSupported) {
-    return <CostDisabledNotice />;
+    return null;
   }
 
   if (!currentTenant) {

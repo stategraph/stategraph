@@ -186,9 +186,9 @@ module Sql = struct
       /^ select_tenant_member_capabilities_sql
       /% Var.uuid "tenant_id")
 
-  let select_tenant_users_sql = Mql_sql.read [%blob "./sql/select_tenant_users.sql"]
+  let select_tenant_members_sql = Mql_sql.read [%blob "./sql/select_tenant_members.sql"]
 
-  let select_tenant_users () =
+  let select_tenant_members () =
     Pgsql_io.Typed_sql.(
       sql
       //
@@ -212,45 +212,9 @@ module Sql = struct
       //
       (* joined_at *)
       Ret.text
-      //
-      (* total_count *)
-      Ret.bigint
-      /^ select_tenant_users_sql
+      /^ select_tenant_members_sql
       /% Var.uuid "tenant_id"
-      /% Var.(option (text "search"))
-      /% Var.(option (text "cursor"))
-      /% Var.(option (uuid "cursor_id"))
-      /% Var.smallint "limit")
-
-  let select_tenant_member_sql = Mql_sql.read [%blob "./sql/select_tenant_member.sql"]
-
-  let select_tenant_member () =
-    Pgsql_io.Typed_sql.(
-      sql
-      //
-      (* id *)
-      Ret.uuid
-      //
-      (* name *)
-      Ret.text
-      //
-      (* email *)
-      Ret.(option text)
-      //
-      (* type *)
-      Ret.(u text Sgs_user.Type_.of_string)
-      //
-      (* avatar_url *)
-      Ret.(option text)
-      //
-      (* capability_trie *)
-      Sgs_user.caps_ret
-      //
-      (* joined_at *)
-      Ret.text
-      /^ select_tenant_member_sql
-      /% Var.uuid "tenant_id"
-      /% Var.uuid "user_id")
+      /% Var.(str_array (uuid "user_ids")))
 
   let close_tenant_sql = Mql_sql.read [%blob "./sql/close_tenant.sql"]
 
@@ -394,8 +358,7 @@ let add_user_idempotent t user db =
 let remove_user t user db =
   Pgsql_io.Prepared_stmt.execute db (Sql.delete_tenant_user ()) t.id (Sgs_user.id user)
 
-(* The coverage of one grant over this tenant, from the member's stored capabilities.  Shared by
-   [list_users] and [find_member] so both report the same classification. *)
+(* The coverage of one grant over this tenant, from the member's stored capabilities. *)
 let member_of_row t id name email type_ avatar_url capabilities joined_at =
   let tenant_id = Uuidm.to_string t.id in
   {
@@ -418,35 +381,12 @@ let fetch t db =
     t.id
   >>| fun rows -> CCList.head_opt rows
 
+let find_members t user_ids db =
+  Pgsql_io.Prepared_stmt.fetch db (Sql.select_tenant_members ()) ~f:(member_of_row t) t.id user_ids
+
 let find_member t user_id db =
   let open Abbs_fc.Infix_result_monad in
-  Pgsql_io.Prepared_stmt.fetch db (Sql.select_tenant_member ()) ~f:(member_of_row t) t.id user_id
-  >>| fun rows -> CCList.head_opt rows
-
-let list_users ?search ?cursor ~limit t db =
-  let open Abbs_fc.Infix_result_monad in
-  (* The cursor is the (join time, user id) of the last row of the previous page -- the full sort key,
-     so members who joined in the same instant are split cleanly across a page boundary. *)
-  let cursor_joined_at, cursor_id =
-    match cursor with
-    | Some (joined_at, id) -> (Some joined_at, Some id)
-    | None -> (None, None)
-  in
-  Pgsql_io.Prepared_stmt.fetch
-    db
-    (Sql.select_tenant_users ())
-    ~f:(fun id name email type_ avatar_url capabilities joined_at total_count ->
-      (member_of_row t id name email type_ avatar_url capabilities joined_at, total_count))
-    t.id
-    search
-    cursor_joined_at
-    cursor_id
-    limit
-  >>| fun rows ->
-  (* The total repeats on every row, so any row carries it; an empty page means no matching member
-     is left to show. *)
-  let total = CCOption.map_or ~default:0 (fun (_, n) -> Int64.to_int n) (CCList.head_opt rows) in
-  (CCList.map fst rows, total)
+  find_members t [ user_id ] db >>| CCList.head_opt
 
 let count_admins t db =
   let open Abbs_fc.Infix_result_monad in
