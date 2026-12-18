@@ -5,7 +5,10 @@ import { usePathname } from "next/navigation";
 import { TopBar } from "./top-bar";
 import { Sidebar } from "./sidebar";
 import { UpdateBanner } from "./update-banner";
+import { RightsChangedBanner } from "./rights-changed-banner";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { InspectorPanel } from "@/components/inspector/InspectorPanel";
+import { ServerFeatureGate } from "@/components/product/ServerFeatureGate";
 import { StateAreaGate } from "@/components/product/StateAreaGate";
 
 interface AppShellProps {
@@ -17,6 +20,7 @@ export function AppShell({ children }: AppShellProps) {
   // this state is ignored (the sidebar renders statically).
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
+  const { rightsChanged } = useAuth();
 
   // Close the drawer whenever the route changes (e.g. after tapping a nav link).
   // React's "adjust state during render" pattern (no effect, no ref) avoids the
@@ -62,6 +66,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col min-w-0">
         {/* Banners */}
+        {rightsChanged && <RightsChangedBanner />}
         <UpdateBanner />
 
         {/* Top Bar */}
@@ -71,7 +76,9 @@ export function AppShell({ children }: AppShellProps) {
         <div className="flex flex-1 overflow-hidden">
           {/* Main Content */}
           <main className="flex-1 overflow-auto p-4 sm:p-6 min-w-0">
-            <StateAreaGate>{children}</StateAreaGate>
+            <ServerFeatureGate>
+              <StateAreaGate>{children}</StateAreaGate>
+            </ServerFeatureGate>
           </main>
 
           {/* Inspector Panel - Conditionally rendered based on context */}

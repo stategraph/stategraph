@@ -1284,8 +1284,19 @@
         },
         "plan": {
           "additionalProperties": false,
-          "description": "Control how a plan is reported: its per-dirspace status checks and when its comment is visible.",
+          "description": "Control how a plan is reported: its per-dirspace status checks, the apply commands its comment lists, and when its comment is visible.",
           "properties": {
+            "dirspace_apply_commands": {
+              "additionalProperties": false,
+              "description": "Control if the plan comment lists, for each dirspace with changes, the apply command that applies that dirspace alone.  Default is false.",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
             "status_checks": {
               "additionalProperties": false,
               "description": "Control if the per-dirspace status checks of a plan are created.  Default is true.",

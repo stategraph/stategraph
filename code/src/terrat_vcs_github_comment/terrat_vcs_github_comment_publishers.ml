@@ -380,6 +380,7 @@ module Publisher_tools = struct
       ~compacted_dirspaces
       ~summary
       ~summary_unified
+      ~dirspace_apply_commands
       ~pull_request_ref
       ~dirspace_run_urls
       ~fail_if_set
@@ -561,6 +562,11 @@ module Publisher_tools = struct
                ("compact_dirspaces", `Bool (CCList.length dirspaces > 5));
                ("summary", `Bool summary);
                ("summary_unified", `Bool summary_unified);
+               ( "dirspace_apply_commands",
+                 let { Terrat_base_repo_config_v1.Notifications.Dirspace_apply_commands.enabled } =
+                   dirspace_apply_commands
+                 in
+                 `Bool enabled );
                ("resource_totals", resource_totals);
                ( "dirspaces",
                  `List
@@ -592,6 +598,10 @@ module Publisher_tools = struct
                                [
                                  ("dir", `String dir);
                                  ("workspace", `String workspace);
+                                 ( "tag_query",
+                                   `String
+                                     (Terrat_tag_query.to_string
+                                        (Terrat_tag_query.of_dirspace dirspace)) );
                                  ("success", `Bool success);
                                  ( "steps",
                                    `List

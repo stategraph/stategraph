@@ -7,7 +7,7 @@ import { ArrowLeft, ExternalLink, Globe } from "lucide-react";
 import { DeepLink } from "@/components/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { SecurityDisabledNotice, SeverityBadge } from "@/components/security";
+import { SeverityBadge } from "@/components/security";
 import { useStates } from "@/contexts";
 import { useDeepLinkRouter, useSecurityAvailability } from "@/hooks";
 import {
@@ -99,7 +99,7 @@ export function SecurityFindingDetailClient() {
 
   const securitySupported = !securityLoading && capability?.enabled === true;
   if (!securityLoading && !securitySupported) {
-    return <SecurityDisabledNotice />;
+    return null;
   }
 
   const modules = (finding?.blast_radius_modules ?? []).map((m) => (m === "" ? "(root)" : m));

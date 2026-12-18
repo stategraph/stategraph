@@ -2,7 +2,6 @@ let src = Logs.Src.create "terrat_github"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 
-let thirty_seconds = Duration.(to_f (of_sec 30))
 let three_minutes = Duration.(to_f (of_min 3))
 let installation_expiration_sec = three_minutes
 
@@ -76,14 +75,10 @@ module Dispatch_inputs = struct
 end
 
 module Metrics = struct
-  module Call_retry_wait_histograph = Prmths.Histogram (struct
-    let spec = Prmths.Histogram_spec.of_exponential ~start:30.0 ~factor:1.2 ~count:20
-  end)
-
-  module Rate_limit_remaining_histograph = Prmths.Histogram (struct
-    let spec =
-      Prmths.Histogram_spec.of_list
-        [ 100.0; 500.0; 1000.0; 2000.0; 3000.0; 4000.0; 5000.0; 6000.0; 10000.0 ]
+  module Pause_histograph = Prmths.Histogram (struct
+    (* Ten buckets put the finite top at 51.2s (0.1 * 2^9), which still covers
+       [unreadable_wait] (30.0s) in a finite bucket. *)
+    let spec = Prmths.Histogram_spec.of_exponential ~start:0.1 ~factor:2.0 ~count:10
   end)
 
   let namespace = "terrat"
@@ -93,16 +88,17 @@ module Metrics = struct
     let help = "Number of retries in a call" in
     Prmths.Counter.v ~help ~namespace ~subsystem "call_retries_total"
 
-  let rate_limit_retry_wait_seconds =
-    let help = "Number of seconds a call has spent waiting due to rate limit" in
-    Call_retry_wait_histograph.v ~help ~namespace ~subsystem "rate_limit_retry_wait_seconds"
+  let rate_limit_pause_seconds =
+    let help = "Number of seconds a call has spent waiting before dispatch due to the rate limit" in
+    Pause_histograph.v ~help ~namespace ~subsystem "rate_limit_pause_seconds"
 
-  let rate_limit_remaining_count =
-    let help = "Number of calls remaining in the rate limit window." in
-    Rate_limit_remaining_histograph.v ~help ~namespace ~subsystem "rate_limit_remaining_count"
-
+  (* Operator note: see the release note for the version carrying this series. The GitLab
+     client names the same series for a different event (a call timeout), so do not compare
+     the two clients on one dashboard. *)
   let rate_limit_err_total =
-    let help = "Number of calls abandoned because the rate limit wait exceeded the call timeout" in
+    let help =
+      "Number of calls abandoned because the rate limit wait exceeded the configured ceiling"
+    in
     Prmths.Counter.v ~help ~namespace ~subsystem "rate_limit_err_total"
 
   let fn_call_total =
@@ -268,123 +264,45 @@ end
 
 let max_get_tree_chunks = 20
 
-let is_secondary_rate_limit_error resp =
-  let headers = Openapi.Response.headers resp in
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  Openapi.Response.status resp = 403
-  &&
-  match (get "retry-after", get "x-ratelimit-remaining", get "x-ratelimit-reset") with
-  | Some _, _, _ | None, Some "0", Some _ -> true
-  | _, _, _ -> false
-
-let rate_limit_decision ~headers ~status ~now ~max_wait =
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  let decide wait =
-    (* The reset instant can already have passed, which is a wait of zero rather
-       than a negative sleep. *)
-    let wait = CCFloat.max 0.0 wait in
-    if wait > max_wait then `Fail wait else `Wait wait
-  in
-  if status = 403 then
-    match (get "retry-after", get "x-ratelimit-remaining", get "x-ratelimit-reset") with
-    | Some retry_after, _, _ ->
-        decide
-        @@ CCOption.map_or ~default:thirty_seconds CCFloat.of_int (CCInt.of_string retry_after)
-    | None, Some "0", Some retry_time ->
-        decide
-        @@ CCOption.map_or
-             ~default:thirty_seconds
-             (fun reset -> reset -. now)
-             (CCFloat.of_string_opt retry_time)
-    | _, _, _ -> `No_wait
-  else `No_wait
-
-(* The rate limit headers, whichever shape the response arrived in.  A status the
-   generated client has no binding for comes back as [`Missing_response], so a
-   403 from an endpoint whose spec declares no 403 never arrives as [Ok] and
-   reading only that case would miss it. *)
-let rate_limit_headers = function
-  | Ok resp -> Some (Openapi.Response.headers resp, Openapi.Response.status resp)
-  | Error (`Missing_response resp) ->
-      Some (Openapi.Response.headers resp, Openapi.Response.status resp)
-  | Error _ -> None
-
-let get_rate_limit_remaining resp =
-  let headers = Openapi.Response.headers resp in
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  CCOption.map CCFloat.of_int @@ CCOption.flat_map CCInt.of_string @@ get "x-ratelimit-remaining"
-
+(* The client paces itself from the rate-limit headers of its own responses, so no pause
+   sleeps here. Each computed pause reports once, through [on_pause]; a pause past the
+   configured ceiling also refuses the request with [`Rate_limit_err], which the retry
+   in [call] stops on. *)
 let create config auth =
   Githubc2_abb.create
     ~base_url:(Terrat_config.Github.api_base_url config)
     ~user_agent:"Terrateam"
     ~call_timeout:(Terrat_config.Github.call_timeout config)
+    ~max_wait:(Terrat_config.Github.rate_limit_max_wait config)
+    ~log_wait_threshold:(Terrat_config.Github.rate_limit_log_wait_threshold config)
+    ~on_pause:(fun wait -> Metrics.Pause_histograph.observe Metrics.rate_limit_pause_seconds wait)
     auth
 
 let with_client config auth f =
   let client = create config auth in
   f client
 
-(* [`Fail] cannot reach here: [call] turns it into [`Rate_limit_err] before the
-   loop gets as far as sleeping. *)
-let retry_wait ~max_wait default_wait res =
-  let open Abb.Future.Infix_monad in
-  CCOption.map_or
-    ~default:(Abb.Future.return default_wait)
-    (fun (headers, status) ->
-      Abb.Sys.time ()
-      >>= fun now ->
-      match rate_limit_decision ~headers ~status ~now ~max_wait with
-      | `Wait wait ->
-          Logs.debug (fun m -> m "RATE_LIMIT : WAIT : wait=%0.2f : max_wait=%0.2f" wait max_wait);
-          Metrics.Call_retry_wait_histograph.observe Metrics.rate_limit_retry_wait_seconds wait;
-          Abb.Future.return wait
-      | `Fail _ | `No_wait -> Abb.Future.return default_wait)
-    (rate_limit_headers res)
-
 let call ?(tries = 3) t req =
-  let max_wait = CCOption.get_or ~default:thirty_seconds (Githubc2_abb.call_timeout t) in
+  let open Abb.Future.Infix_monad in
   Abbs_fc.retry
-    ~f:(fun () ->
-      let open Abb.Future.Infix_monad in
-      Githubc2_abb.call t req
-      >>= fun res ->
-      (match res with
-      | Ok resp ->
-          CCOption.iter
-            (fun remaining ->
-              Metrics.Rate_limit_remaining_histograph.observe
-                Metrics.rate_limit_remaining_count
-                remaining)
-            (get_rate_limit_remaining resp)
-      | Error _ -> ());
-      CCOption.map_or
-        ~default:(Abb.Future.return res)
-        (fun (headers, status) ->
-          Abb.Sys.time ()
-          >>= fun now ->
-          match rate_limit_decision ~headers ~status ~now ~max_wait with
-          | `Fail wait ->
-              (* [max_wait] is the time budget the caller gave this call.  A back
-                 off longer than the budget cannot be honoured without overrunning
-                 it, thus give up now rather than sleep and overrun. *)
-              Logs.warn (fun m -> m "RATE_LIMIT : ERR : wait=%0.2f : max_wait=%0.2f" wait max_wait);
-              Prmths.Counter.inc_one Metrics.rate_limit_err_total;
-              Abbs_fc.return_err `Rate_limit_err
-          | `Wait _ | `No_wait -> Abb.Future.return res)
-        (rate_limit_headers res))
+    ~f:(fun () -> Githubc2_abb.call t req)
     ~while_:
       (Abbs_fc.finite_tries tries (function
         (* Must precede the [Error _] arm: [`Rate_limit_err] is a member of
-           [Githubc2_abb.call_err], and retrying it would sleep for nothing. *)
+            [Githubc2_abb.call_err], and retrying it would sleep for nothing. *)
         | Error `Rate_limit_err -> false
-        | Error _ -> true
-        | Ok resp -> Openapi.Response.status resp >= 500 || is_secondary_rate_limit_error resp))
+        | Ok resp -> Openapi.Response.status resp >= 500
+        | Error (`Missing_response resp) -> Openapi.Response.status resp >= 500
+        | Error _ -> false))
     ~betwixt:
-      (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n res ->
+      (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n _ ->
            Prmths.Counter.inc_one Metrics.call_retries_total;
-           let open Abb.Future.Infix_monad in
-           retry_wait ~max_wait n res >>= Abb.Sys.sleep))
+           Abb.Sys.sleep n))
+  >>| function
+  | Error `Rate_limit_err as err ->
+      Prmths.Counter.inc_one Metrics.rate_limit_err_total;
+      err
+  | res -> res
 
 let user ~config ~access_token () =
   let open Abbs_fc.Infix_result_monad in
@@ -617,7 +535,11 @@ let find_workflow_file ~owner ~repo client =
     ~while_:
       (Abbs_fc.finite_tries 3 (function
         | Ok (Some _) -> false
-        | Ok None | Error _ -> true))
+        | Ok None -> true
+        (* Must precede the catch-all arm: [`Rate_limit_err] is a member of
+           [Githubc2_abb.call_err], and retrying it would sleep for nothing. *)
+        | Error `Rate_limit_err -> false
+        | _ -> true))
     ~betwixt:
       (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n _ ->
            Prmths.Counter.inc_one Metrics.call_retries_total;
@@ -633,7 +555,11 @@ let load_workflow ?override_path ~owner ~repo client =
     ~while_:
       (Abbs_fc.finite_tries 3 (function
         | Ok (Some _) -> false
-        | Ok None | Error _ -> true))
+        | Ok None -> true
+        (* Must precede the catch-all arm: [`Rate_limit_err] is a member of
+           [Githubc2_abb.call_err], and retrying it would sleep for nothing. *)
+        | Error `Rate_limit_err -> false
+        | _ -> true))
     ~betwixt:
       (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n _ ->
            Prmths.Counter.inc_one Metrics.call_retries_total;
@@ -903,6 +829,7 @@ let rec get_tree ~owner ~repo ~sha client =
           let items =
             CCList.chunks num_per_chunk Githubc2_components_git_tree.(tree.primary.Primary.tree)
           in
+          (* These branches share one client, so they interleave the pacing cell read and record. *)
           Abbs_fc.List.map_par
             ~f:(fun items ->
               let open Abbs_fc.Infix_result_monad in
@@ -1019,6 +946,7 @@ module Commit_status = struct
   let create ~owner ~repo ~sha ~creates client =
     let max_parallel = 10 in
     let open Abb.Future.Infix_monad in
+    (* These branches share one client, so they interleave the pacing cell read and record. *)
     Abbs_fc.List.map_par
       ~f:(fun creates ->
         Abbs_fc.List_result.iter
@@ -1049,7 +977,13 @@ module Commit_status = struct
           client
           Githubc2_repos.List_commit_statuses_for_ref.(
             make Parameters.(make ~per_page:100 ~owner ~repo ~ref_:sha ())))
-      ~while_:(Abbs_fc.finite_tries 3 CCResult.is_error)
+      ~while_:
+        (Abbs_fc.finite_tries 3 (function
+          (* Must precede the catch-all arm: [`Rate_limit_err] is a member of
+             [Githubc2_abb.call_err], and retrying it would sleep for nothing. *)
+          | Error `Rate_limit_err -> false
+          | Ok _ -> false
+          | _ -> true))
       ~betwixt:
         (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n _ ->
              Prmths.Counter.inc_one Metrics.call_retries_total;

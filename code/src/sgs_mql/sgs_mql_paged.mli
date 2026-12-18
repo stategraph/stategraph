@@ -51,13 +51,18 @@ type query_err =
   ]
 [@@deriving show]
 
-(** [query ?tz ?page config storage user ast] runs [ast] against the caller's tenants: the page
-    cursor is applied, the query compiled against the catalog and executed under the configured
+(** [query ?tz ?page ~caps config storage user ast] runs [ast] against the caller's tenants: the
+    page cursor is applied, the query compiled against the catalog and executed under the configured
     statement timeout (and [tz], when given), the rows trimmed to the effective limit, and the
-    next/prev cursors decided. *)
+    next/prev cursors decided.
+
+    [caps] are the capabilities the caller's session resolved to. [tenant_members] shows the members
+    of the caller's tenants whose members [caps] manage (administering the tenant, or holding
+    [users-manage] over it), and of no other tenant. *)
 val query :
   ?tz:string ->
   ?page:Mql_to_pgsql.Page.t ->
+  caps:Sg_caps.t ->
   Sgs_config.t ->
   Sgs_storage.t ->
   Sgs_user.stored Sgs_user.t ->
@@ -77,17 +82,33 @@ val with_limit : ?default:int -> int option -> Mql.Ast.t -> Mql.Ast.t
 val bad_request :
   id:string -> data:string option -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
 
-(** [respond ~src ~tag ~decode_row ~body ~page config storage user ast ctx] serves one page of
+(** [parse_page_param raw] is the cursor a request carries as [raw]. Anything that is not a
+    well-formed cursor (the only source of one is us) is [None], the first page. *)
+val parse_page_param : string option -> Mql_to_pgsql.Page.t option
+
+(** [respond_query_err ~src ~tag ctx err] answers a failed {!query} of an endpoint that builds its
+    own AST: [400] [bad-request-err] for a cursor that does not fit the query ([APPLY_PAGE_ERR]) and
+    for a statement timeout ([TIMEOUT_ERR]), [500] for the rest. The log lines are labelled [tag].
+*)
+val respond_query_err :
+  src:Logs.src ->
+  tag:string ->
+  ('a, 'b) Brtl_ctx.t ->
+  [< query_err ] ->
+  ('a, Brtl_rspnc.t) Brtl_ctx.t
+
+(** [respond ~src ~tag ~decode_row ~body ~page ~caps config storage user ast ctx] serves one page of
     [ast]: the rows are decoded with [decode_row], the body is [body ~rows ~limit] ([limit] being
     the effective row limit, for responses that echo it), and the [Link] header carries the
-    next/prev cursors when the page is one of several. [page] is the raw [page] query parameter;
-    anything that is not a well-formed cursor (the only source of one is us) is the first page. *)
+    next/prev cursors when the page is one of several. [page] is the raw [page] query parameter,
+    read by {!parse_page_param}. [caps] are as in {!query}. *)
 val respond :
   src:Logs.src ->
   tag:string ->
   decode_row:(Yojson.Safe.t -> ('row, string) result) ->
   body:(rows:'row list -> limit:int -> Yojson.Safe.t) ->
   page:string option ->
+  caps:Sg_caps.t ->
   Sgs_config.t ->
   Sgs_storage.t ->
   Sgs_user.stored Sgs_user.t ->

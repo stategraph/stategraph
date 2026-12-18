@@ -5,6 +5,7 @@
 import assert from "node:assert";
 import {
   ORCHESTRATION_SETUP_HREF,
+  SETUP_COPY,
   engineStatus,
   featureNavLock,
   featureNavLockTarget,
@@ -263,20 +264,9 @@ test("before the first run a locked row leads to the Orchestration setup, after 
   assert.equal(featureNavLockTarget("needs-state", "/costs").href, "/costs");
 });
 
-test("an area the server has turned off leads to its own page in either lock", () => {
-  for (const lock of ["first-run", "needs-state"] as const) {
-    assert.deepEqual(featureNavLockTarget(lock, "/security", true), {
-      href: "/security",
-      hint: "Not enabled on this server",
-    });
-  }
-});
-
 const gateAll = {
   lock: "needs-state",
   mode: undefined,
-  costsEnabled: true,
-  securityEnabled: true,
 } as const;
 
 test("a run without state replaces every state area page with the empty state", () => {
@@ -309,14 +299,23 @@ test("the empty state shows only in the needs-state lock and only on state area 
   }
 });
 
-test("a feature that is off keeps its own notice", () => {
-  assert.equal(stateAreaGate({ ...gateAll, costsEnabled: false, pathname: "/cost-overview" }), null);
-  assert.equal(stateAreaGate({ ...gateAll, costsEnabled: false, pathname: "/costs" }), null);
-  assert.equal(stateAreaGate({ ...gateAll, securityEnabled: false, pathname: "/security/overview" }), null);
+test("a self-hosted-only screen keeps its own notice in COMMUNISM mode", () => {
   assert.equal(stateAreaGate({ ...gateAll, mode: "COMMUNISM", pathname: "/gap-analysis" }), null);
   assert.equal(stateAreaGate({ ...gateAll, mode: "COMMUNISM", pathname: "/billing-connections" }), null);
   assert.equal(stateAreaGate({ ...gateAll, mode: "COMMUNISM", pathname: "/instances" }), "inventory");
-  assert.equal(stateAreaGate({ ...gateAll, costsEnabled: false, pathname: "/instances" }), "inventory");
+});
+
+test("the Home card names security scans and cost estimates only when the server runs them", () => {
+  const adds = (features: Parameters<typeof SETUP_COPY.homeCards.state.body>[0]) =>
+    SETUP_COPY.homeCards.state.body(features).match(/adds (.*) for every resource/)?.[1];
+  assert.equal(
+    adds({ security: true, costs: true }),
+    "inventory, search, queries, security scans, and cost estimates",
+  );
+  assert.equal(adds({ security: false, costs: true }), "inventory, search, queries, and cost estimates");
+  assert.equal(adds({ security: true, costs: false }), "inventory, search, queries, and security scans");
+  assert.equal(adds({ security: false, costs: false }), "inventory, search, and queries");
+  assert.equal(adds(null), "inventory, search, and queries");
 });
 
 if (failures > 0) process.exit(1);

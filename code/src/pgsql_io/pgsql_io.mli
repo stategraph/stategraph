@@ -288,6 +288,8 @@ val create :
   string ->
   (t, [> create_err ]) result Abb.Future.t
 
+(** Close the connection at once. Bytes that were not sent yet are dropped, and the server rolls
+    back an open transaction. Calling it again does nothing. *)
 val destroy : t -> unit Abb.Future.t
 
 (** Return if the connection is considered connected. A connection can be set to disconnected by an
@@ -318,6 +320,10 @@ val ping : t -> bool Abb.Future.t
 (** Execute the function inside a transaction. If the function fails, either by returning [Error _]
     or throwing an exception or being aborted, the exception will be rolled back. Otherwise it will
     be commited.
+
+    An abort or an exception that stops a statement while it is being sent closes the connection
+    instead: the server ends the session and rolls the transaction back, and [connected] answers
+    [false].
 
     Nested transactions are not supported. *)
 val tx : t -> f:(unit -> ('a, ([> err ] as 'e)) result Abb.Future.t) -> ('a, 'e) result Abb.Future.t

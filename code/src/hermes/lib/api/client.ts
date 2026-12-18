@@ -110,6 +110,36 @@ export function setSessionExpiredHandler(fn: SessionExpiredHandler | null): void
   sessionExpiredHandler = fn;
 }
 
+// ============================================================================
+// Rights change
+// ============================================================================
+
+// The console reads the user's rights once, from the whoami AuthProvider loads, and a change to
+// them signs nobody out. Every response to a request that carries a session has a fingerprint of
+// what the session may do now: one other than the loaded whoami's means the pages and controls
+// follow rights the user no longer has, in either direction. A response without the header (an
+// endpoint that needs no session, a 401) tells nothing about the rights.
+export const CAPS_FINGERPRINT_HEADER = 'X-Stategraph-Caps-Fingerprint';
+export type CapsFingerprint = components["headers"]["caps-fingerprint"];
+
+type CapsChangedHandler = { loaded: CapsFingerprint; onChange: () => void };
+let capsChangedHandler: CapsChangedHandler | null = null;
+
+/**
+ * Register the handler whose `onChange` runs on each response whose capabilities fingerprint is
+ * not `loaded`, the one of the whoami the console loaded. Pass null to clear.
+ */
+export function setCapsChangedHandler(handler: CapsChangedHandler | null): void {
+  capsChangedHandler = handler;
+}
+
+function checkCapsFingerprint(headers: Headers): void {
+  const fingerprint = headers.get(CAPS_FINGERPRINT_HEADER);
+  if (capsChangedHandler && fingerprint !== null && fingerprint !== capsChangedHandler.loaded) {
+    capsChangedHandler.onChange();
+  }
+}
+
 /**
  * Get the API base URL.
  * - Uses NEXT_PUBLIC_API_BASE env var if set (baked into build at build time)
@@ -165,6 +195,10 @@ async function fetchAPICore<T>(
           ...init.headers,
         },
       });
+
+      // Before the status check: the 403 of an action the user just lost carries the new
+      // fingerprint too.
+      checkCapsFingerprint(response.headers);
 
       if (!response.ok) {
         if (response.status === 401 && attempt < maxRetries - 1) {
@@ -253,11 +287,21 @@ async function fetchAPIWithHeaders<T>(
  * Returns the user if authenticated, null otherwise.
  */
 export async function checkAuth(): Promise<User | null> {
+  return (await checkAuthWithCapsFingerprint())?.user ?? null;
+}
+
+/**
+ * Like checkAuth, with the capabilities fingerprint of the whoami response (null when it has
+ * none).
+ */
+export async function checkAuthWithCapsFingerprint(): Promise<
+  { user: User; capsFingerprint: CapsFingerprint | null } | null
+> {
   try {
     console.log('[checkAuth] Checking authentication via /api/v1/whoami');
-    const user = await whoami();
+    const { data: user, headers } = await fetchAPICore<User>('/api/v1/whoami');
     console.log('[checkAuth] ✓ Already authenticated! User:', user);
-    return user;
+    return { user, capsFingerprint: headers.get(CAPS_FINGERPRINT_HEADER) };
   } catch (_error) {
     console.log('[checkAuth] Not authenticated yet');
     return null;

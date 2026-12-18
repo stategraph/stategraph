@@ -6,10 +6,9 @@ module Authorization : sig
     ]
 end
 
-(** How a call can fail. [`Rate_limit_err] is the odd one out: [call] below never returns it. It is
-    declared here so that every error type already built on [call_err] admits it without change, and
-    it is produced by the retry wrappers that sit on top of [call] -- a wrapper that refuses to
-    sleep longer than [call_timeout] has to say so somehow. *)
+(** How a call can fail. [`Rate_limit_err] is produced by [call] itself: when the client's
+    rate-limit instance computes a pre-request pause above the ceiling the instance itself holds,
+    the request is refused with this error instead of slept. *)
 type call_err =
   [ `Conversion_err of string * string Openapi.Response.t
   | `Missing_response of string Openapi.Response.t
@@ -29,9 +28,54 @@ module Page : sig
   val gitlab : 'a t
 end
 
+(** How a rate-limit instance answers the client's pre-request question. [`Cont] lets the request go
+    out: the instance has already taken any pause it wanted. [`Rate_limit_exceeded] means the pause
+    the instance computed is above the ceiling the instance itself holds: the instance slept
+    nothing, and [call] refuses the request with [`Rate_limit_err]. *)
+type decision =
+  [ `Cont
+  | `Rate_limit_exceeded
+  ]
+
+(** What a client needs from a rate limiter: a cold-start state, a fold of the latest response into
+    that state, and the pre-request pause. The implementor owns its policy, its ceiling, its
+    logging, its observer, its clock and the pause itself. *)
+module type RATE_LIMIT = sig
+  type t
+
+  (** The cold-start state: no response has been seen, so the next request is not paced. *)
+  val create : unit -> t
+
+  (** [update t ~status ~headers] folds the latest response into [t]. [status] is the response
+      status, for an instance that gates on it. An undeclared status still arrives with its headers,
+      so both [Ok] and [`Missing_response] responses are worth reading. When several responses
+      record concurrently, the last write wins. *)
+  val update : t -> status:int -> headers:(string * string) list -> unit
+
+  (** [decide t] answers the pre-request question: it reads the clock, applies the policy and the
+      ceiling, reports the pause, takes it, and answers [`Cont]. A computed pause above the ceiling
+      is [`Rate_limit_exceeded] with nothing slept. *)
+  val decide : t -> decision Abb.Future.t
+end
+
+(** A rate-limit instance of any implementation together with the state it holds. A client holds
+    one; a caller builds one and never unpacks it. A client may serve several calls at once, so the
+    recorded state moves under those calls and each pause is best-effort. *)
+type rate_limit = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> rate_limit
+
 type t
 
-val create : ?user_agent:string -> ?call_timeout:float -> base_url:Uri.t -> Authorization.t -> t
+(** [create ?user_agent ?call_timeout ?rate_limit ~base_url auth] builds a client. [user_agent]
+    names the client on the [user-agent] header. [call_timeout] is the per-request timeout [call]
+    enforces, if one is wanted. [rate_limit] is the instance the client asks before every request
+    and feeds every response to; without one the client sends every request at once. *)
+val create :
+  ?user_agent:string ->
+  ?call_timeout:float ->
+  ?rate_limit:rate_limit ->
+  base_url:Uri.t ->
+  Authorization.t ->
+  t
 
 (** The per-request timeout [call] enforces, if one was configured. Exposed so that a caller
     deciding how long to back off before retrying can refuse to wait longer than the call itself

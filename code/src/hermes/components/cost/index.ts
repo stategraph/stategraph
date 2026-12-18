@@ -1,7 +1,6 @@
 export { ActualResourceTable } from "./ActualResourceTable";
 export { CostBasisSelector } from "./CostBasisSelector";
 export type { CostBasisSelectorProps } from "./CostBasisSelector";
-export { CostDisabledNotice } from "./CostDisabledNotice";
 export { CostHistoryChart } from "./CostHistoryChart";
 export { PillGroup } from "./PillGroup";
 export type { PillGroupOption, PillGroupProps } from "./PillGroup";

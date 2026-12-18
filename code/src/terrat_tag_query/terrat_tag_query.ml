@@ -198,5 +198,29 @@ let of_string s =
   | Error _ as err -> err
 
 let to_string t = t.s
+
+(* A bare term ends at a character of this set (see [Terrat_tag_query_lexer.identifier]).  A term
+   that holds one is written in double quotes, where only the backslash and the double quote need
+   an escape. *)
+let quote_term term =
+  let ends_bare_term = function
+    | ' ' | '\t' | '\'' | '"' | '(' | ')' -> true
+    | _ -> false
+  in
+  if CCString.exists ends_bare_term term then
+    "\""
+    ^ (term |> CCString.replace ~sub:"\\" ~by:"\\\\" |> CCString.replace ~sub:"\"" ~by:"\\\"")
+    ^ "\""
+  else term
+
+let of_dirspace { Terrat_dirspace.dir; workspace } =
+  let dir_tag = dir_prefix ^ dir in
+  let workspace_tag = workspace_prefix ^ workspace in
+  {
+    s = quote_term dir_tag ^ " and " ^ quote_term workspace_tag;
+    q = Q.And (Q.Tag dir_tag, Q.Tag workspace_tag);
+    warning = None;
+  }
+
 let warning t = t.warning
 let any = { q = Q.Any; s = ""; warning = None }

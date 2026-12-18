@@ -1,10 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useDeepLinkRouter } from "@/hooks";
+import { useDeepLinkRouter, useServerFeatures } from "@/hooks";
 import { useEffect, useState } from "react";
 import { DeepLink } from "@/components/navigation";
-import { getProductByHref, mainNav, navEntryActive } from "@/config/products";
+import { getProductByHref, mainNav, navEntryActive, serverFeatureGate } from "@/config/products";
 import { ChevronRight, Settings, LogOut, Menu } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Avatar } from "@/components/ui/avatar";
@@ -26,6 +26,7 @@ interface TopBarProps {
 export function TopBar({ onMenuClick }: TopBarProps) {
   const pathname = usePathname();
   const router = useDeepLinkRouter();
+  const serverFeatures = useServerFeatures();
   const [user, setUser] = useState<User | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
 
@@ -54,16 +55,17 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   // it: standalone sub-pages get their owning area as a crumb ("Costs /
   // Overview" on /cost-overview) via the area attribution mainNav already has.
   const area = mainNav.find((e) => navEntryActive(e, pathname))?.product;
+  const routeOpen = serverFeatureGate(pathname, serverFeatures) === "open";
 
   // Build breadcrumbs
   const breadcrumbs: Array<{ label: string; href: string | null; icon?: boolean }> = [
     { label: "Stategraph", href: "/", icon: true },
   ];
 
-  if (area && area !== product) {
+  if (routeOpen && area && area !== product) {
     breadcrumbs.push({ label: area.label, href: area.href });
   }
-  if (product) {
+  if (routeOpen && product) {
     breadcrumbs.push({ label: product.label, href: product.href });
   }
 

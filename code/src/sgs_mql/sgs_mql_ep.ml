@@ -4,10 +4,10 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 module Br = Sgs_api_components.Bad_request_err
 
 (* Parse the query string, then run it through the MQL core. *)
-let run_query config storage user q tz page =
+let run_query ~caps config storage user q tz page =
   let open Abbs_fc.Infix_result_monad in
   Abb.Future.return (Mql.Ast.of_string q)
-  >>= fun ast -> Sgs_mql_paged.query ?tz ?page config storage user ast
+  >>= fun ast -> Sgs_mql_paged.query ?tz ?page ~caps config storage user ast
 
 (* Respond with [rows] as a JSON array, optionally attaching [headers]. *)
 let respond_rows ?headers ctx rows =
@@ -126,7 +126,8 @@ let run config storage q tz page =
       Brtl_ep.run_json ~f:(fun ctx ->
           let open Abb.Future.Infix_monad in
           let user = Sgs_user_session.Session.user session in
-          run_query config storage user q tz page >>= respond ctx))
+          let caps = Sgs_user_session.Session.capabilities session in
+          run_query ~caps config storage user q tz page >>= respond ctx))
 
 module Schema = struct
   (* The schema-endpoint body, built from the compiler's schema plus the

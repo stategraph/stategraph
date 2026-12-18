@@ -18,8 +18,10 @@
   sgs_config
   sgs_eplib
   sgs_storage
+  sgs_tenant
   sgs_terrateam_catalog
   sgs_user
+  sln
   uri
   uuidm
   yojson)

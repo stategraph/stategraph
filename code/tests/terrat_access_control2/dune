@@ -1,3 +1,17 @@
-(test
- (name test)
- (libraries containers oth sln terrat_access_control2 terrat_change))
+(tests
+ (names test test_eval)
+ (libraries
+  abb
+  abbs
+  containers
+  oth
+  oth_abb
+  sln
+  terrat_access_control2
+  terrat_base_repo_config_v1
+  terrat_change
+  terrat_change_match3
+  terrat_config
+  terrat_dirspace
+  terrat_tag_query
+  yojson))

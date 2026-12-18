@@ -16,7 +16,15 @@ val operation : string
     through the same seam answers a [Classic_comment.t], not [unit]. *)
 val answer : ('a, [ `Error ]) result -> ('a, [> t ]) result
 
-(** The error a handler answers after it has tried to tell the user about this failure. An
-    announcement is attempted once per pass, and a job whose comment did not land does not complete,
-    so the failure continues up as [`Silent_failure]. *)
-val announced : t -> [ `Silent_failure ]
+(** The error a handler answers after it has tried to tell the user about an error. The handlers are
+    nested, and each one tells the user about the error it gets, so an error that was told continues
+    up as [`Silent_failure]. An error whose comment failed stays as it is, for the handler above to
+    try again. A failed publish is not tried again: a comment that the forge refuses would fail in
+    each handler.
+
+    {[
+      announced ~attempt:(Ok ()) `Error = `Silent_failure
+      announced ~attempt:(Error e) `Error = `Error
+      announced ~attempt:(Error e) `Publish_failure = `Silent_failure
+    ]} *)
+val announced : attempt:(unit, 'e) result -> ([> t | `Silent_failure ] as 'err) -> 'err

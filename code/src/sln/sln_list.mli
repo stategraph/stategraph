@@ -1,6 +1,11 @@
 (** [not (CCList.is_empty l)]: [is_non_empty [ "a" ] = true] and [is_non_empty [] = false]. *)
 val is_non_empty : 'a list -> bool
 
+module Int : sig
+  (** [CCList.mem ~eq:CCInt.equal] *)
+  val mem : int -> int list -> bool
+end
+
 module String : sig
   (** [CCList.mem ~eq:CCString.equal] *)
   val mem : string -> string list -> bool

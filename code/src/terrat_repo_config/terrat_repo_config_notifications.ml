@@ -12,12 +12,18 @@ module Apply = struct
 end
 
 module Plan = struct
+  module Dirspace_apply_commands = struct
+    type t = { enabled : bool [@default false] }
+    [@@deriving yojson { strict = true; meta = true }, make, show, eq]
+  end
+
   module Status_checks = struct
     type t = { enabled : bool [@default true] }
     [@@deriving yojson { strict = true; meta = true }, make, show, eq]
   end
 
   type t = {
+    dirspace_apply_commands : Dirspace_apply_commands.t option; [@default None]
     status_checks : Status_checks.t option; [@default None]
     visible_on : Terrat_repo_config_plan_visible_on.t option; [@default None]
   }

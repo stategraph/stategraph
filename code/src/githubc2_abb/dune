@@ -1,5 +1,5 @@
 (library
  (name githubc2_abb)
- (libraries abb abb_curl abbs containers openapi)
+ (libraries abb containers logs openapi openapic_abb)
  (preprocess
   (pps ppx_deriving.show)))

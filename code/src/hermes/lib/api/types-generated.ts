@@ -4461,7 +4461,10 @@ export interface components {
         user_id: string;
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description A short hash of the capabilities of the request's session, the same for equal capabilities. Every response to a request that carries a session has it, a 403 included. A client compares it with the one of an earlier response: a different hash means that what the session may do changed since then. */
+        "caps-fingerprint": string;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -5986,6 +5989,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"] | components["schemas"]["response"];
+                };
+            };
         };
     };
     "states/backend-get-workspace": {
@@ -6043,6 +6055,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"] | components["schemas"]["response"];
+                };
             };
         };
     };
@@ -8182,6 +8203,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["tenant-members-response"];
+                };
+            };
+            /** @description A cursor that does not apply to this query (APPLY_PAGE_ERR), or a timed-out query (TIMEOUT_ERR). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["bad-request-err"];
                 };
             };
             401: {
@@ -10663,6 +10693,7 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    "X-Stategraph-Caps-Fingerprint": components["headers"]["caps-fingerprint"];
                     [name: string]: unknown;
                 };
                 content: {

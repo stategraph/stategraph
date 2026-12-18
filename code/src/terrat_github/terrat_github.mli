@@ -220,27 +220,11 @@ val with_client :
   (Githubc2_abb.t -> 'a Abb.Future.t) ->
   'a Abb.Future.t
 
-(** What a response that may be a rate limit rejection warrants. [`No_wait] if it is not one,
-    [`Wait secs] to back off for [secs] and try again, and [`Fail secs] when [secs] is longer than
-    [max_wait]. [max_wait] is the time budget the call was given: a back off longer than the budget
-    cannot be honoured without overrunning it, thus the call gives up rather than sleeps.
-
-    The clock comes in as [now] rather than being read here, so the policy can be exercised without
-    a scheduler.
-
-    {v
-      headers:[ ("retry-after", "5") ] ~status:403 ~max_wait:20.0  ->  `Wait 5.0
-      headers:[ ("retry-after", "3600") ] ~status:403 ~max_wait:20.0  ->  `Fail 3600.0
-    v} *)
-val rate_limit_decision :
-  headers:(string * string) list ->
-  status:int ->
-  now:float ->
-  max_wait:float ->
-  [ `Fail of float | `Wait of float | `No_wait ]
-
-(** Perform a call but with a retry. Fails with [`Rate_limit_err] rather than sleeping when the rate
-    limit headers ask for a wait longer than the client's configured call timeout. *)
+(** Perform a call. A response that reports a server fault (a 5xx status, or a [Missing_response]
+    whose status is 5xx) is tried again up to [tries] times, waiting 1.5, 3.0 then 4.5 seconds
+    between attempts. A rate-limit refusal is never retried: the client computed a pause beyond its
+    ceiling and gave up on purpose without sleeping, so another attempt would only wait again.
+    [`Rate_limit_err] means exactly that. *)
 val call :
   ?tries:int ->
   Githubc2_abb.t ->

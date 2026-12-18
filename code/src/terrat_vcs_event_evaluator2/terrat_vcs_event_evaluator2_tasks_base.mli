@@ -20,11 +20,6 @@ module Make
     'msg ->
     ('a, [> `Publish_failure ]) result Abb.Future.t
 
-  (** The error a handler answers once it has tried to publish what {!msg_of_err} says about [err]:
-      [`Silent_failure] for a failed publish, whose announcement was just attempted, so a handler
-      above does not announce it again. *)
-  val announced : Builder.err -> Builder.err
-
   (** Create commit checks, skipping the call entirely when there is nothing to create so that the
       commit checks are not dirtied. *)
   val create_commit_checks' :
@@ -310,6 +305,15 @@ module Make
   (** The comment, if any, to publish for an evaluation error. [None] means publish nothing: either
       nothing went wrong or the user has already been told. *)
   val msg_of_err : Builder.err -> Keys.msg option
+
+  (** [announce s ~publish err] publishes the comment that [err] needs, if any, and answers the
+      error that the handler returns. That error is [`Silent_failure] once the user was told, so a
+      handler above does not tell them again. A comment that fails does not replace [err]. *)
+  val announce :
+    Builder.State.t ->
+    publish:(Keys.msg -> (unit, Builder.err) result Abb.Future.t) ->
+    Builder.err ->
+    Builder.err Abb.Future.t
 
   (** [forward_std_keys s store] adds to [store] the values of the standard keys that the build of
       [s] computed, so that the next eval does not compute them again. An eval starts from the store

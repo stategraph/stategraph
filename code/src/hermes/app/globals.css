@@ -405,6 +405,13 @@
     animation: slideDown var(--sg-transition-fast) ease-out;
   }
 
+  /* A warning ring that pulses three times, then rests: for what must not be missed. */
+  @media (prefers-reduced-motion: no-preference) {
+    .sg-attention-ring {
+      animation: attentionRing 1.1s ease-out 0.2s 3;
+    }
+  }
+
   /* Skeleton pulse animation */
   .sg-skeleton {
     @apply bg-[var(--sg-bg-2)] rounded;
@@ -497,6 +504,15 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes attentionRing {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sg-warning) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
   }
 }
 

@@ -60,12 +60,7 @@ let perform_auth config storage code =
   Oauth.authorize ~config:vcs_config ~server_api_base:(Terrat_config.api_base c) code
   >>= fun oauth ->
   let access_token = oauth.Oauth.Response.access_token in
-  let client =
-    Openapic_abb.create
-      ~user_agent:"Terrateam"
-      ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-      (`Bearer access_token)
-  in
+  let client = Terrat_vcs_api_gitlab.openapic_client ~vcs_config ~token:access_token () in
   Openapic_abb.call client (Gitlabc_user.GetApiV3User.make ())
   >>= fun resp ->
   let module U = Gitlabc_components_api_entities_userpublic in

@@ -181,7 +181,7 @@ module Sql = struct
   (* One query, two questions: with no [user_id] it hands back every active human user's
      capabilities, with one it hands back that user's.  A row that does not decode into a
      capabilities object fails the query rather than being skipped -- same choice as
-     select_tenant_users.sql, since a capability nobody can read is not a capability nobody has. *)
+     select_tenant_members.sql, since a capability nobody can read is not a capability nobody has. *)
   let select_user_capabilities () =
     Pgsql_io.Typed_sql.(
       sql

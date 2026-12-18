@@ -37,7 +37,6 @@ module Metrics = struct
 end
 
 let fetch_pull_request_tries = 6
-let one_minute = Duration.(to_f (of_min 1))
 let thirty_seconds = Duration.(to_f (of_sec 30))
 
 (* let log_call = function *)
@@ -67,72 +66,7 @@ let vcs_api_rate_limit_err ~request_id operation =
   Logs.err (fun m -> m "%s : %s : RATE_LIMIT" request_id operation);
   Abbs_fc.return_err (`Vcs_api_rate_limit_err operation)
 
-let is_rate_limit_status status = status = 403 || status = 429
-
-(* GitLab has no equivalent of GitHub's secondary rate limit, but it does reject
-   an over-limit request with the RateLimit-* headers, unprefixed.  Without this
-   the retry loop below never treats a rate limit reply as retryable at all. *)
-let is_rate_limit_error resp =
-  let headers = Openapi.Response.headers resp in
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  is_rate_limit_status (Openapi.Response.status resp)
-  &&
-  match (get "retry-after", get "ratelimit-remaining", get "ratelimit-reset") with
-  | Some _, _, _ | None, Some "0", Some _ -> true
-  | _, _, _ -> false
-
-let rate_limit_decision ~headers ~status ~now ~max_wait =
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  let decide wait =
-    (* The reset instant can already have passed, which is a wait of zero rather
-       than a negative sleep. *)
-    let wait = CCFloat.max 0.0 wait in
-    if wait > max_wait then `Fail wait else `Wait wait
-  in
-  if is_rate_limit_status status then
-    match (get "retry-after", get "ratelimit-remaining", get "ratelimit-reset") with
-    | Some retry_after, _, _ ->
-        decide @@ CCOption.map_or ~default:one_minute CCFloat.of_int (CCInt.of_string retry_after)
-    | None, Some "0", Some retry_time ->
-        decide
-        @@ CCOption.map_or
-             ~default:one_minute
-             (fun reset -> reset -. now)
-             (CCFloat.of_string_opt retry_time)
-    | _, _, _ -> `No_wait
-  else `No_wait
-
-(* The rate limit headers, whichever shape the response arrived in.  A status the
-   generated client has no binding for comes back as [`Missing_response], so a
-   403 from an endpoint whose spec declares no 403 never arrives as [Ok] and
-   reading only that case would miss it. *)
-let rate_limit_headers = function
-  | Ok resp -> Some (Openapi.Response.headers resp, Openapi.Response.status resp)
-  | Error (`Missing_response resp) ->
-      Some (Openapi.Response.headers resp, Openapi.Response.status resp)
-  | Error _ -> None
-
-let get_rate_limit_remaining resp =
-  let headers = Openapi.Response.headers resp in
-  let get k = CCList.Assoc.get ~eq:CCString.equal_caseless k headers in
-  CCOption.map CCFloat.of_int @@ CCOption.flat_map CCInt.of_string @@ get "ratelimit-remaining"
-
-(* [`Fail] cannot reach here: [call] turns it into [`Rate_limit_err] before the
-   loop gets as far as sleeping. *)
-let retry_wait ~max_wait default_wait res =
-  let open Abb.Future.Infix_monad in
-  CCOption.map_or
-    ~default:(Abb.Future.return default_wait)
-    (fun (headers, status) ->
-      Abb.Sys.time ()
-      >>= fun now ->
-      match rate_limit_decision ~headers ~status ~now ~max_wait with
-      | `Wait wait ->
-          Logs.debug (fun m -> m "RATE_LIMIT : WAIT : wait=%0.2f : max_wait=%0.2f" wait max_wait);
-          Metrics.Call_retry_wait_histograph.observe Metrics.rate_limit_retry_wait_seconds wait;
-          Abb.Future.return wait
-      | `Fail _ | `No_wait -> Abb.Future.return default_wait)
-    (rate_limit_headers res)
+module Rate_limit = Terrat_vcs_api_gitlab_rate_limit
 
 (* Whether a failed call to the forge is a transport fault worth trying again.  A
    [`Missing_response] is a status the generated client has no binding for.  A 4xx among them is a
@@ -144,8 +78,11 @@ let retryable_missing_response = function
   | Error (`Missing_response resp) -> Openapi.Response.status resp >= 500
   | Ok _ | Error _ -> false
 
+(* A rate limit is paced by the client's instance before the request goes out, so
+   this loop holds no rate-limit wait of its own: [betwixt] sleeps only the
+   back-off series, and a pause the instance refuses arrives as [`Rate_limit_err],
+   which stops the retries here and is counted once. *)
 let call ?(tries = 3) t req =
-  let max_wait = CCOption.get_or ~default:thirty_seconds (Openapic_abb.call_timeout t) in
   Abbs_fc.retry
     ~f:(fun () ->
       let open Abb.Future.Infix_monad in
@@ -158,35 +95,21 @@ let call ?(tries = 3) t req =
               Metrics.Rate_limit_remaining_histograph.observe
                 Metrics.rate_limit_remaining_count
                 remaining)
-            (get_rate_limit_remaining resp)
+            (Rate_limit.get_rate_limit_remaining resp)
+      | Error `Rate_limit_err -> Prmths.Counter.inc_one Metrics.rate_limit_err_total
       | Error _ -> ());
-      CCOption.map_or
-        ~default:(Abb.Future.return res)
-        (fun (headers, status) ->
-          Abb.Sys.time ()
-          >>= fun now ->
-          match rate_limit_decision ~headers ~status ~now ~max_wait with
-          | `Fail wait ->
-              (* [max_wait] is the time budget the caller gave this call.  A back
-                 off longer than the budget cannot be honoured without overrunning
-                 it, thus give up now rather than sleep and overrun. *)
-              Logs.warn (fun m -> m "RATE_LIMIT : ERR : wait=%0.2f : max_wait=%0.2f" wait max_wait);
-              Prmths.Counter.inc_one Metrics.rate_limit_err_total;
-              Abbs_fc.return_err `Rate_limit_err
-          | `Wait _ | `No_wait -> Abb.Future.return res)
-        (rate_limit_headers res))
+      Abb.Future.return res)
     ~while_:
       (Abbs_fc.finite_tries tries (function
         (* Must precede the [Error _] arm: [`Rate_limit_err] is a member of
            [Openapic_abb.call_err], and retrying it would sleep for nothing. *)
         | Error `Rate_limit_err -> false
         | Error _ -> true
-        | Ok resp -> Openapi.Response.status resp >= 500 || is_rate_limit_error resp))
+        | Ok resp -> Openapi.Response.status resp >= 500 || Rate_limit.is_rate_limit_error resp))
     ~betwixt:
-      (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n res ->
+      (Abbs_fc.series ~start:1.5 ~step:(( *. ) 1.5) (fun n _ ->
            Prmths.Counter.inc_one Metrics.call_retries_total;
-           let open Abb.Future.Infix_monad in
-           retry_wait ~max_wait n res >>= Abb.Sys.sleep))
+           Abb.Sys.sleep n))
 
 module Config = struct
   type t = {
@@ -530,6 +453,24 @@ let fetch_diff_files ~request_id ~base_ref ~branch_ref repo client =
       Logs.err (fun m -> m "%s : FETCH_DIFF_FILES : %a" request_id Openapic_abb.pp_call_err err);
       Abbs_fc.return_err `Error
 
+(* Every GitLab client is built here, so the pacing ceiling and the pause
+   observer are decided once instead of at each call site.  The ceiling is the
+   same [call_timeout] the client itself enforces, or 30 seconds when the caller
+   gives none.  The [()] tail keeps [?call_timeout] erasable here, where its
+   value is both forwarded and read. *)
+let openapic_client ?call_timeout ~vcs_config ~token () =
+  Openapic_abb.create
+    ~user_agent:"Terrateam"
+    ?call_timeout
+    ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
+    ~rate_limit:
+      (Rate_limit.make
+         ~max_wait:(CCOption.get_or ~default:thirty_seconds call_timeout)
+         ~on_wait:(fun wait ->
+           Metrics.Call_retry_wait_histograph.observe Metrics.rate_limit_retry_wait_seconds wait)
+         ())
+    (`Bearer token)
+
 let create_client ~request_id config account db =
   let open Abb.Future.Infix_monad in
   let vcs_config = Config.vcs_config config in
@@ -554,11 +495,11 @@ let create_client ~request_id config account db =
       Abbs_fc.return_err `Error
   | Ok (access_token :: _) ->
       let gitlab_client =
-        Openapic_abb.create
-          ~user_agent:"Terrateam"
+        openapic_client
           ~call_timeout:(Terrat_config.Gitlab.call_timeout vcs_config)
-          ~base_url:(Terrat_config.Gitlab.api_base_url vcs_config)
-          (`Bearer access_token)
+          ~vcs_config
+          ~token:access_token
+          ()
       in
       Abbs_fc.return_ok (Client.make ~account ~config ~client:gitlab_client ())
   | Error (#Pgsql_io.err as err) ->

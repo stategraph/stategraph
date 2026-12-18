@@ -3424,15 +3424,9 @@ struct
           >>= function
           | Ok _ as r -> Abb.Future.return r
           | Error err ->
-              (* Publish best effort: failing to comment must not replace the
-                 error that actually stopped the operation. *)
-              CCOption.map_or
-                ~default:(Abbs_fc.return_ok ())
-                maybe_publish_msg
-                (Tasks_base.msg_of_err err)
-              >>= fun _ ->
-              complete_when_nothing_to_do err
-              >>= fun _ -> Abbs_fc.return_err (Tasks_base.announced err))
+              Tasks_base.announce s ~publish:maybe_publish_msg err
+              >>= fun announced ->
+              complete_when_nothing_to_do err >>= fun _ -> Abbs_fc.return_err announced)
 
     let eval_work_manifest_failure =
       let module Wm = Terrat_work_manifest3 in

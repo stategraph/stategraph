@@ -1,5 +1,9 @@
 let is_non_empty l = not (CCList.is_empty l)
 
+module Int = struct
+  let mem = CCList.mem ~eq:CCInt.equal
+end
+
 module String = struct
   let mem = CCList.mem ~eq:CCString.equal
   let sort = CCList.sort CCString.compare

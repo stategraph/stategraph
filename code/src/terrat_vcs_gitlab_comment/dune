@@ -14,6 +14,7 @@
   terrat_broadcast
   terrat_plan_diff
   terrat_scope
+  terrat_tag_query
   terrat_tier
   terrat_vcs_api
   terrat_vcs_api_gitlab

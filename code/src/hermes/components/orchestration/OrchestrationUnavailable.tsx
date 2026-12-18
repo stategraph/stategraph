@@ -7,8 +7,7 @@ import { ORCHESTRATION_COPY } from "@/lib/getting-started/orchestration-constant
 
 /**
  * Shown by orchestration screens when the server runs without the Terrateam
- * orchestration side (the MQL schema has no orchestration tables). Same shape
- * as the security/cost "not enabled on this server" notices. `compact` is the
+ * orchestration side (the MQL schema has no orchestration tables). `compact` is the
  * one-line form for a surface that stays usable around it, such as the
  * getting-started chooser card.
  */

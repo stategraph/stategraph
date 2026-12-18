@@ -38,6 +38,7 @@ module Sql = struct
       Ret.jsonb
       /^ q
       /% Var.(ud (uuid "user_id") Sgs_user.id)
+      /% Var.(str_array (uuid "managed_tenant_ids"))
       /% Var.(str_array (text "texts"))
       /% Var.(str_array (json "json"))
       /% Var.(array (smallint "smallints"))
@@ -102,6 +103,23 @@ let stategraph_tables =
             make ~name:"name" ~type_:Type_.Text ();
             make ~name:"type" ~type_:Type_.Text ();
             make ~name:"created_at" ~type_:Type_.Timestamptz ();
+          ];
+      (* SECURITY (per-role gate): the member directory of a tenant, emails included, is read
+         under the grant that manages those members, not under membership alone. The CTE in
+         [select_mql_page.sql] shows the members of the tenants that [managed_tenants] binds.
+         There is no capability column: what a member holds over other tenants is not the
+         manager's to read. *)
+      Table.make
+        ~name:"tenant_members"
+        Column.
+          [
+            make ~name:"tenant_id" ~type_:Type_.Uuid ();
+            make ~name:"user_id" ~type_:Type_.Uuid ();
+            make ~name:"name" ~type_:Type_.Text ();
+            make ~name:"email" ~type_:Type_.Text ();
+            make ~name:"type" ~type_:Type_.Text ();
+            make ~name:"avatar_url" ~type_:Type_.Text ();
+            make ~name:"joined_at" ~type_:Type_.Timestamptz ();
           ];
       Table.make
         ~name:"states"
@@ -554,6 +572,23 @@ let reads_foreign_tables config query =
        (fun t -> CCList.mem ~eq:CCString.equal t terrateam_table_names)
        (Mql_to_pgsql.tables query)
 
+(* SECURITY (per-role gate, #3991): the tenants whose members [tenant_members] shows to [user] --
+   those of its tenants whose members [caps] manage, by the very predicate the members endpoint is
+   gated on.  The rule is decided here, by the one implementation of the capability semantics,
+   rather than by a copy of it in SQL.  [caps] are the session's, so a narrowed access token reads
+   no more than it may manage.  A query that does not name the table binds none, and a tenant that
+   is not bound shows no member. *)
+let managed_tenants ~caps user query db =
+  if Sln_list.String.mem "tenant_members" (Mql_to_pgsql.tables query) then
+    let open Abbs_fc.Infix_result_monad in
+    Sgs_tenant.list_by_user user db
+    >>| fun tenants ->
+    CCList.map Sgs_tenant.id tenants
+    |> CCList.filter (fun tenant_id ->
+        Sgs_user_session.Caps.(
+          is_allowed (manages_tenant_members (Uuidm.to_string tenant_id) caps user)))
+  else Abbs_fc.return_ok []
+
 let mk_pagination_headers ~prev ~next ctx = Sgs_eplib.pagination_links ~param:"page" ~next ~prev ctx
 
 (* Apply the requested page (if any) to an MQL AST and compile to pgsql.
@@ -586,7 +621,7 @@ let build_query_ast config ast page =
 (* Execute the compiled query inside a transaction, applying the configured
    statement timeout and, when provided, the caller's timezone. Returns the
    raw rows fetched from the database. *)
-let execute_query config storage user tz query =
+let execute_query ~caps config storage user tz query =
   let open Abbs_fc.Infix_result_monad in
   Abb.Future.return
     (Sql.select_page_query
@@ -609,11 +644,14 @@ let execute_query config storage user tz query =
              mask sensitive values; install them on this connection first. *)
           Sgs_mql_mask_fns.install db
           >>= fun () ->
+          managed_tenants ~caps user query db
+          >>= fun managed_tenant_ids ->
           Pgsql_io.Prepared_stmt.fetch
             db
             (Sql.select_page query_str)
             ~f:CCFun.id
             user
+            managed_tenant_ids
             (CCVector.to_list @@ Mql_to_pgsql.texts query)
             (List.map Yojson.Safe.from_string (CCVector.to_list @@ Mql_to_pgsql.json query))
             (CCVector.to_list @@ Mql_to_pgsql.smallints query)
@@ -712,11 +750,11 @@ type query_err =
 (* Run an MQL query end to end: build the query, execute it, trim the result
    set, and decide its pagination links. Also returns the effective [limit] so
    callers can surface it on their typed response shape. *)
-let query ?tz ?page config storage user ast =
+let query ?tz ?page ~caps config storage user ast =
   let open Abbs_fc.Infix_result_monad in
   build_query_ast config ast page
   >>= fun (query, limit, limit_defaulted) ->
-  execute_query config storage user tz query
+  execute_query ~caps config storage user tz query
   >>| fun rows ->
   let rows, excessive_rows = trim_rows ~limit ~page rows in
   (* The result was capped by the server default (not the caller's LIMIT) iff the
@@ -759,15 +797,36 @@ let bad_request ~id ~data ctx =
 let decode_all decode rows =
   CCResult.map_l (fun row -> CCResult.map_err (fun msg -> (msg, row)) (decode row)) rows
 
-let respond ~src ~tag ~decode_row ~body ~page config storage user ast ctx =
+let respond_query_err ~src ~tag ctx err =
   let token = Brtl_ctx.token ctx in
   let label suffix = tag ^ "_" ^ suffix in
   let respond_500 suffix pp err =
     Logs.err ~src (fun m -> m "%s : %s : %a" token (label suffix) pp err);
     Sgs_eplib.respond_internal_error ctx
   in
+  match err with
+  | #Mql_to_pgsql.apply_page_err as err ->
+      Logs.warn ~src (fun m ->
+          m "%s : %s : %a" token (label "APPLY_PAGE_ERR") Mql_to_pgsql.pp_apply_page_err err);
+      bad_request ~id:"APPLY_PAGE_ERR" ~data:(Some (Mql_to_pgsql.show_apply_page_err err)) ctx
+  | #Mql_to_pgsql.of_mql_err as err -> respond_500 "OF_MQL_ERR" Mql_to_pgsql.pp_of_mql_err err
+  (* The endpoint builds its own AST, so a query with no rendering is our bug,
+     not the caller's: a 500. *)
+  | #Mql.Ast.err as err -> respond_500 "MQL_RENDER_ERR" Mql.Ast.pp_err err
+  (* Likewise the compiler's post-condition audit rejecting the compiler's own
+     output -- a guard did not fire. *)
+  | #Mql_to_pgsql.audit_err as err -> respond_500 "MQL_AUDIT_ERR" Mql_to_pgsql.pp_audit_err err
+  | `Statement_timeout ->
+      Logs.warn ~src (fun m -> m "%s : %s" token (label "TIMEOUT"));
+      bad_request ~id:"TIMEOUT_ERR" ~data:None ctx
+  | #Pgsql_io.err as err -> respond_500 "DB_ERR" Pgsql_io.pp_err err
+  | #Pgsql_pool.err as err -> respond_500 "POOL_ERR" Pgsql_pool.pp_err err
+
+let respond ~src ~tag ~decode_row ~body ~page ~caps config storage user ast ctx =
+  let token = Brtl_ctx.token ctx in
+  let label suffix = tag ^ "_" ^ suffix in
   let open Abb.Future.Infix_monad in
-  query ?page:(parse_page_param page) config storage user ast
+  query ?page:(parse_page_param page) ~caps config storage user ast
   >>| function
   | Ok { pagination; rows; limit; default_limit_applied = _ } -> (
       match decode_all decode_row rows with
@@ -796,24 +855,7 @@ let respond ~src ~tag ~decode_row ~body ~page config storage user ast ctx =
                 (Yojson.Safe.to_string bad_row)
                 msg);
           Sgs_eplib.respond_internal_error ctx)
-  | Error (#Mql_to_pgsql.apply_page_err as err) ->
-      Logs.warn ~src (fun m ->
-          m "%s : %s : %a" token (label "APPLY_PAGE_ERR") Mql_to_pgsql.pp_apply_page_err err);
-      bad_request ~id:"APPLY_PAGE_ERR" ~data:(Some (Mql_to_pgsql.show_apply_page_err err)) ctx
-  | Error (#Mql_to_pgsql.of_mql_err as err) ->
-      respond_500 "OF_MQL_ERR" Mql_to_pgsql.pp_of_mql_err err
-  (* The endpoint builds its own AST, so a query with no rendering is our bug,
-     not the caller's: a 500. *)
-  | Error (#Mql.Ast.err as err) -> respond_500 "MQL_RENDER_ERR" Mql.Ast.pp_err err
-  (* Likewise the compiler's post-condition audit rejecting the compiler's own
-     output -- a guard did not fire. *)
-  | Error (#Mql_to_pgsql.audit_err as err) ->
-      respond_500 "MQL_AUDIT_ERR" Mql_to_pgsql.pp_audit_err err
-  | Error `Statement_timeout ->
-      Logs.warn ~src (fun m -> m "%s : %s" token (label "TIMEOUT"));
-      bad_request ~id:"TIMEOUT_ERR" ~data:None ctx
-  | Error (#Pgsql_io.err as err) -> respond_500 "DB_ERR" Pgsql_io.pp_err err
-  | Error (#Pgsql_pool.err as err) -> respond_500 "POOL_ERR" Pgsql_pool.pp_err err
+  | Error err -> respond_query_err ~src ~tag ctx err
 
 module Tests = struct
   let select_page_sql = Sql.select_page_sql

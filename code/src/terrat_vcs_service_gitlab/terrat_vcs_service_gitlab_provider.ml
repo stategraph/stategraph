@@ -2889,7 +2889,7 @@ module Db = struct
     | Error (#Pgsql_io.err as err) ->
         Prmths.Counter.inc_one Metrics.pgsql_errors_total;
         Logs.err (fun m -> m "%s : ERROR : %a" request_id Pgsql_io.pp_err err);
-        Abbs_fc.return_err `Error
+        Abbs_fc.return_err err
 
   let query_blocking_work_manifests_in_repo_for_context
       ~request_id

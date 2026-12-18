@@ -8,6 +8,16 @@ module Github : sig
   val app_pem : t -> Mirage_crypto_pk.Rsa.priv
   val app_url : t -> Uri.t
   val call_timeout : t -> float
+
+  (** The longest pause, in seconds, the GitHub client takes before a request. A computed rate-limit
+      pause beyond it fails the request with a rate-limit error instead of stalling it. Set by
+      [GITHUB_RATE_LIMIT_MAX_WAIT]; default 10 seconds. *)
+  val rate_limit_max_wait : t -> float
+
+  (** The pause length, in seconds, at or above which the client logs the wait and reports it to its
+      observer. Set by [GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD]; default 5 seconds. *)
+  val rate_limit_log_wait_threshold : t -> float
+
   val web_base_url : t -> Uri.t
   val webhook_secret : t -> string option
   val workflow_path_override : t -> string option

@@ -143,6 +143,8 @@ An instance admin creates the GitHub App from the console, and Stategraph stores
 | `GITHUB_APP_URL` | unset | App install URL, behind the console **Install on GitHub** button. An App created from the console carries its own. Unset with `GITHUB_APP_ID`, the console says to install the App from the GitHub organization settings. Leave it unset, not empty |
 | `GITHUB_API_BASE_URL` | `https://api.github.com` | GitHub Enterprise Server API base |
 | `GITHUB_WEB_BASE_URL` | `https://github.com` | GitHub Enterprise Server web base |
+| `GITHUB_RATE_LIMIT_MAX_WAIT` | `10` | Longest pause, in seconds, that the GitHub client takes before a request. A longer pause fails the request instead of waiting for it. An unreadable `retry-after` header counts as a 30-second wait, so at the default such a request fails. The tenant-claim GitHub client ignores every `GITHUB_RATE_LIMIT_*` knob. It must be a positive number: another value stops Orchestration at start |
+| `GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD` | `5` | Pause length, in seconds, at or above which the client logs and reports a rate-limit wait. Shorter pauses are taken in silence. It must be a positive number: another value stops Orchestration at start |
 
 ### GitLab
 

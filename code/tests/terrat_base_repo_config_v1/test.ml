@@ -798,7 +798,13 @@ let test_notifications_orthogonal_round_trip =
           match v1.Repo.Version_1.notifications with
           | Some
               {
-                Nn.plan = Some { Nn.Plan.visible_on = Some `Never; status_checks = _ };
+                Nn.plan =
+                  Some
+                    {
+                      Nn.Plan.visible_on = Some `Never;
+                      status_checks = _;
+                      dirspace_apply_commands = _;
+                    };
                 apply = Some { Nn.Apply.visible_on = Some `Success; status_checks = _ };
                 summary =
                   Some
@@ -936,6 +942,54 @@ let test_notifications_status_checks_round_trip =
               } -> ()
           | _ -> failwith "Round-trip to Version_1 did not produce the status_checks settings")
       | Error err -> failwith ("of_version_1_json failed: " ^ V1.show_of_version_1_json_err err))
+
+(* The per-dirspace apply commands of the plan comment: off unless the configuration turns them
+   on, and the setting survives the trip through [to_version_1]. *)
+let test_notifications_dirspace_apply_commands =
+  Oth.test ~name:"notifications: dirspace_apply_commands" (fun _ ->
+      let module N = V1.Notifications in
+      let module Nn = Repo.Notifications in
+      let enabled cfg =
+        (V1.notifications cfg).N.plan.N.Plan.dirspace_apply_commands
+          .N.Dirspace_apply_commands.enabled
+      in
+      let default =
+        Oth.Assert.ok_show ~show:V1.show_of_version_1_json_err (V1.of_version_1_json (`Assoc []))
+      in
+      Oth.Assert.Eq.bool ~expected:false ~actual:(enabled default);
+      let json =
+        `Assoc
+          [
+            ( "notifications",
+              `Assoc
+                [
+                  ( "plan",
+                    `Assoc [ ("dirspace_apply_commands", `Assoc [ ("enabled", `Bool true) ]) ] );
+                ] );
+          ]
+      in
+      let cfg =
+        Oth.Assert.ok_show ~show:V1.show_of_version_1_json_err (V1.of_version_1_json json)
+      in
+      Oth.Assert.eq
+        ~eq:N.Plan.equal
+        ~pp:N.Plan.pp
+        (V1.notifications cfg).N.plan
+        (* The other keys of [plan] stay at their own defaults. *)
+        (N.Plan.make ~dirspace_apply_commands:(N.Dirspace_apply_commands.make ~enabled:true ()) ());
+      match (V1.to_version_1 cfg).Repo.Version_1.notifications with
+      | Some
+          {
+            Nn.plan =
+              Some
+                {
+                  Nn.Plan.dirspace_apply_commands =
+                    Some { Nn.Plan.Dirspace_apply_commands.enabled = true };
+                  _;
+                };
+            _;
+          } -> ()
+      | _ -> failwith "Round-trip to Version_1 did not produce the dirspace_apply_commands setting")
 
 (* The classic-comment decision table.  [visible_on] alone decides, apart from the gates and
    denials that always post: the summary's [enabled] and [mode] are in the table only to pin that
@@ -2333,6 +2387,7 @@ let test =
       test_notifications_status_checks_defaults;
       test_notifications_status_checks_configured;
       test_notifications_status_checks_round_trip;
+      test_notifications_dirspace_apply_commands;
       test_notifications_classic_comment_visible;
       test_notifications_summary_mode_round_trip;
       test_engine_custom_resource_summary;

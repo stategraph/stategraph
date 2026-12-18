@@ -473,6 +473,18 @@ module File_pattern : sig
   val make : string -> (t, [> `Glob_parse_err of string * string ]) result
   val is_match : t -> string -> bool
   val is_negate : t -> bool
+
+  (** The text of the pattern before its first [*], without the [!] of a negated pattern.
+
+      {v
+      pattern                 prefix
+      envs/*/main.tf          "envs/"
+      **/*.tf                 ""
+      modules/net/main.tf     "modules/net/main.tf"
+      !envs/dev/*.tfvars      "envs/dev/"
+      v} *)
+  val prefix : t -> string
+
   val file_pattern : t -> string
 end
 
@@ -843,10 +855,17 @@ module Notifications : sig
     type t = { enabled : bool [@default true] } [@@deriving make, show, yojson, eq]
   end
 
+  (** Whether the plan comment lists, for each dirspace with changes, the command that applies that
+      dirspace alone: ["terrateam apply dir:<dir> and workspace:<workspace>"]. Off by default. *)
+  module Dirspace_apply_commands : sig
+    type t = { enabled : bool [@default false] } [@@deriving make, show, yojson, eq]
+  end
+
   module Plan : sig
     type t = {
       visible_on : Plan_visible_on.t; [@default Plan_visible_on.Always]
       status_checks : Status_checks.t; [@default Status_checks.make ()]
+      dirspace_apply_commands : Dirspace_apply_commands.t; [@default Dirspace_apply_commands.make ()]
     }
     [@@deriving make, show, yojson, eq]
   end

@@ -947,19 +947,125 @@ let files_of_diff = function
   | Terrat_change.Diff.Remove { filename } -> [ filename ]
   | Terrat_change.Diff.Move { filename; previous_filename } -> [ filename; previous_filename ]
 
+(* The longest prefix of [s] that ends with [/], or [""] if [s] has no [/].
+
+   {v
+   "envs/prod/"          -> "envs/prod/"
+   "envs/pro"            -> "envs/"
+   "modules/net/main.tf" -> "modules/net/"
+   ""                    -> ""
+   v} *)
+let longest_slash_prefix s =
+  match CCString.rindex_opt s '/' with
+  | Some idx -> CCString.sub s 0 (idx + 1)
+  | None -> ""
+
+(* [""] and each prefix of [fname] that ends with [/], the longest first.
+
+   {v
+   fname      -> slash_prefixes fname
+   "a/b/c.tf" -> ["a/b/"; "a/"; ""]
+   "main.tf"  -> [""]
+   v} *)
+let slash_prefixes fname =
+  let rec go acc from =
+    match CCString.index_from_opt fname from '/' with
+    | Some idx -> go (CCString.sub fname 0 (idx + 1) :: acc) (idx + 1)
+    | None -> acc
+  in
+  go [ "" ] 0
+
+(* Add [dirspace] to [index] under the [longest_slash_prefix] of the prefix of [pattern]. A negated
+   pattern leaves [index] as it is.
+
+   {v
+   index                  dirspace    pattern              add_pattern dirspace index pattern
+   {}                     envs/dev    envs/dev/*.tf        {"envs/dev/": {envs/dev}}
+   {"mod/": {envs/dev}}   envs/prod   mod/**/*.tf          {"mod/": {envs/dev; envs/prod}}
+   {}                     envs/prod   !envs/prod/old.tf    {}
+   v} *)
+let add_pattern dirspace index pattern =
+  if R.File_pattern.is_negate pattern then index
+  else
+    Sln_map.String.update
+      (longest_slash_prefix (R.File_pattern.prefix pattern))
+      (fun dirspaces ->
+        Some (Dirspace_set.add dirspace (CCOption.get_or ~default:Dirspace_set.empty dirspaces)))
+      index
+
+(* Map the {!longest_slash_prefix] of the prefix of each pattern that is not negated to the
+   dirspaces that have the pattern. [synthesize_config] builds the matcher of a dirspace from these
+   patterns, and the matcher accepts a file only if one of the patterns that are not negated matches
+   the file. The file then starts with the prefix of that pattern, so only the dirspaces under one
+   of the [slash_prefixes] of a file can accept it.
+
+   The patterns are those of [derive], where [${DIR}] is already replaced. All the dirspaces are in
+   the workspace "default":
+
+   {v
+   dirspaces    file patterns
+   envs/dev     envs/dev/*.tf     modules/net/**/*.tf
+   envs/prod    envs/prod/*.tf    modules/net/**/*.tf    !envs/prod/old.tf
+   tools        **/*.sh
+
+   index_dirspaces dirspaces
+   "envs/dev/"      {envs/dev}
+   "envs/prod/"     {envs/prod}
+   "modules/net/"   {envs/dev; envs/prod}
+   ""               {tools}
+   v} *)
+let index_dirspaces dirspaces =
+  Dirspace_map.fold
+    (fun dirspace dirspace_config index ->
+      CCListLabels.fold_left
+        ~f:(add_pattern dirspace)
+        ~init:index
+        dirspace_config.Dirspace_config.when_modified.R.When_modified.file_patterns)
+    dirspaces
+    Sln_map.String.empty
+
+(* Walk the directories of [dir_map] in order.  A dirspace that is not matched yet matches the
+   first directory where its matcher accepts one of the files.  Only the dirspaces that [index]
+   gives for the files are tested.  The result holds the dirspace configs that match, the last
+   match first.
+
+   With the dirspaces of the example of [index_dirspaces]:
+
+   {v
+   dir_map                                  tested                        match
+   "docs"         [docs/a.md]               tools                         -
+   "envs/dev"     [envs/dev/main.tf]        envs/dev, tools               envs/dev
+   "modules/net"  [modules/net/main.tf]     envs/prod, tools              envs/prod
+   "tools"        [tools/run.sh]            tools                         tools
+
+   match_dir_map dirspaces dir_map = [tools; envs/prod; envs/dev]
+   v}
+
+   envs/dev is not tested in "modules/net" because it matched in "envs/dev". *)
 let match_dir_map dirspaces dir_map =
+  let index = index_dirspaces dirspaces in
+  let candidates files =
+    files
+    |> CCList.flat_map slash_prefixes
+    |> Sln_list.String.sort_uniq
+    |> CCListLabels.fold_left
+         ~f:(fun candidates part ->
+           Dirspace_set.union
+             candidates
+             (Sln_map.String.get_or ~default:Dirspace_set.empty part index))
+         ~init:Dirspace_set.empty
+  in
   snd
     (Sln_map.String.fold
        (fun _ files ((dirspaces, _matches) as acc) ->
-         Dirspace_map.fold
-           (fun dirspace
-                ({ Dirspace_config.file_pattern_matcher; _ } as dirspace_config)
-                ((dirspaces, matches) as acc)
-              ->
-             if CCList.exists file_pattern_matcher files then
-               (Dirspace_map.remove dirspace dirspaces, dirspace_config :: matches)
-             else acc)
-           dirspaces
+         Dirspace_set.fold
+           (fun dirspace ((unmatched, matches) as acc) ->
+             match Dirspace_map.get dirspace dirspaces with
+             | Some dirspace_config
+               when CCList.exists dirspace_config.Dirspace_config.file_pattern_matcher files ->
+                 (Dirspace_map.remove dirspace unmatched, dirspace_config :: matches)
+             | Some _ | None -> acc)
+           (candidates files)
            acc)
        dir_map
        (dirspaces, []))

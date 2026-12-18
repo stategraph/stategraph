@@ -1,11 +1,14 @@
 (tests
- (names change_matcher3 plan_diff tag_query tag_set)
+ (names change_matcher3 change_matcher3_roots plan_diff tag_query tag_set)
  (libraries
   containers
   oth
+  qcheck-core
   terrat_base_repo_config_v1
   terrat_change
   terrat_change_match3
+  terrat_data
+  terrat_dirspace
   terrat_output_diff
   terrat_plan_diff
   terrat_tag_query

@@ -260,6 +260,10 @@ module S = struct
     let module N = Terrat_base_repo_config_v1.Notifications in
     N.Summary.enabled (Terrat_base_repo_config_v1.notifications t.repo_config).N.summary
 
+  let dirspace_apply_commands t =
+    let module N = Terrat_base_repo_config_v1.Notifications in
+    (Terrat_base_repo_config_v1.notifications t.repo_config).N.plan.N.Plan.dirspace_apply_commands
+
   (* The body of one comment view.  [compacted_dirspaces] names the dirspaces whose step output the
      comment drops, and [by_scope] is the content it renders. *)
   let render_body t els ~view ~compacted_dirspaces ~by_scope =
@@ -273,6 +277,7 @@ module S = struct
       ~view
       ~compacted_dirspaces
       ~summary:(summary_enabled t)
+      ~dirspace_apply_commands:(dirspace_apply_commands t)
       ~pull_request_ref:(pull_request_ref t)
       ~dirspace_run_urls:(dirspace_run_urls t els)
       ~fail_if_set:t.fail_if_set

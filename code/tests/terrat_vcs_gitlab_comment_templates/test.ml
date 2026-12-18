@@ -156,7 +156,14 @@ type counts = {
   deleted : int;
 }
 
-let plan_complete2_kv ?counts ~changes ~is_layered_run ~num_more_layers () =
+let plan_complete2_kv
+    ?counts
+    ?(applied = [])
+    ?(dirspace_apply_commands = false)
+    ~changes
+    ~is_layered_run
+    ~num_more_layers
+    () =
   let imported, created, updated, replaced, deleted =
     CCOption.map
       (fun { imported; created; updated; replaced; deleted } ->
@@ -194,6 +201,7 @@ let plan_complete2_kv ?counts ~changes ~is_layered_run ~num_more_layers () =
       ("gates", `List []);
       ("compact_view", `Bool false);
       ("compact_dirspaces", `Bool false);
+      ("dirspace_apply_commands", `Bool dirspace_apply_commands);
       ( "dirspaces",
         `List
           (CCList.mapi
@@ -202,6 +210,7 @@ let plan_complete2_kv ?counts ~changes ~is_layered_run ~num_more_layers () =
                  [
                    ("dir", `String (Printf.sprintf "dir-%d" idx));
                    ("workspace", `String "default");
+                   ("tag_query", `String (Printf.sprintf "dir:dir-%d and workspace:default" idx));
                    ("success", `Bool true);
                    ( "steps",
                      `List
@@ -218,7 +227,7 @@ let plan_complete2_kv ?counts ~changes ~is_layered_run ~num_more_layers () =
                        ] );
                    ("has_changes", `Bool has_changes);
                    ("run_url", `Null);
-                   ("applied", `Bool false);
+                   ("applied", `Bool (Sln_list.Int.mem idx applied));
                    ("imported", `String imported);
                    ("created", `String created);
                    ("updated", `String updated);
@@ -346,6 +355,61 @@ let test_plan_complete2_mixed_keeps_apply =
       in
       Oth.Assert.String.contains ~haystack:body ~needle:apply_footer;
       Oth.Assert.String.doesnt_contain ~haystack:body ~needle:no_changes_layer)
+
+let single_dirspace_footer = "To apply the changes of a single directory and workspace, comment:"
+
+(* With the setting on, each dirspace to apply gets the command that applies it alone, in the brand of the repository.  A
+   dirspace without changes is not listed. *)
+let test_plan_complete2_apply_commands =
+  Oth.test ~tags:[ "plan_complete" ] ~name:"Plan complete: one apply command per dirspace" (fun _ ->
+      let body =
+        render_brand
+          Terrat_brand.Terrateam
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~changes:[ true; false; true ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.contains
+        ~haystack:body
+        ~needle:
+          (single_dirspace_footer
+          ^ "\n\n\
+             - `terrateam apply dir:dir-0 and workspace:default`\n\
+             - `terrateam apply dir:dir-2 and workspace:default`\n");
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv
+             ~dirspace_apply_commands:true
+             ~changes:[ true; false ]
+             ~is_layered_run:false
+             ~num_more_layers:0
+             ())
+      in
+      Oth.Assert.String.contains
+        ~haystack:body
+        ~needle:
+          (single_dirspace_footer ^ "\n\n- `stategraph apply dir:dir-0 and workspace:default`\n");
+      ())
+
+(* Off unless the repository turns it on. *)
+let test_plan_complete2_apply_commands_off_by_default =
+  Oth.test
+    ~tags:[ "plan_complete" ]
+    ~name:"Plan complete: no apply command list by default"
+    (fun _ ->
+      let body =
+        render
+          Tmpl.plan_complete2
+          (plan_complete2_kv ~changes:[ true; true ] ~is_layered_run:false ~num_more_layers:0 ())
+      in
+      Oth.Assert.String.contains ~haystack:body ~needle:apply_footer;
+      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:single_dirspace_footer;
+      ())
 
 (* The payload [Terrat_vcs_service_gitlab_provider] builds for a [depends_on] that
    reaches out of its stack.  The message is only useful if it names both
@@ -1454,6 +1518,8 @@ let test =
       test_plan_complete2_resource_summary_missing;
       test_plan_complete2_changes_keep_apply;
       test_plan_complete2_mixed_keeps_apply;
+      test_plan_complete2_apply_commands;
+      test_plan_complete2_apply_commands_off_by_default;
       test_operation_failed_internal_err;
       test_operation_failed_vcs_api_rate_limit_err;
       test_operation_failed_vcs_api_timeout_err;
