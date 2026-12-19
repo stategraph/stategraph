@@ -661,7 +661,7 @@ struct
               all_matches |> CCList.flatten |> CCList.map (fun dc -> dc.Dc.dirspace)
             in
             intra_pr_selection ~dirspaces ~force
-            >>= fun (selection, in_progress) ->
+            >>= fun (selection, in_progress, _uncompared) ->
             let { Terrat_intra_pr_hash.Selection.to_run; out_of_order = _; applied } = selection in
             (* RFD 2108: a plain [terrateam plan] which found nothing to run resets the pull
                request.  [to_run] is empty on an empty [force] only when every dirspace of the run

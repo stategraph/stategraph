@@ -318,9 +318,68 @@ let test_summary_of_result =
         false;
       ())
 
+(* An autoapply of a pull request that is not merged says nothing about a missing plan, because
+   the next plan starts the next autoapply.  A plan that is missing because its commits were not
+   compared has no plan coming, thus the autoapply publishes.  A merged pull request has no later
+   event, thus its autoapply publishes every missing plan. *)
+let test_autoapply_missing_plans =
+  Oth.test ~name:"an autoapply publishes the missing plans that no later event covers" (fun _ ->
+      let check name expected ~pull_request ~uncompared missing =
+        assert_eq
+          ~eq:St.Autoapply.equal_decision
+          ~pp:St.Autoapply.pp_decision
+          name
+          expected
+          (St.Autoapply.decide_missing_plans ~pull_request ~uncompared missing)
+      in
+      check
+        "the carried plan of a merged pull request was not compared with the merge commit"
+        St.Autoapply.Publish
+        ~pull_request:`Merged
+        ~uncompared:(Dss.of_list [ app ])
+        [ app ];
+      check
+        "merged: a plan that is proven stale is published too"
+        St.Autoapply.Publish
+        ~pull_request:`Merged
+        ~uncompared:Dss.empty
+        [ tf; app ];
+      check
+        "merged: no plan is missing"
+        St.Autoapply.Silent
+        ~pull_request:`Merged
+        ~uncompared:(Dss.of_list [ app ])
+        [];
+      check
+        "not merged: one dirspace that was not compared is enough"
+        St.Autoapply.Publish
+        ~pull_request:`Not_merged
+        ~uncompared:(Dss.of_list [ app ])
+        [ tf; app ];
+      check
+        "not merged: every plan was compared, the next plan starts the next autoapply"
+        St.Autoapply.Silent
+        ~pull_request:`Not_merged
+        ~uncompared:Dss.empty
+        [ tf; app ];
+      check
+        "not merged: the dirspace that was not compared does not miss its plan"
+        St.Autoapply.Silent
+        ~pull_request:`Not_merged
+        ~uncompared:(Dss.of_list [ docs ])
+        [ tf ];
+      check
+        "not merged: no plan is missing"
+        St.Autoapply.Silent
+        ~pull_request:`Not_merged
+        ~uncompared:(Dss.of_list [ app ])
+        [];
+      ())
+
 let test =
   Oth.parallel
     [
+      test_autoapply_missing_plans;
       test_summary_decide;
       test_summary_of_result;
       test_union;

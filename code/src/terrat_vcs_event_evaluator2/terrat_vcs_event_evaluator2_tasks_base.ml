@@ -357,7 +357,7 @@ struct
   (* With the tree builder off, the server reads a tree from the forge and stores it, as the
      [repo_tree_branch] task does.  With it on, only a tree build work manifest stores a tree, and
      starting one here would make the caller wait, which it must not. *)
-  let ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account ref_ =
+  let ensure_repo_tree s ~client ~repo ~missing_tree ~fetch_failure ~tree_builder ~account ref_ =
     let open Abbs_fc.Infix_result_monad in
     Builder.run_db s ~f:(fun db ->
         S.Db.query_repo_tree_built
@@ -373,26 +373,56 @@ struct
     | Repo_tree_gate.Use -> Abbs_fc.return_ok Repo_tree_gate.Use
     | Repo_tree_gate.Give_up -> Abbs_fc.return_ok Repo_tree_gate.Give_up
     | Repo_tree_gate.Fetch ->
-        time_it
-          s
-          (fun m log_id time ->
-            m
-              "%s : STALENESS : FETCH_TREE : repo = %s : ref = %s : time=%f"
-              log_id
-              (S.Api.Repo.to_string repo)
-              (S.Api.Ref.to_string ref_)
-              time)
-          (fun () -> S.Api.fetch_tree ~request_id:(Builder.log_id s) client repo ref_)
-        >>= fun files ->
-        Builder.run_db s ~f:(fun db ->
-            S.Db.store_repo_tree
-              ~request_id:(Builder.log_id s)
-              ~built_by_script:false
-              db
-              account
-              ref_
-              files)
-        >>| fun () -> Repo_tree_gate.Use
+        let open Abb.Future.Infix_monad in
+        (let open Abbs_fc.Infix_result_monad in
+         time_it
+           s
+           (fun m log_id time ->
+             m
+               "%s : STALENESS : FETCH_TREE : repo = %s : ref = %s : time=%f"
+               log_id
+               (S.Api.Repo.to_string repo)
+               (S.Api.Ref.to_string ref_)
+               time)
+           (fun () -> S.Api.fetch_tree ~request_id:(Builder.log_id s) client repo ref_)
+         >>= fun files ->
+         Builder.run_db s ~f:(fun db ->
+             let store () =
+               S.Db.store_repo_tree
+                 ~request_id:(Builder.log_id s)
+                 ~built_by_script:false
+                 db
+                 account
+                 ref_
+                 files
+             in
+             match Repo_tree_gate.store_scope ~fetch_failure with
+             | Repo_tree_gate.In_transaction -> store ()
+             | Repo_tree_gate.In_savepoint -> (
+                 let open Abb.Future.Infix_monad in
+                 Pgsql_io.savepoint
+                   db
+                   ~name:"terrat_vcs_event_evaluator2_tasks_base_store_repo_tree"
+                   ~f:store
+                 >>| function
+                 | Ok () -> Ok ()
+                 | Error `Error -> Error `Error
+                 | Error `Savepoint_not_in_tx -> Error (`Msg_err "SAVEPOINT_NOT_IN_TX")
+                 | Error (`Savepoint_stmt_err err) ->
+                     Error (`Msg_err ("SAVEPOINT_STMT_ERR : " ^ Pgsql_io.show_err err)))))
+        >>| fun fetched ->
+        (match (fetched, fetch_failure) with
+        | Error err, `Give_up ->
+            Logs.err (fun m ->
+                m
+                  "%s : STALENESS : FETCH_TREE_FAILED : repo = %s : ref = %s : err = %a"
+                  (Builder.log_id s)
+                  (S.Api.Repo.to_string repo)
+                  (S.Api.Ref.to_string ref_)
+                  Builder.pp_err
+                  err)
+        | Error _, `Fail | Ok (), (`Fail | `Give_up) -> ());
+        Repo_tree_gate.after_fetch ~fetch_failure fetched
 
   (* The trees of the two commits are the whole input of the comparison, and they are tested first:
      [query_repo_tree_changes] against a tree that is not stored gives back every path of the other
@@ -430,15 +460,31 @@ struct
     in
     if S.Api.Ref.equal from_ref to_ref then Abbs_fc.return_ok (Some Terrat_data.Dirspace_set.empty)
     else
-      ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account from_ref
+      ensure_repo_tree
+        s
+        ~client
+        ~repo
+        ~missing_tree
+        ~fetch_failure:`Fail
+        ~tree_builder
+        ~account
+        from_ref
       >>= function
       | Repo_tree_gate.Give_up -> not_compared "from"
       (* [ensure_repo_tree] answers [Use] once a fetch has stored the tree, thus it never answers
          [Fetch]: the arm names the constructor and asserts the invariant instead of hiding it
-         under [_]. *)
+         under [_].  With [`Fail] a fetch that failed is an error, and not [Give_up]. *)
       | Repo_tree_gate.Fetch -> assert false
       | Repo_tree_gate.Use -> (
-          ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account to_ref
+          ensure_repo_tree
+            s
+            ~client
+            ~repo
+            ~missing_tree
+            ~fetch_failure:`Fail
+            ~tree_builder
+            ~account
+            to_ref
           >>= function
           | Repo_tree_gate.Give_up -> not_compared "to"
           | Repo_tree_gate.Fetch -> assert false
