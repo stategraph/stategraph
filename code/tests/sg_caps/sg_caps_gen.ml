@@ -29,6 +29,17 @@ let actions =
     (fun (modified, pulled_in) -> { Sg_caps.modified; pulled_in })
     (QCheck2.Gen.pair reach reach)
 
+(* A read_sensitive grant: the union of at most two (tenants, states) scope products. That is the
+   shape a user's grant takes once several group rules are joined. *)
+let read_sensitive_grant =
+  QCheck2.Gen.map
+    (CCList.fold_left Sg_caps_read_sensitive_grant.union Sg_caps_read_sensitive_grant.empty)
+    (QCheck2.Gen.list_size
+       (QCheck2.Gen.int_bound 2)
+       (QCheck2.Gen.map
+          (fun (tenants, states) -> Sg_caps_read_sensitive_grant.make ~tenants ~states)
+          (QCheck2.Gen.pair scope scope)))
+
 let caps =
   let open QCheck2.Gen in
   bool
@@ -44,5 +55,16 @@ let caps =
   actions
   >>= fun commit ->
   actions
-  >|= fun preview ->
-  { Sg_caps.access_token_create; access_token_refresh; admin; users_manage; sudo; commit; preview }
+  >>= fun preview ->
+  read_sensitive_grant
+  >|= fun read_sensitive ->
+  {
+    Sg_caps.access_token_create;
+    access_token_refresh;
+    admin;
+    users_manage;
+    sudo;
+    commit;
+    preview;
+    read_sensitive;
+  }

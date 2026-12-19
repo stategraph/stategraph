@@ -54,6 +54,7 @@ module Get = struct
     type t = {
       page : Page.t option; [@default None]
       q : string;
+      sensitive : bool option; [@default None]
       tz : string option; [@default None]
     }
     [@@deriving make, show, eq]
@@ -69,6 +70,7 @@ module Get = struct
     /? option (array (string "page"))
     /? option (string "tz")
     /? string "q"
+    /? option (bool "sensitive")
 
   module Responses = struct
     module OK = struct
@@ -117,6 +119,7 @@ module Get = struct
            ("page", Var (params.page, Option (Array String)));
            ("tz", Var (params.tz, Option String));
            ("q", Var (params.q, String));
+           ("sensitive", Var (params.sensitive, Option Bool));
          ])
       ~url
       ~responses:Responses.t

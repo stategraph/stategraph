@@ -128,4 +128,7 @@ let convert caps =
     sudo;
     commit;
     preview;
+    (* A legacy record has no [read-sensitive] field, so it holds no read_sensitive grant: a new
+       user reads sensitive values nowhere until an override says otherwise. *)
+    read_sensitive = Sg_caps_read_sensitive_grant.empty;
   }

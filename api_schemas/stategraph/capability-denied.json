@@ -35,6 +35,7 @@
             "access-token-create",
             "access-token-refresh",
             "commit",
+            "read-sensitive",
             "preview",
             "sudo",
             "users-manage",

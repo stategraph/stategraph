@@ -4,6 +4,7 @@
    whole tenant at once, and is held to what the reach itself says. *)
 
 module C = Sg_caps
+module Guard = Sg_caps_ops.Read_sensitive_guard
 module Ops = Sg_caps_ops
 module Q = QCheck2
 module Gen = Sg_caps_gen
@@ -191,6 +192,56 @@ let scoped_to_tenant_named_state_does_not_excuse_the_rest =
         (Oth.Assert.error (Ops.scoped_to_tenant ~tenant:"t1" overreaching));
       ())
 
+(* A read_sensitive grant is confined like the actions: outside its tenant it may name no state that
+   the caller cannot confirm belongs there. *)
+let scoped_to_tenant_read_sensitive_examples =
+  Oth.test ~name:"scoped_to_tenant_read_sensitive_examples" (fun _ ->
+      let read_sensitive ~tenants ~states =
+        {
+          C.empty with
+          C.read_sensitive =
+            Sg_caps_read_sensitive_grant.make ~tenants:(scope tenants) ~states:(scope states);
+        }
+      in
+      let refused caps expected =
+        Oth.Assert.eq
+          ~eq:Ops.equal_tenant_scope_err
+          ~pp:Ops.pp_tenant_scope_err
+          expected
+          (Oth.Assert.error (Ops.scoped_to_tenant ~tenant:"t1" caps))
+      in
+      let states caps = Oth.Assert.ok (Ops.scoped_to_tenant ~tenant:"t1" caps) in
+      (* Bounded by the tenant it names. *)
+      Oth.Assert.String_list.eq
+        ~expected:[]
+        ~actual:(states (read_sensitive ~tenants:[ "t1" ] ~states:[ "*" ]));
+      (* Naming no tenant but naming states: the caller confirms those states are this tenant's. *)
+      Oth.Assert.String_list.eq
+        ~expected:[ "s1" ]
+        ~actual:(states (read_sensitive ~tenants:[ "*" ] ~states:[ "s1" ]));
+      (* A tenant rule naming another tenant, or every one: what it reaches out there is the states no
+         rule names, which no caller can confirm. *)
+      refused
+        (read_sensitive ~tenants:[ "t2" ] ~states:[ "*" ])
+        (Ops.Grants_beyond_tenant "read-sensitive");
+      refused
+        (read_sensitive ~tenants:[ "*" ] ~states:[ "*" ])
+        (Ops.Grants_beyond_tenant "read-sensitive");
+      (* A prefix tenant rule is bounded once the states it names are known to be this tenant's, the
+         same way a prefix action grant is. *)
+      Oth.Assert.String_list.eq
+        ~expected:[ "s1" ]
+        ~actual:(states (read_sensitive ~tenants:[ "t*" ] ~states:[ "s1" ]));
+      (* Naming a family of states out there names none of them. *)
+      refused
+        {
+          C.empty with
+          C.read_sensitive =
+            Sg_caps_read_sensitive_grant.make ~tenants:(scope [ "*" ]) ~states:Scope.full;
+        }
+        (Ops.Grants_beyond_tenant "read-sensitive");
+      ())
+
 (* {1 How much of a tenant a reach covers} *)
 
 let reaches_every_address_examples =
@@ -229,6 +280,97 @@ let prop_reaches_every_address =
                (not (Sg_caps_reach.is_empty (Sg_caps_reach.inter r whole_tenant))));
       ())
 
+(* {1 The read-sensitive guard}
+
+   [Sg_caps_ops.Read_sensitive_guard.make] flattens the grant into the columns the MQL wrapper
+   reads, and the wrapper judges a row by the most specific rule that matches its tenant and
+   then its state. The reference below judges a pair the same way over the flattened columns,
+   and holds the guard to what a [Read_sensitive] atom answers, so a column that carries the
+   wrong rule -- or a column of the wrong length -- shows up as a pair the two disagree
+   about. *)
+
+let print_caps caps = Format.asprintf "%a" C.pp caps
+
+(* The rules read back as rows of (tenant, tenant prefix, state, state prefix, reads): the record
+   is the row, so there is nothing to recombine. *)
+let guard_rows guard =
+  CCList.map
+    (fun r ->
+      (r.Guard.tenant, r.Guard.tenant_prefix, r.Guard.state, r.Guard.state_prefix, r.Guard.reads))
+    guard
+
+(* A literal is more specific than a prefix of the same text, and a longer pattern is more specific
+   than a shorter one: what the trie the columns came from decides with. *)
+let more_specific ~left_pattern ~left_prefix ~right_pattern ~right_prefix =
+  CCString.length left_pattern > CCString.length right_pattern
+  || CCString.length left_pattern = CCString.length right_pattern
+     && (not left_prefix)
+     && right_prefix
+
+(* What the wrapper answers for a pair: the most specific rule that matches the tenant and then
+   the state must allow it. *)
+let guard_reads guard ~tenant ~state =
+  let matches ~prefix ~pattern text =
+    if prefix then CCString.prefix ~pre:pattern text else CCString.equal pattern text
+  in
+  let candidates =
+    CCList.filter
+      (fun (tenant_pattern, tenant_prefix, state_pattern, state_prefix, _) ->
+        matches ~prefix:tenant_prefix ~pattern:tenant_pattern tenant
+        && matches ~prefix:state_prefix ~pattern:state_pattern state)
+      (guard_rows guard)
+  in
+  (* The tenant rule decides which state rules apply, so a narrower state rule under a wider tenant
+     rule does not win. *)
+  let winner =
+    CCList.fold_left
+      (fun winner ((tenant_pattern, tenant_prefix, state_pattern, state_prefix, _) as rule) ->
+        match winner with
+        | None -> Some rule
+        | Some (best_tenant, best_tenant_prefix, best_state, best_state_prefix, _) ->
+            if
+              more_specific
+                ~left_pattern:tenant_pattern
+                ~left_prefix:tenant_prefix
+                ~right_pattern:best_tenant
+                ~right_prefix:best_tenant_prefix
+              || CCString.equal tenant_pattern best_tenant
+                 && Bool.equal tenant_prefix best_tenant_prefix
+                 && more_specific
+                      ~left_pattern:state_pattern
+                      ~left_prefix:state_prefix
+                      ~right_pattern:best_state
+                      ~right_prefix:best_state_prefix
+            then Some rule
+            else winner)
+      None
+      candidates
+  in
+  (* The row is (tenant, tenant_prefix, state, state_prefix, reads). *)
+  let reads_of (_, _, _, _, reads) = reads in
+  CCOption.map_or ~default:false reads_of winner
+
+let prop_read_sensitive_guard_agrees =
+  Oth.test ~name:"prop_read_sensitive_guard_agrees" (fun _ ->
+      check
+        ~name:"make agrees with the Read_sensitive atom on every pair"
+        ~print:(Q.Print.triple print_caps Q.Print.string Q.Print.string)
+        (Q.Gen.triple Gen.caps Gen.text Gen.text)
+        (fun (caps, tenant, state) ->
+          CCBool.equal
+            (guard_reads (Guard.make caps) ~tenant ~state)
+            (C.authorizes caps (C.Read_sensitive { tenant; state })));
+      ())
+
+let prop_read_sensitive_guard_empty_allows_nothing =
+  Oth.test ~name:"prop_read_sensitive_guard_empty_allows_nothing" (fun _ ->
+      check
+        ~name:"empty allows no pair"
+        ~print:(Q.Print.pair Q.Print.string Q.Print.string)
+        (Q.Gen.pair Gen.text Gen.text)
+        (fun (tenant, state) -> not (guard_reads Guard.empty ~tenant ~state));
+      ())
+
 let test =
   Oth.parallel
     [
@@ -238,8 +380,11 @@ let test =
       unreached_tenant_examples;
       scoped_to_tenant_examples;
       scoped_to_tenant_named_state_does_not_excuse_the_rest;
+      scoped_to_tenant_read_sensitive_examples;
       reaches_every_address_examples;
       prop_reaches_every_address;
+      prop_read_sensitive_guard_agrees;
+      prop_read_sensitive_guard_empty_allows_nothing;
     ]
 
 let () =

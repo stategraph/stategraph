@@ -129,16 +129,33 @@ let scoped_to_tenant ~tenant caps =
   let check_tenant_only name scope =
     if Scope.entails only_tenant scope then Ok () else Error (Grants_beyond_tenant name)
   in
-  let check_action name actions =
+  let check_reach name reach =
     let within = Sg_caps_reach.make ~tenants:only_tenant ~states:Scope.full ~addresses:Scope.full in
-    let axis reach =
-      match states_named_beyond ~within reach with
-      | Some states -> Ok states
-      | None -> Error (Grants_beyond_tenant name)
-    in
-    axis actions.Sg_caps.modified
-    >>= fun modified -> axis actions.Sg_caps.pulled_in >|= fun pulled_in -> modified @ pulled_in
+    states_named_beyond ~within reach |> CCOption.to_result (Grants_beyond_tenant name)
   in
+  let check_action name actions =
+    check_reach name actions.Sg_caps.modified
+    >>= fun modified ->
+    check_reach name actions.Sg_caps.pulled_in >|= fun pulled_in -> modified @ pulled_in
+  in
+  (* A read_sensitive grant holds states and not addresses, so it is read as a reach over every
+     address of the states it names. The question [states_named_beyond] then asks is the same one the
+     actions are asked: what it reaches outside [tenant] has to be states it names, which the caller
+     can confirm belong here. A family rule that covers them names none of them, so it is refused. *)
+  let check_read_sensitive name read_sensitive =
+    let reach =
+      Sg_caps_reach.of_rules
+        (CCList.map
+           (fun (tenant_rule, states) ->
+             ( tenant_rule,
+               CCList.filter_map
+                 (fun (state_rule, read) -> if read then Some (state_rule, Scope.full) else None)
+                 (Scope.to_rules states) ))
+           (Sg_caps_read_sensitive_grant.to_rules read_sensitive))
+    in
+    check_reach name reach
+  in
+
   check_absent "access-token-create" ~present:caps.Sg_caps.access_token_create
   >>= fun () ->
   check_absent "access-token-refresh" ~present:caps.Sg_caps.access_token_refresh
@@ -151,8 +168,10 @@ let scoped_to_tenant ~tenant caps =
   >>= fun () ->
   check_action "commit" caps.Sg_caps.commit
   >>= fun commit_states ->
+  check_read_sensitive "read-sensitive" caps.Sg_caps.read_sensitive
+  >>= fun read_sensitive_states ->
   check_action "preview" caps.Sg_caps.preview
-  >|= fun preview_states -> commit_states @ preview_states
+  >|= fun preview_states -> commit_states @ read_sensitive_states @ preview_states
 
 type action =
   [ `Commit
@@ -213,6 +232,11 @@ module Db_checks = struct
   }
   [@@deriving show, eq]
 
+  (* A pattern as the text it names, and whether it names a prefix of that text. *)
+  let split_pattern = function
+    | Sg_caps_trie.Pattern.Prefix pat -> (pat, true)
+    | Sg_caps_trie.Pattern.Literal pat -> (pat, false)
+
   (* [Scope.to_rules] leaves the rule matching everything out when it refuses, because reading the
      rules back refuses what no rule names; a query has no such default, so the refusal that every
      other rule is an exception to is written down here. *)
@@ -220,10 +244,8 @@ module Db_checks = struct
     let encoded =
       CCList.map
         (fun (p, allowed) ->
-          match p with
-          | Sg_caps_trie.Pattern.Prefix pat -> { Scope_rule.neg = not allowed; prefix = true; pat }
-          | Sg_caps_trie.Pattern.Literal pat ->
-              { Scope_rule.neg = not allowed; prefix = false; pat })
+          let pat, prefix = split_pattern p in
+          { Scope_rule.neg = not allowed; prefix; pat })
         (Scope.to_rules scope)
     in
     match encoded with
@@ -260,6 +282,45 @@ module Db_checks = struct
         CCList.filter_map (fun (state, empty, _) -> if empty then None else Some state) states;
       rules = CCList.flat_map (fun (_, _, rules) -> rules) states;
     }
+end
+
+module Read_sensitive_guard = struct
+  (* One (tenant rule, state rule) pair of {!Sg_caps.effective_read_sensitive}, as the wrapper's
+     query takes it.
+     The grant travels to it as rows: one for each pair. A pattern is a literal of its text or a
+     prefix of it, and the flag says which, so the query reads the flag and the text apart and no
+     character of a tenant or state name is a wildcard there. *)
+  type rule = {
+    tenant : string;
+    tenant_prefix : bool;
+    state : string;
+    state_prefix : bool;
+    reads : bool;
+  }
+  [@@deriving show, eq]
+
+  (* The grant as one rule per (tenant rule, state rule) pair. The wrapper's query binds the columns
+     of this list, which are transposed from it at the binding site, so a column of the wrong length
+     cannot exist. *)
+  type t = rule list [@@deriving show, eq]
+
+  (* Allows nothing: every state of every tenant is masked. It is the default of every query, so a
+     caller that asks for nothing reads the values nowhere. *)
+  let empty = []
+
+  let make caps =
+    CCList.flat_map
+      (fun (tenant, states) ->
+        let tenant, tenant_prefix = Db_checks.split_pattern tenant in
+        (* [Db_checks.scope_rules] writes the catch-all refusal out when the scope leaves it
+           implicit: a state the wrapper finds no rule for would fall back to a wider tenant rule,
+           which would read a state the grant refuses. [neg] of a scope rule is the refusal, so the
+           row's [reads] is [not neg]. *)
+        CCList.map
+          (fun { Db_checks.Scope_rule.neg; prefix; pat } ->
+            { tenant; tenant_prefix; state = pat; state_prefix = prefix; reads = not neg })
+          (Db_checks.scope_rules states))
+      (Sg_caps_read_sensitive_grant.to_rules (Sg_caps.effective_read_sensitive caps))
 end
 
 (* Whether a tenant is reached at all, and whether everything of it is: the first says a refusal is

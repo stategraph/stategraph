@@ -20,12 +20,13 @@ A token also never exceeds its user: each request gets only what both the token 
 | `admin` | Full access, over the whole installation when it names no tenants (`{}`), or over the tenants that it names (`{"tenants": [...]}`). See [Tenants and Administration](/docs/admin/access-control/tenants). | Installation-wide or per-tenant |
 | `plan` | Plan changes through transactions. | Per-tenant, per-state, and per-subgraph |
 | `apply` | Apply changes through transactions. | Per-tenant, per-state, and per-subgraph |
+| `read-sensitive` | Read the values of sensitive attributes, outputs, and variables in place of the mask. `admin` over a tenant also covers it, for every state of that tenant. | Per-tenant and per-state |
 | `users-manage` | Create, update, and delete users. Reset the passwords of users with less authority. Never grants `admin`. See [Who can act on whom](/docs/admin/access-control/tenants). | Installation-wide or per-tenant |
 | `sudo` | Act on behalf of specific users. | Per-user |
 | `access-token-create` | Issue new access tokens. | Global |
 | `access-token-refresh` | Refresh existing access tokens. | Global |
 
-The CLI flags and table output use `plan` and `apply`. In the raw capabilities JSON, which `--capabilities-json` accepts and `stategraph user whoami --format json` returns, they are `preview` and `commit`.
+The CLI flags and table output use `plan` and `apply`. In the raw capabilities JSON, which `--capabilities-json` accepts and `stategraph user whoami --format json` returns, they are `preview` and `commit`. The read-sensitive capability keeps the name `read-sensitive` in the raw capabilities JSON, the table output, and the CLI flags.
 
 ## stategraph user access-tokens create
 
@@ -51,6 +52,9 @@ stategraph user access-tokens create --name <name> [capability flags]
 | `--apply-pulled-in <STATE_ID=PATTERN>` | Restrict what apply can pull in: the resources pulled in as cone or blast dependencies in that state must match PATTERN (repeatable). |
 | `--users-manage` | Grant users-manage. Unrestricted unless scoped with `--users-manage-tenant`. |
 | `--users-manage-tenant <TENANT>` | Restrict users-manage to these tenants (repeatable). |
+| `--read-sensitive` | Grant read-sensitive. Unrestricted unless scoped with `--read-sensitive-tenant` or `--read-sensitive-state`. |
+| `--read-sensitive-tenant <TENANT>` | Restrict read-sensitive to these tenants (repeatable). |
+| `--read-sensitive-state <STATE>` | Restrict read-sensitive to these states (repeatable). |
 | `--sudo-user <USER>` | Grant sudo over these users (repeatable). |
 | `--access-token-create` | Grant `access-token-create`. |
 | `--access-token-refresh` | Grant `access-token-refresh`. |
@@ -68,6 +72,10 @@ State patterns have the form `STATE_ID=PATTERN`:
 - Repeated flags add their patterns together.
 - A `STATE_ID` of `*` stands for the states that no other flag of the same name names. So `--apply-modified '*=*' --apply-modified 'sid=!*'` reaches every state except `sid`.
 - Without `--*-pulled-in`, a change can pull in anything in the tenants that the capability reaches. So a token that can modify one module, but must not pull in anything outside it, needs both `--*-modified` and `--*-pulled-in`.
+
+`--read-sensitive-tenant` and `--read-sensitive-state` values are rules in the same form: a tenant id or a state id, a prefix that ends in `*`, `*` alone, and a leading `!` to refuse. Each tenant rule reads the states that the flags name: `--read-sensitive-tenant 'prod-*' --read-sensitive-state '*' --read-sensitive-state '!secret'` reads every state except `secret` in the tenants whose id starts with `prod-`. A scoping flag grants the capability, so `--read-sensitive-tenant <tenant-id>` alone reads every state of that tenant. A token that you scope with other capability flags reads no sensitive value unless you give one of the three flags.
+
+The grant is the `read-sensitive` key of the capabilities object, an array of tenant rules: `{"read-sensitive":[{"tenant":"prod-*","states":["*","!secret"]}]}`. [Queries and gap analysis](/docs/reference/api/queries) describes the `sensitive` parameter that reads those values.
 
 ### Least-privilege example
 

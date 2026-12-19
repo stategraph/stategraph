@@ -1,0 +1,5 @@
+(library
+ (name openapic)
+ (libraries abb abbs containers openapi ppx_deriving sln uri)
+ (preprocess
+  (pps ppx_deriving.show)))

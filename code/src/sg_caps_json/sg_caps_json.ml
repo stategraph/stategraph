@@ -62,6 +62,31 @@ let reach_of_wire tenants =
     tenants
   >|= Reach.of_rules
 
+(* The [read-sensitive] grant as its rules: one entry per tenant rule, carrying the scope of
+   states whose sensitive values may be read in the tenants it names. A family of states travels
+   as a prefix rule here too, written with the same [scope] spelling as every other scope. *)
+let read_sensitive_to_wire grant =
+  CCList.map
+    (fun (tenant, states) ->
+      {
+        Sg_caps_wire_read_sensitive_tenant_reach.tenant = Sg_caps_trie.Pattern.to_string tenant;
+        states = Scope.to_strings states;
+      })
+    (Sg_caps_read_sensitive_grant.to_rules grant)
+
+let read_sensitive_of_wire rules =
+  let open CCResult.Infix in
+  validate_bounds ~what:"read-sensitive tenant rules" ~limit:max_entries rules
+  >>= fun rules ->
+  CCResult.map_l
+    (fun { Sg_caps_wire_read_sensitive_tenant_reach.tenant; states } ->
+      Sg_caps_trie.Pattern.of_string tenant
+      >>= fun tenant ->
+      scope_of_wire ~what:"read-sensitive state rules of one tenant" states
+      >|= fun states -> (tenant, states))
+    rules
+  >|= Sg_caps_read_sensitive_grant.of_rules
+
 let actions_to_wire { Sg_caps.modified; pulled_in } =
   { Sg_caps_wire_actions.modified = reach_to_wire modified; pulled_in = reach_to_wire pulled_in }
 
@@ -78,6 +103,7 @@ let to_wire caps =
     users_manage = Scope.to_strings caps.Sg_caps.users_manage;
     sudo = Scope.to_strings caps.Sg_caps.sudo;
     commit = actions_to_wire caps.Sg_caps.commit;
+    read_sensitive = Some (read_sensitive_to_wire caps.Sg_caps.read_sensitive);
     preview = actions_to_wire caps.Sg_caps.preview;
   }
 
@@ -91,6 +117,14 @@ let of_wire wire =
   >>= fun sudo ->
   actions_of_wire wire.Sg_caps_wire_capabilities.commit
   >>= fun commit ->
+  (* An absent [read-sensitive] key is a grant of nothing, which is what a row written before
+     this field landed holds. It is read that way rather than refused, so an old row still
+     decodes. *)
+  CCOption.map_or
+    ~default:(Ok Sg_caps_read_sensitive_grant.empty)
+    read_sensitive_of_wire
+    wire.Sg_caps_wire_capabilities.read_sensitive
+  >>= fun read_sensitive ->
   actions_of_wire wire.Sg_caps_wire_capabilities.preview
   >|= fun preview ->
   {
@@ -100,6 +134,7 @@ let of_wire wire =
     users_manage;
     sudo;
     commit;
+    read_sensitive;
     preview;
   }
 

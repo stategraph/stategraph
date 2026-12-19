@@ -24,6 +24,9 @@ let wire_to_pretty_json caps =
 let parsed text = Oth.Assert.ok (W.of_yojson (Yojson.Safe.from_string text))
 let check_equivalent left right = Oth.Assert.true_ (C.equivalent left right)
 
+(* Whether the sensitive values of that state of that tenant may be read. *)
+let reads caps ~tenant ~state = C.authorizes caps (C.Read_sensitive { tenant; state })
+
 (* {1 Examples} *)
 
 (* The example of {!Sg_caps_reach.to_rules}. *)
@@ -79,6 +82,7 @@ let writes_examples =
   "admin": [],
   "commit": { "modified": [], "pulled-in": [] },
   "preview": { "modified": [], "pulled-in": [] },
+  "read-sensitive": [],
   "sudo": [],
   "users-manage": []
 }|}
@@ -117,6 +121,7 @@ let writes_examples =
       { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" }
     ]
   },
+  "read-sensitive": [],
   "sudo": [],
   "users-manage": []
 }|}
@@ -130,6 +135,7 @@ let writes_examples =
   "admin": [ "prod-*", "!prod-secret" ],
   "commit": { "modified": [], "pulled-in": [] },
   "preview": { "modified": [], "pulled-in": [] },
+  "read-sensitive": [],
   "sudo": [ "svc-*" ],
   "users-manage": [ "t1" ]
 }|}
@@ -159,6 +165,7 @@ let writes_examples =
     ]
   },
   "preview": { "modified": [], "pulled-in": [] },
+  "read-sensitive": [],
   "sudo": [],
   "users-manage": []
 }|}
@@ -254,8 +261,16 @@ let unreadable_examples =
              "preview": {"modified": [], "pulled-in": []}}|}
           scope
       in
-      (* A ['*'] that is not the last character, in a scope and in a tenant rule. *)
+      (* A ['*'] that is not the last character, in a scope, in a tenant rule, and in the states
+         scope of an [read-sensitive] tenant rule. *)
       refused (around {|["a*b"]|}) "a*b";
+      refused
+        {|{"access-token-create": false, "access-token-refresh": false, "admin": [],
+           "users-manage": [], "sudo": [],
+           "commit": {"modified": [], "pulled-in": []},
+           "preview": {"modified": [], "pulled-in": []},
+           "read-sensitive": [{"tenant": "t1", "states": ["a*b"]}]}|}
+        "a*b";
       refused
         {|{"access-token-create": false, "access-token-refresh": false, "admin": [],
            "users-manage": [], "sudo": [],
@@ -265,6 +280,94 @@ let unreadable_examples =
       ())
 
 (* {1 What is written is read back} *)
+
+(* A [read-sensitive] grant, written as its rules and read back: one tenant rule carrying the
+   scope of states whose sensitive values may be read in the tenants it names, refusals
+   included. *)
+let read_sensitive_examples =
+  Oth.test ~name:"read_sensitive_examples" (fun _ ->
+      let grant =
+        Sg_caps_read_sensitive_grant.make ~tenants:(scope [ "prod-*" ]) ~states:Scope.full
+      in
+      let caps = { C.empty with C.read_sensitive = grant } in
+      (* What is written is one tenant rule carrying the states scope it reads. *)
+      Oth.Assert.Eq.string
+        ~expected:
+          {|{
+  "access-token-create": false,
+  "access-token-refresh": false,
+  "admin": [],
+  "commit": { "modified": [], "pulled-in": [] },
+  "preview": { "modified": [], "pulled-in": [] },
+  "read-sensitive": [ { "states": [ "*" ], "tenant": "prod-*" } ],
+  "sudo": [],
+  "users-manage": []
+}|}
+        ~actual:(wire_to_pretty_json caps);
+      check_equivalent (read_wire (Sg_caps_json.to_wire caps)) caps;
+      (* A refusal is a rule of the states scope: it is written as one, reads back refusing, and
+         leaves every other state of the family readable. *)
+      let refusing =
+        Sg_caps_read_sensitive_grant.make
+          ~tenants:(scope [ "prod-*" ])
+          ~states:(scope [ "*"; "!secret" ])
+      in
+      let refusing_caps = { C.empty with C.read_sensitive = refusing } in
+      Oth.Assert.Eq.string
+        ~expected:
+          {|{
+  "access-token-create": false,
+  "access-token-refresh": false,
+  "admin": [],
+  "commit": { "modified": [], "pulled-in": [] },
+  "preview": { "modified": [], "pulled-in": [] },
+  "read-sensitive": [ { "states": [ "*", "!secret" ], "tenant": "prod-*" } ],
+  "sudo": [],
+  "users-manage": []
+}|}
+        ~actual:(wire_to_pretty_json refusing_caps);
+      check_equivalent (read_wire (Sg_caps_json.to_wire refusing_caps)) refusing_caps;
+      Oth.Assert.true_ (reads refusing_caps ~tenant:"prod-x" ~state:"a");
+      Oth.Assert.not_true (reads refusing_caps ~tenant:"prod-x" ~state:"secret");
+      (* A grant that reads nothing writes no rule at all. *)
+      check_equivalent (read_wire (Sg_caps_json.to_wire C.empty)) C.empty;
+      ())
+
+(* A row written before the field landed holds no [read-sensitive] key, and reads as a grant of
+   nothing rather than being refused. *)
+let absent_read_sensitive_key_examples =
+  Oth.test ~name:"absent_read_sensitive_key_examples" (fun _ ->
+      let written_by_hand =
+        {|{"access-token-create": false, "access-token-refresh": false,
+           "admin": [], "users-manage": ["t1"], "sudo": [],
+           "commit": {"modified": [], "pulled-in": []},
+           "preview": {"modified": [], "pulled-in": []}}|}
+      in
+      let caps = read_wire (parsed written_by_hand) in
+      Oth.Assert.not_true (reads caps ~tenant:"t1" ~state:"s1");
+      (* The rest of the row is read as it always was. *)
+      Oth.Assert.true_ (C.authorizes caps (C.Users_manage "t1"));
+      ())
+
+(* The override path of a new user's grant: [Sgs_user.default_user_caps] reads the stored
+   [default_user_caps] value through [Sg_caps_json.of_json], so
+   a stored default that carries an [read-sensitive] grant is what turns a fresh user's
+   [read_sensitive] on without a group rule. A stored default without the key is
+   [absent_read_sensitive_key_examples] above. *)
+let default_caps_override_examples =
+  Oth.test ~name:"default_caps_override_examples" (fun _ ->
+      let stored =
+        {|{"access-token-create": false, "access-token-refresh": false,
+           "admin": [], "users-manage": [], "sudo": [],
+           "commit": {"modified": [], "pulled-in": []},
+           "preview": {"modified": [], "pulled-in": []},
+           "read-sensitive": [ { "states": [ "s1" ], "tenant": "t1" } ]}|}
+      in
+      let caps = read_wire (parsed stored) in
+      Oth.Assert.true_ (reads caps ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads caps ~tenant:"t1" ~state:"s2");
+      Oth.Assert.not_true (reads caps ~tenant:"t2" ~state:"s1");
+      ())
 
 let round_trip_examples =
   Oth.test ~name:"round_trip_examples" (fun _ ->
@@ -350,6 +453,9 @@ let test =
       reads_examples;
       unreadable_examples;
       round_trip_examples;
+      read_sensitive_examples;
+      absent_read_sensitive_key_examples;
+      default_caps_override_examples;
       prop_round_trip;
       prop_written_once;
     ]

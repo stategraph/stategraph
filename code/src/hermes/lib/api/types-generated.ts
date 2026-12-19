@@ -375,7 +375,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Mask policy: hcl, tf_module_hcl and the hcl_set log echo are served as stored; tfvars and state values stay masked. */
+        /** @description Mask policy: hcl, tf_module_hcl and the hcl_set log echo are served as stored; tfvars and state values stay masked unless the request sets sensitive=true and the read-sensitive grant covers the state. */
         get: operations["mql/get"];
         put?: never;
         post?: never;
@@ -4233,7 +4233,7 @@ export interface components {
         "reason-capability": {
             detail: string;
             /** @enum {string} */
-            kind: "admin" | "access-token-create" | "access-token-refresh" | "commit" | "preview" | "sudo" | "users-manage" | "identity";
+            kind: "admin" | "access-token-create" | "access-token-refresh" | "commit" | "read-sensitive" | "preview" | "sudo" | "users-manage" | "identity";
         };
         /** @description The transaction's tenant is not permitted. "tenant_id" identifies the tenant. */
         "reason-tenant": {
@@ -4373,13 +4373,22 @@ export interface components {
             modified: components["schemas"]["reach"];
             "pulled-in": components["schemas"]["reach"];
         };
-        /** @description What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key. Capabilities authorize changing and administering, not reading: the states, transactions and MQL answers of a tenant are readable by any session of its members, whatever its capabilities. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them. */
+        /** @description The states whose sensitive values may be read in the tenants a rule names. */
+        "read-sensitive-tenant-reach": {
+            states: components["schemas"]["scope"];
+            /** @description A tenant rule: a tenant id, a prefix such as "prod-*", or "*". */
+            tenant: string;
+        };
+        /** @description The tenants a read_sensitive grant reaches, each with the states whose sensitive values may be read there. */
+        "read-sensitive-reach": components["schemas"]["read-sensitive-tenant-reach"][];
+        /** @description What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field but [read-sensitive] is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key, and an absent [read-sensitive] reads as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them. */
         "definitions-capabilities": {
             "access-token-create": boolean;
             "access-token-refresh": boolean;
             admin: components["schemas"]["scope"];
             commit: components["schemas"]["actions"];
             preview: components["schemas"]["actions"];
+            "read-sensitive"?: components["schemas"]["read-sensitive-reach"];
             sudo: components["schemas"]["scope"];
             "users-manage": components["schemas"]["scope"];
         };
@@ -5500,6 +5509,8 @@ export interface operations {
                 page?: string[];
                 tz?: string;
                 q: string;
+                /** @description Whether sensitive values are shown. By default they are not. */
+                sensitive?: boolean;
             };
             header?: never;
             path?: never;

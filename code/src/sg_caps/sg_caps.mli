@@ -20,7 +20,14 @@
     An [admin] grant authorizes preview and commit over the tenants it names, whether or not the
     [commit] or [preview] scopes reach them. The two are kept apart in [t], so that taking a tenant
     out of [admin] also takes away the preview and commit it implied; {!authorizes} is where the two
-    are read together. *)
+    are read together.
+
+    [read-sensitive] is the one exception to "capabilities authorize changing, not reading". A
+    session reads a tenant's states, transactions and MQL answers through its membership of that
+    tenant; the sensitive values of those states are what a [Read_sensitive] atom decides, and only
+    [read-sensitive] and [admin] answer it. That grant narrows a payload inside a read that
+    membership already allows: it never opens a tenant, a state or a table that the membership does
+    not reach. *)
 
 module Scope = Sg_caps_trie_scope
 
@@ -40,6 +47,8 @@ type t = {
   sudo : Scope.t;  (** user names *)
   commit : actions;
   preview : actions;
+  read_sensitive : Sg_caps_read_sensitive_grant.t;
+      (** which states may be read with their sensitive values *)
 }
 [@@deriving show]
 
@@ -67,18 +76,29 @@ type atom =
       state : string;
       address : string;
     }
+  | Read_sensitive of {
+      tenant : string;
+      state : string;
+    }  (** read that state's sensitive values *)
 [@@deriving show]
 
 (** [authorizes caps atom] is true when [caps] allows [atom]. An [Act] atom is allowed when [admin]
-    reaches its tenant, or when the grant of its action reaches the triple along its axis. *)
+    reaches its tenant, or when the grant of its action reaches the triple along its axis. A
+    [Read_sensitive] atom is allowed when [read-sensitive] reaches that pair, or when [admin]
+    reaches its tenant. *)
 val authorizes : t -> atom -> bool
 
-(** [union a b] allows an atom when [a] or [b] allows it. It is what a user's capabilities become
-    when a group rule grants more. *)
+(** [effective_read_sensitive caps] is the stored [read-sensitive] grant joined with what the
+    [admin] grant implies: an administrator of a tenant reads the sensitive values of every state
+    there. It is what a [Read_sensitive] atom and the read-sensitive ceiling ask. *)
+val effective_read_sensitive : t -> Sg_caps_read_sensitive_grant.t
+
+(** [union a b] allows an atom when [a] or [b] allows it. *)
 val union : t -> t -> t
 
 (** [inter a b] allows an atom when both [a] and [b] allow it. It is the ceiling every token-minting
-    path applies. *)
+    path applies, so a token can never read sensitive values more widely than the user's own
+    capabilities do. *)
 val inter : t -> t -> t
 
 (** One capability of a set, named so that a refusal can say which one was missing. *)
@@ -87,15 +107,16 @@ type capability =
   | `Access_token_refresh
   | `Admin
   | `Commit
+  | `Read_sensitive
   | `Preview
   | `Sudo
   | `Users_manage
   ]
 
 (** [missing a b] is the capabilities of [b] that [a] does not allow, in a fixed order. An [admin]
-    grant answers for commit and preview over the tenants it names, so those two are asked of what
-    the action reaches once admin is read into it. Ask {!entails} instead when only the answer
-    matters. *)
+    grant answers for commit, preview and the read-sensitive grant over the tenants it names, so
+    those three are asked of the grants each side has once admin is read into it. Ask {!entails}
+    instead when only the answer matters. *)
 val missing : t -> t -> capability list
 
 (** [entails a b] is true when [a] allows every atom that [b] allows, which is [missing a b] being

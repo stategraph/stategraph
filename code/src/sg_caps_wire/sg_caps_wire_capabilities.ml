@@ -4,6 +4,8 @@ type t = {
   admin : Sg_caps_wire_scope.t;
   commit : Sg_caps_wire_actions.t;
   preview : Sg_caps_wire_actions.t;
+  read_sensitive : Sg_caps_wire_read_sensitive_reach.t option;
+      [@key "read-sensitive"] [@default None]
   sudo : Sg_caps_wire_scope.t;
   users_manage : Sg_caps_wire_scope.t; [@key "users-manage"]
 }

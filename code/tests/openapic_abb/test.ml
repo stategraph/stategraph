@@ -99,6 +99,17 @@ let request =
     ~responses:[ ("200", fun _body -> Ok `OK) ]
     `Get
 
+(* A request whose only declared 200 decoder fails, so the served response arrives as a
+   [`Conversion_err]. *)
+let failing_request =
+  Openapi.Request.make
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:[]
+    ~url:"/"
+    ~responses:[ ("200", fun _body -> Error "not json") ]
+    `Get
+
 (* The transport suite owns no policy: this instance records what the client tells it and
    answers from a decision list the test sets. Once the list runs dry, [decide] answers
    [`Cont]. *)
@@ -233,6 +244,65 @@ let test_rate_limit_exceeded_refuses_without_dispatching =
           Oth_abb.Assert.List.empty (Scripted.updates scripted);
           Abb.Future.return ()))
 
+let tag_event = function
+  | `Req _ -> "req"
+  | `Resp _ -> "resp"
+  | `Err `Rate_limit_err -> "err-rate-limit"
+  | `Err (`Conversion_err _) -> "err-conversion"
+  | `Err (`Missing_response _) -> "err-missing"
+  | `Err (`Io_err _) -> "err-io"
+  | `Err `Timeout -> "err-timeout"
+
+let test_a_refusal_logs_req_then_err =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a refused call logs Req then Err Rate_limit_err and returns Rate_limit_err"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let scripted = Scripted.make ~decisions:[ `Rate_limit_exceeded ] in
+      let events = ref [] in
+      with_server
+        [ response [] ]
+        (fun base_url ->
+          let client = scripted_client ~scripted ~base_url () in
+          Openapic_abb.call ~log:(fun evt -> events := tag_event evt :: !events) client request
+          >>= fun r ->
+          Oth_abb.Assert.true_
+            (match r with
+            | Error `Rate_limit_err -> true
+            | _ -> false);
+          (* The log records oldest first: the request went out before the instance was
+             asked, and the refusal is the only error. The ref holds newest first, so the
+             read reverses it. *)
+          Oth_abb.Assert.String_list.eq
+            ~expected:[ "req"; "err-rate-limit" ]
+            ~actual:(CCList.rev !events);
+          Abb.Future.return ()))
+
+let test_update_receives_a_conversion_error_response =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"update folds the status and headers of a Conversion_err response"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let scripted = Scripted.make ~decisions:[ `Cont ] in
+      with_server
+        [ response [ ("retry-after", "7") ] ]
+        (fun base_url ->
+          let client = scripted_client ~scripted ~base_url () in
+          Openapic_abb.call client failing_request
+          >>= fun r ->
+          Oth_abb.Assert.true_
+            (match r with
+            | Error (`Conversion_err _) -> true
+            | _ -> false);
+          let status, headers = Scripted.updates scripted |> Oth_abb.Assert.List.length_one in
+          Oth_abb.Assert.Eq.int ~expected:200 ~actual:status;
+          Oth_abb.Assert.Eq.string_option
+            ~expected:(Some "7")
+            ~actual:(CCList.Assoc.get ~eq:CCString.equal_caseless "retry-after" headers);
+          Abb.Future.return ()))
+
 let test_call_dispatches_only_after_decide =
   Oth_abb.test
     ~tags:tag
@@ -323,6 +393,29 @@ let test_io_err_never_reaches_update =
       Oth_abb.Assert.List.empty (Scripted.updates scripted);
       Abb.Future.return ())
 
+let test_page_header_matches_without_case =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"Page.header matches a header name without case and answers None when absent"
+    (fun () ->
+      let resp =
+        Openapi.Response.make
+          ~headers:[ ("X-Mql-Pagination-Error", "no order by") ]
+          ~request_uri:(Uri.of_string "http://127.0.0.1/")
+          ~status:200
+          "{}"
+      in
+      Oth_abb.Assert.Eq.string_option
+        ~expected:(Some "no order by")
+        ~actual:(Openapic_abb.Page.header "x-mql-pagination-error" resp);
+      Oth_abb.Assert.Eq.string_option
+        ~expected:(Some "no order by")
+        ~actual:(Openapic_abb.Page.header "X-MQL-PAGINATION-ERROR" resp);
+      Oth_abb.Assert.Eq.string_option
+        ~expected:None
+        ~actual:(Openapic_abb.Page.header "mql-default-limit-applied" resp);
+      Abb.Future.return ())
+
 let () =
   Oth_abb.run
     ~file:__FILE__
@@ -334,6 +427,9 @@ let () =
           test_update_receives_an_ok_response;
           test_update_receives_an_undeclared_status;
           test_rate_limit_exceeded_refuses_without_dispatching;
+          test_a_refusal_logs_req_then_err;
+          test_update_receives_a_conversion_error_response;
+          test_page_header_matches_without_case;
           test_call_dispatches_only_after_decide;
           test_a_held_pause_blocks_the_dispatch;
           test_unpaced_client;

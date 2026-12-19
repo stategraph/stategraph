@@ -11,6 +11,15 @@ let group_str_gen =
     (string_size ~gen:(oneof_list [ 'a'; 'e'; 'n'; 'g'; '-'; 's'; 'r' ]) (int_range 1 5))
     bool
 
+(* A rule's grant: an otherwise empty capability set whose [read-sensitive] field is generated.
+   Rebuilding the record around {!Sg_caps_gen.read_sensitive_grant} rather than drawing
+   {!Sg_caps_gen.caps} whole keeps a property over {!eval} about the grant the rules carry, and
+   not about an [admin] or a [preview] that the fixture never meant to vary. *)
+let grant =
+  Q.Gen.map
+    (fun read_sensitive -> { Sg_caps.empty with Sg_caps.read_sensitive })
+    Sg_caps_gen.read_sensitive_grant
+
 let cond_gen =
   Q.Gen.fix
     (fun self depth ->

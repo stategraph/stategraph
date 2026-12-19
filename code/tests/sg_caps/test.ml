@@ -13,6 +13,16 @@ let reach ~tenants ~states ~addresses =
   R.make ~tenants:(scope tenants) ~states:(scope states) ~addresses:(scope addresses)
 
 let scope texts = Oth.Assert.ok (Scope.of_strings texts)
+
+(* A [read_sensitive] grant over one tenant, naming one state. *)
+let reads ~tenant ~state =
+  {
+    C.empty with
+    C.read_sensitive =
+      Sg_caps_read_sensitive_grant.make ~tenants:(scope [ tenant ]) ~states:(scope [ state ]);
+  }
+
+let reads_sensitive caps ~tenant ~state = C.authorizes caps (C.Read_sensitive { tenant; state })
 let admin tenants = { C.empty with C.admin = scope tenants }
 let users_manage tenants = { C.empty with C.users_manage = scope tenants }
 let sudo users = { C.empty with C.sudo = scope users }
@@ -325,6 +335,134 @@ let prop_equivalent =
           && C.equivalent (C.union a (C.union b c)) (C.union (C.union a b) c));
       ())
 
+(* {1 read-sensitive} *)
+
+(* An administrator of a tenant reads its sensitive values without a stored grant, over every state
+   of that tenant and no other. *)
+let read_sensitive_admin_widening_examples =
+  Oth.test ~name:"read_sensitive_admin_widening_examples" (fun _ ->
+      let admin_t1 = admin [ "t1" ] in
+      Oth.Assert.true_ (reads_sensitive admin_t1 ~tenant:"t1" ~state:"s1");
+      Oth.Assert.true_ (reads_sensitive admin_t1 ~tenant:"t1" ~state:"anything");
+      Oth.Assert.not_true (reads_sensitive admin_t1 ~tenant:"t2" ~state:"s1");
+      (* An installation-wide admin reads every state of every tenant. *)
+      Oth.Assert.true_ (reads_sensitive (admin [ "*" ]) ~tenant:"t9" ~state:"s9");
+      (* [empty] grants nothing anywhere, which is the new-user posture. *)
+      Oth.Assert.not_true (reads_sensitive C.empty ~tenant:"t1" ~state:"s1");
+      (* [everything] is the grant that refuses nothing. *)
+      Oth.Assert.true_ (reads_sensitive C.everything ~tenant:"t1" ~state:"s1");
+      ())
+
+(* A named state rule grants that state alone; ["*"] grants the states no other rule names. *)
+let read_sensitive_star_versus_named_examples =
+  Oth.test ~name:"read_sensitive_star_versus_named_examples" (fun _ ->
+      let named = reads ~tenant:"t1" ~state:"s1" in
+      Oth.Assert.true_ (reads_sensitive named ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads_sensitive named ~tenant:"t1" ~state:"s2");
+      (* A ["*"] state rule is the answer for every state the grant does not name. *)
+      let every_state =
+        {
+          C.empty with
+          C.read_sensitive =
+            Sg_caps_read_sensitive_grant.make ~tenants:(scope [ "t1" ]) ~states:Scope.full;
+        }
+      in
+      Oth.Assert.true_ (reads_sensitive every_state ~tenant:"t1" ~state:"s1");
+      Oth.Assert.true_ (reads_sensitive every_state ~tenant:"t1" ~state:"s2");
+      Oth.Assert.not_true (reads_sensitive every_state ~tenant:"t2" ~state:"s1");
+      ())
+
+(* A refusal is an ordinary rule of the states scope, stored as one and read back as one: the
+   tenant rule answers a scope that allows every state but the refusals it names, and [to_rules]
+   writes that scope back with no redundant rule beside the refusal. *)
+let read_sensitive_refusal_is_a_scope_rule_examples =
+  Oth.test ~name:"read_sensitive_refusal_is_a_scope_rule_examples" (fun _ ->
+      let grant =
+        {
+          C.empty with
+          C.read_sensitive =
+            Sg_caps_read_sensitive_grant.make
+              ~tenants:(scope [ "*" ])
+              ~states:(scope [ "*"; "!s2" ]);
+        }
+      in
+      Oth.Assert.true_ (reads_sensitive grant ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads_sensitive grant ~tenant:"t1" ~state:"s2");
+      let print_rule fmt (tenant, states) =
+        Format.fprintf
+          fmt
+          "%s -> [%s]"
+          (Sg_caps_trie.Pattern.to_string tenant)
+          (CCString.concat ", " (Scope.to_strings states))
+      in
+      Oth.Assert.Eq.list
+        ~eq:(fun (p1, s1) (p2, s2) -> Sg_caps_trie.Pattern.equal p1 p2 && Scope.equal s1 s2)
+        ~pp:print_rule
+        ~expected:[ (Oth.Assert.ok (Sg_caps_trie.Pattern.of_string "t1"), scope [ "*"; "!s2" ]) ]
+        ~actual:
+          (Sg_caps_read_sensitive_grant.to_rules
+             (Sg_caps_read_sensitive_grant.make
+                ~tenants:(scope [ "t1" ])
+                ~states:(scope [ "*"; "!s2" ])));
+      ())
+
+(* Two grants over the same tenant: [union] allows a pair when either does, [inter] only when both
+   do. *)
+let read_sensitive_union_and_inter_examples =
+  Oth.test ~name:"read_sensitive_union_and_inter_examples" (fun _ ->
+      let one = reads ~tenant:"t1" ~state:"s1" in
+      let other = reads ~tenant:"t1" ~state:"s2" in
+      let joined = C.union one other in
+      Oth.Assert.true_ (reads_sensitive joined ~tenant:"t1" ~state:"s1");
+      Oth.Assert.true_ (reads_sensitive joined ~tenant:"t1" ~state:"s2");
+      (* Meeting them keeps only the pairs both name, and they name none in common. *)
+      Oth.Assert.not_true (reads_sensitive (C.inter one other) ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads_sensitive (C.inter one other) ~tenant:"t1" ~state:"s2");
+      Oth.Assert.true_ (reads_sensitive (C.inter one one) ~tenant:"t1" ~state:"s1");
+      ())
+
+(* A ceiling that names no state takes the grant away; one that names it keeps it. This is what stops
+   a token reading more widely than the user's own capabilities do. *)
+let read_sensitive_ceiling_examples =
+  Oth.test ~name:"read_sensitive_ceiling_examples" (fun _ ->
+      let user = reads ~tenant:"t1" ~state:"s1" in
+      Oth.Assert.not_true (reads_sensitive (C.inter user C.empty) ~tenant:"t1" ~state:"s1");
+      Oth.Assert.true_ (reads_sensitive (C.inter user user) ~tenant:"t1" ~state:"s1");
+      (* A ceiling naming another state narrows the grant to the pair both name. *)
+      let other_state = reads ~tenant:"t1" ~state:"s2" in
+      Oth.Assert.not_true (reads_sensitive (C.inter user other_state) ~tenant:"t1" ~state:"s1");
+      (* An admin ceiling covers every state of its tenant, so it narrows nothing there. *)
+      Oth.Assert.true_ (reads_sensitive (C.inter user (admin [ "t1" ])) ~tenant:"t1" ~state:"s1");
+      ())
+
+(* The ceiling rule of [inter] keeps [admin] apart here too: meeting with a set that owes everything
+   to [admin] does not write the implied read into the stored grant, so revoking the admin takes it
+   away. *)
+let read_sensitive_ceiling_keeps_admin_apart_examples =
+  Oth.test ~name:"read_sensitive_ceiling_keeps_admin_apart_examples" (fun _ ->
+      let m = C.inter (admin [ "t1" ]) C.everything in
+      let revoke caps = { caps with C.admin = Scope.empty } in
+      Oth.Assert.true_ (reads_sensitive m ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads_sensitive (revoke m) ~tenant:"t1" ~state:"s1");
+      ())
+
+(* The [Read_sensitive] atom answers whether the sensitive values of a pair may be read, so
+   [missing] and [entails] cover the grant along with every other atom. *)
+let read_sensitive_atom_examples =
+  Oth.test ~name:"read_sensitive_atom_examples" (fun _ ->
+      let one = reads ~tenant:"t1" ~state:"s1" in
+      let atom = C.Read_sensitive { tenant = "t1"; state = "s1" } in
+      Oth.Assert.true_ (C.authorizes one atom);
+      Oth.Assert.not_true (C.authorizes C.empty atom);
+      Oth.Assert.true_ (C.authorizes (admin [ "t1" ]) atom);
+      (* A set that reads more does not entail one that reads less, and the reverse holds. *)
+      let two = C.union one (reads ~tenant:"t1" ~state:"s2") in
+      Oth.Assert.not_true (C.entails one two);
+      Oth.Assert.true_ (C.entails two one);
+      Oth.Assert.true_ (CCList.mem ~eq:CCEqual.poly `Read_sensitive (C.missing one two));
+      Oth.Assert.List.empty (C.missing two one);
+      ())
+
 (* {1 state_rules} *)
 
 let state_rules_examples =
@@ -373,6 +511,243 @@ let prop_state_rules_starts_with_the_star_rule =
         (fun (reach, tenant) -> starts_with_the_star_rule (R.state_rules reach ~tenant));
       ())
 
+(* {1 How a read_sensitive grant resolves}
+
+   These are the resolution properties of the grant: that one pair has one answer however the rules
+   reaching it are written, that a ceiling cannot widen a grant, and that a grant joined with nothing
+   keeps itself. Group rules joining their grants into a session is asserted where the join lives, in
+   [code/tests/sgs_caps_rules/test.ml]. *)
+
+(* The strings a generated pattern stands for: its own text for a literal, and its prefix plus one
+   character more for a rule about families. Drawing the pairs below from these means they are the
+   strings the rules mention, which is where a wildcard entry and a named entry meet. *)
+let strings_from_pattern pattern =
+  match pattern with
+  | Sg_caps_trie.Pattern.Literal text -> [ text ]
+  | Sg_caps_trie.Pattern.Prefix text -> [ text; text ^ "c" ]
+
+let print_strings texts = Format.asprintf "[%s]" (CCString.concat ", " texts)
+
+let print_patterns patterns =
+  Format.asprintf "[%s]" (CCString.concat ", " (CCList.map Sg_caps_trie.Pattern.to_string patterns))
+
+(* Every (tenant, state) pair whose two halves are drawn from patterns the generators drew: up to
+   three rule lists on each side, and the strings each of them stands for. *)
+let generated_tenants_and_states =
+  Q.Gen.map
+    (fun (tenants, states) ->
+      ( CCList.flatten (CCList.map strings_from_pattern tenants),
+        CCList.flatten (CCList.map strings_from_pattern states) ))
+    (Q.Gen.pair
+       (Q.Gen.list_size (Q.Gen.int_bound 3) Gen.pattern)
+       (Q.Gen.list_size (Q.Gen.int_bound 3) Gen.pattern))
+
+(* The refusal rules a grant is written from, kept as the patterns they were drawn from: a refusal
+   about a family refuses every string of it, so its written text is not the name it answers for.
+   The pattern that names every string is left out, because a refusal of it is not an exception to
+   the wildcard the fixture appends -- it is the same rule, and the last one written would decide. *)
+let generated_refusals =
+  Q.Gen.map
+    (CCList.filter (function
+      | Sg_caps_trie.Pattern.Prefix "" -> false
+      | _ -> true))
+    (Q.Gen.list_size (Q.Gen.int_bound 3) Gen.pattern)
+
+(* The rules a grant is written from, as text: the form a codec reads untrusted input as. A bad
+   pattern stops the case with the text it rejected. *)
+let read_sensitive_of_rules rules =
+  Sg_caps_read_sensitive_grant.of_rules
+    (CCList.map
+       (fun (tenant, states) ->
+         ( Oth.Assert.ok (Sg_caps_trie.Pattern.of_string tenant),
+           Scope.of_rules
+             (CCList.map
+                (fun (state, read) -> (Oth.Assert.ok (Sg_caps_trie.Pattern.of_string state), read))
+                states) ))
+       rules)
+
+(* A wildcard entry reading every string, and named entries refusing a few of them. Written as rules
+   rather than through {!make}, because that is the shape a family grant takes on the wire. *)
+let grant_refusing refusals =
+  let read_sensitive = read_sensitive_of_rules [ ("*", refusals @ [ ("*", true) ]) ] in
+  { C.empty with C.read_sensitive }
+
+(* A wildcard entry and a named entry cannot disagree with the trie. Every named refusal holds only
+   for the exact string it names; a family entry answers for every other string in the tenant, and
+   the strings drawn from the generators straddle both. *)
+let read_sensitive_wildcard_versus_named_examples =
+  Oth.test ~name:"read_sensitive_wildcard_versus_named_examples" (fun _ ->
+      (* A family rule with one named exception: the exception decides on its own terms instead of
+         falling through to the family that covers it. *)
+      let all_but_s2 = grant_refusing [ ("s2", false) ] in
+      Oth.Assert.true_ (reads_sensitive all_but_s2 ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (reads_sensitive all_but_s2 ~tenant:"t1" ~state:"s2");
+      (* A rule about a family matches on the prefix, so a longer string is inside it. *)
+      Oth.Assert.true_ (reads_sensitive all_but_s2 ~tenant:"t1" ~state:"s2x");
+      (* Named first, family after: the answer does not move, because the most specific rule decides
+         whichever order the two were written in. *)
+      Oth.Assert.true_ (C.equivalent all_but_s2 (grant_refusing [ ("*", true); ("s2", false) ]));
+      ())
+
+(* Same claim as properties: whatever the generated rules refuse and what they leave to the wildcard,
+   the answer for a pair depends only on the strings, never on how the grant spells them. *)
+let prop_read_sensitive_agrees_across_wildcard_and_named_entries =
+  Oth.test ~name:"prop_read_sensitive_agrees_across_wildcard_and_named_entries" (fun _ ->
+      check
+        ~name:"a named refusal reaches its own string alone, and the wildcard answers the rest"
+        ~print:(Q.Print.triple print_patterns Q.Print.string Q.Print.string)
+        (Q.Gen.triple generated_refusals Gen.text Gen.text)
+        (fun (patterns, tenant, state) ->
+          let refusals = CCList.map (fun p -> (Sg_caps_trie.Pattern.to_string p, false)) patterns in
+          (* Only a string the generated patterns stand for is judged: a name the rules never
+             mention cannot carry the claim by accident. *)
+          let stands_for text =
+            CCList.exists
+              (fun pattern -> Sln_list.String.mem text (strings_from_pattern pattern))
+              patterns
+          in
+          (not (stands_for state))
+          ||
+          let named =
+            CCList.exists
+              (fun pattern -> Sln_list.String.mem state (strings_from_pattern pattern))
+              patterns
+          in
+          let asked = reads_sensitive (grant_refusing refusals) ~tenant ~state in
+          (named && not asked) || ((not named) && asked));
+      ())
+
+(* Whatever the meet allows, both operands allow too. Asserted over pairs rather than over the
+   whole set, because an [admin] grant answers read_sensitive over the tenants it names by itself,
+   so a whole-set claim would rest on admin alone and prove nothing about the stored grant. *)
+let read_sensitive_ceiling_never_widens_examples =
+  Oth.test ~name:"read_sensitive_ceiling_never_widens_examples" (fun _ ->
+      let user = reads ~tenant:"t1" ~state:"s1" in
+      Oth.Assert.true_ (reads_sensitive (C.inter user user) ~tenant:"t1" ~state:"s1");
+      (* A ceiling naming another state takes the pair away. *)
+      Oth.Assert.not_true
+        (reads_sensitive (C.inter user (reads ~tenant:"t1" ~state:"s2")) ~tenant:"t1" ~state:"s1");
+      (* An admin ceiling covers every state of its tenant, so it narrows nothing there. *)
+      Oth.Assert.true_ (reads_sensitive (C.inter user (admin [ "t1" ])) ~tenant:"t1" ~state:"s1");
+      (* And it takes nothing from another tenant's grant, which is what makes that claim worth
+         pinning: the ceiling reached no state of t1 at all. *)
+      Oth.Assert.not_true (reads_sensitive (C.inter user (admin [ "t2" ])) ~tenant:"t1" ~state:"s1");
+      ())
+
+let prop_inter_reads_what_both_operands_read =
+  Oth.test ~name:"prop_inter_reads_what_both_operands_read" (fun _ ->
+      check
+        ~name:"every pair the meet allows, both operands read it"
+        ~print:
+          (Q.Print.pair
+             (Q.Print.pair print_caps print_caps)
+             (Q.Print.pair print_strings print_strings))
+        (Q.Gen.pair (Q.Gen.pair Gen.caps Gen.caps) generated_tenants_and_states)
+        (fun ((a, b), (tenant_texts, state_texts)) ->
+          let met = C.inter a b in
+          CCList.for_all
+            (fun tenant ->
+              CCList.for_all
+                (fun state ->
+                  let asked = reads_sensitive met ~tenant ~state in
+                  (not asked)
+                  || (reads_sensitive a ~tenant ~state && reads_sensitive b ~tenant ~state))
+                state_texts)
+            tenant_texts);
+      ())
+
+(* Joining a grant with nothing leaves it alone, down to the answer for each pair. *)
+let prop_union_empty_is_neutral =
+  Oth.test ~name:"prop_union_empty_is_neutral" (fun _ ->
+      check
+        ~name:"union with empty leaves the grant and its read answers alone"
+        ~print:(Q.Print.pair print_caps (Q.Print.pair print_strings print_strings))
+        (Q.Gen.pair Gen.caps generated_tenants_and_states)
+        (fun (caps, (tenant_texts, state_texts)) ->
+          C.equivalent (C.union caps C.empty) caps
+          && CCList.for_all
+               (fun tenant ->
+                 CCList.for_all
+                   (fun state ->
+                     let asked = reads_sensitive caps ~tenant ~state in
+                     asked = reads_sensitive (C.union caps C.empty) ~tenant ~state
+                     && asked = reads_sensitive (C.union C.empty caps) ~tenant ~state)
+                   state_texts)
+               tenant_texts);
+      ())
+
+(* Two grants written from different texts, judged only on strings their rules stand for. Built
+   through rule texts because a grant on paper is a rule text, and the claim below is about the
+   strings the rules reach. *)
+let caps_with_read_sensitive_of texts =
+  {
+    C.empty with
+    C.read_sensitive = read_sensitive_of_rules [ ("*", CCList.map (fun t -> (t, true)) texts) ];
+  }
+
+(* One capability set that reads both pairs, and a stored grant that reads only the first.
+   [entails a b] asks whether every pair [b] reads, [a] reads too. *)
+let read_sensitive_entails_examples =
+  Oth.test ~name:"read_sensitive_entails_examples" (fun _ ->
+      let wide =
+        C.union (caps_with_read_sensitive_of [ "s1"; "s2" ]) (reads ~tenant:"t1" ~state:"s2")
+      in
+      let narrow = reads ~tenant:"t1" ~state:"s1" in
+      Oth.Assert.true_ (C.entails wide narrow);
+      (* The reverse claim fails on the pair only the wider side reads. *)
+      Oth.Assert.not_true (C.entails narrow wide);
+      ())
+
+(* A stored grant that reads the generated strings in the one tenant the pairs name, and no other
+   string: its read set is the domain the claim below judges. *)
+let stored_grant state_texts =
+  {
+    C.empty with
+    C.read_sensitive =
+      Sg_caps_read_sensitive_grant.make ~tenants:(scope [ "t1" ]) ~states:(scope state_texts);
+  }
+
+(* A capability set answers a [Read_sensitive] atom through its read-sensitive grant or through the
+   tenants its [admin] grant names, which is what [Sg_caps.effective_read_sensitive] puts together.
+   Neither [entails], [union] nor [inter] appears here, so the oracle cannot agree with the product
+   by construction. *)
+let wider_reads caps ~tenant ~state =
+  C.authorizes caps (C.Read_sensitive { tenant; state }) || Scope.mem caps.C.admin tenant
+
+(* Asking [entails] must give the same answer as asking the pairs one at a time. The stored grant
+   reads exactly the judged strings, so [entails] asks whether [caps] reads all of them. *)
+let prop_read_sensitive_entails_agrees_with_answering_pairs =
+  Oth.test ~name:"prop_read_sensitive_entails_agrees_with_answering_pairs" (fun _ ->
+      check
+        ~name:
+          "a capability set entails a stored grant exactly when it reads every pair the grant reads"
+        ~print:(Q.Print.pair print_caps print_strings)
+        (Q.Gen.pair Gen.caps generated_tenants_and_states
+        |> Q.Gen.map (fun (caps, (_, state_texts)) -> (caps, state_texts)))
+        (fun (caps, state_texts) ->
+          let stored = stored_grant state_texts in
+          C.entails caps stored
+          = CCList.for_all (fun state -> wider_reads caps ~tenant:"t1" ~state) state_texts);
+      ())
+
+(* A set reads every state of a tenant it holds [admin] over without a stored grant, so a
+   comparison of two sets is judged on that read too. *)
+let read_sensitive_comparison_reads_the_admin_grant_examples =
+  Oth.test ~name:"read_sensitive_comparison_reads_the_admin_grant_examples" (fun _ ->
+      let token = admin [ "t1" ] in
+      Oth.Assert.true_ (reads_sensitive token ~tenant:"t1" ~state:"s1");
+      Oth.Assert.not_true (C.entails C.empty token);
+      Oth.Assert.true_ (CCList.mem ~eq:CCEqual.poly `Read_sensitive (C.missing C.empty token));
+      (* A ceiling that holds the same [admin] covers every state the token reads. *)
+      Oth.Assert.List.empty (C.missing (admin [ "t1" ]) token);
+      (* The whole tenant, not one state of it: a ceiling over one state still misses the rest. *)
+      Oth.Assert.true_
+        (CCList.mem
+           ~eq:CCEqual.poly
+           `Read_sensitive
+           (C.missing (reads ~tenant:"t1" ~state:"s1") token));
+      ())
+
 let test =
   Oth.parallel
     [
@@ -400,6 +775,21 @@ let test =
       prop_equivalent;
       state_rules_examples;
       prop_state_rules_starts_with_the_star_rule;
+      read_sensitive_admin_widening_examples;
+      read_sensitive_refusal_is_a_scope_rule_examples;
+      read_sensitive_star_versus_named_examples;
+      read_sensitive_union_and_inter_examples;
+      read_sensitive_ceiling_examples;
+      read_sensitive_ceiling_keeps_admin_apart_examples;
+      read_sensitive_atom_examples;
+      read_sensitive_wildcard_versus_named_examples;
+      prop_read_sensitive_agrees_across_wildcard_and_named_entries;
+      read_sensitive_ceiling_never_widens_examples;
+      prop_inter_reads_what_both_operands_read;
+      prop_union_empty_is_neutral;
+      read_sensitive_entails_examples;
+      prop_read_sensitive_entails_agrees_with_answering_pairs;
+      read_sensitive_comparison_reads_the_admin_grant_examples;
     ]
 
 let () = Oth.run ~file:__FILE__ ~setup:(fun () -> Ok ()) ~teardown:(fun _ -> ()) (fun _ -> test)

@@ -734,6 +734,10 @@
           "description": "The next_page value of a previous result of the same statement.",
           "type": "string"
         },
+        "sensitive": {
+          "description": "Whether sensitive values are shown. By default they are not.",
+          "type": "boolean"
+        },
         "sql": {
           "description": "One read-only SELECT statement. Add ORDER BY to get next_page cursors. Without LIMIT the server returns 20 rows; the maximum is 1000.",
           "type": "string"

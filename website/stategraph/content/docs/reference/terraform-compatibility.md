@@ -31,7 +31,7 @@ The tables also mark the commands that exist only in Terraform, not in OpenTofu:
 | `terraform console` | `stategraph sql query` (alias: `stategraph query`) | SQL queries over your infrastructure, not an HCL expression REPL. |
 | `terraform show` (plan file) | `stategraph tf show` | Plan files only. |
 | `terraform show` (state) | `stategraph states export`, `stategraph states summary` | |
-| `terraform output` | `stategraph sql query` | No `output` command. |
+| `terraform output` | `stategraph tf output` | Prints the outputs of the state. `--json` and `--raw` match the Terraform flags; `--no-color` is accepted and changes nothing. |
 | `terraform graph` | None | No Graphviz/DOT export. For dependencies, use `stategraph states instances blast-radius` (alias: `stategraph blast-radius`) or the [Graph Explorer](/docs/infrastructure-as-a-database/query/graph-explorer). |
 | `terraform providers` | `stategraph states summary` | Shows the providers of each state. |
 | `terraform test` | None | |
