@@ -166,3 +166,49 @@ module Db_checks : sig
   val encode :
     Sg_caps_reach.t -> tenant:string -> (caps, [> `Unencodable_state_err of string ]) result
 end
+
+module Read_sensitive_guard : sig
+  (** The [read-sensitive] grant, flattened for the MQL wrapper.
+
+      The wrapper in [select_mql_page.sql] decides, for each row, whether the sensitive values of
+      the row's state may be read. It cannot ask OCaml, so the grant travels to it as rows: the
+      tenant rules, the state rules that apply in each, and whether each pair reads.
+
+      A pattern travels as its text and a prefix flag, apart. The query then matches by comparison
+      -- [starts_with] for a prefix, [=] for a literal -- and never reads a character of the text as
+      a wildcard, so no tenant or state name can be a rule of its own.
+
+      [t] is one rule per row, and the columns the query binds are transposed from it at the binding
+      site. Every rule carries all five fields of its row, so a column of the wrong length cannot
+      exist: the rows are built from one list of rules, and a rule that is half-written is not a
+      record. [unnest()] pads a short array with NULLs rather than failing, so the invariant would
+      matter if the columns could drift; they cannot.
+
+      Every tenant rule carries a rule that reaches every state of its tenant, so the wrapper always
+      finds the tenant rule that decides a row. A rule that refuses the states it does not name is
+      written out rather than left out: without it the row would fall to a wider tenant rule, which
+      would read a state the grant refuses. *)
+
+  type rule = {
+    tenant : string;  (** the tenant rule of the row *)
+    tenant_prefix : bool;  (** true when the tenant rule is a prefix, false when a literal *)
+    state : string;  (** the state rule of the row *)
+    state_prefix : bool;  (** true when the state rule is a prefix, false when a literal *)
+    reads : bool;  (** whether the pair of rules allows the sensitive values *)
+  }
+  [@@deriving show, eq]
+
+  (** One rule per (tenant rule, state rule) pair: the grant as the wrapper's query reads it. An
+      empty list matches no state, so the query masks every state of every tenant. *)
+  type t = rule list [@@deriving show, eq]
+
+  (** Reads nothing: every state of every tenant is refused. It is the default of every query, so a
+      caller that passes no guard reads the values nowhere. *)
+  val empty : t
+
+  (** [make caps] is the guard of a session whose capabilities are [caps]. The grant of [caps] is
+      the effective one, so an [admin] grant reaches the states of the tenants it names. A pair that
+      [caps] does not allow is either absent from the list or present with [reads] false, and a
+      tenant that no rule names is refused rather than read. *)
+  val make : Sg_caps.t -> t
+end

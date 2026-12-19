@@ -51,15 +51,21 @@ type query_err =
   ]
 [@@deriving show]
 
-(** [query ?tz ?page ~caps config storage user ast] runs [ast] against the caller's tenants: the
-    page cursor is applied, the query compiled against the catalog and executed under the configured
-    statement timeout (and [tz], when given), the rows trimmed to the effective limit, and the
-    next/prev cursors decided.
+(** [query ?sensitive ?tz ?page ~caps config storage user ast] runs [ast] against the caller's
+    tenants: the page cursor is applied, the query compiled against the catalog and executed under
+    the configured statement timeout (and [tz], when given), the rows trimmed to the effective
+    limit, and the next/prev cursors decided.
+
+    [sensitive] asks for the values of the states the [read-sensitive] grant of [caps] covers. When
+    it is [false], the default, every masked column of every state is replaced by the mask before
+    the row leaves the database. The guard is built from [caps], so no caller can read with a grant
+    other than the session's.
 
     [caps] are the capabilities the caller's session resolved to. [tenant_members] shows the members
     of the caller's tenants whose members [caps] manage (administering the tenant, or holding
     [users-manage] over it), and of no other tenant. *)
 val query :
+  ?sensitive:bool ->
   ?tz:string ->
   ?page:Mql_to_pgsql.Page.t ->
   caps:Sg_caps.t ->
@@ -125,4 +131,16 @@ module Tests : sig
       CTE. The tests read it to make sure that the query of the user is in [q], after all the
       tenant-scoped CTEs. *)
   val select_page_query : orchestration:bool -> Mql.Ast.t -> (string, [> Mql.Ast.err ]) result
+
+  (** The five bindables of the guard, in the order the statement declares them: the tenant rules,
+      their prefix flags, the state rules, their prefix flags, and the read flags. Each rule is a
+      [(tenant, tenant prefix, state, state prefix, reads)] tuple. The tests read it to make sure
+      each rule lands in its own column and none is transposed with a neighbour of the same type. *)
+  val guard_columns :
+    (string * bool * string * bool * bool) list ->
+    string list * bool list * string list * bool list * bool list
+
+  (** The page statement with every [$name] resolved to its position. The tests read it to make sure
+      that each placeholder the SQL names is one {!query} binds, and in the same order. *)
+  val select_page_statement : unit -> (string, Pgsql_io.sql_parse_err) result
 end

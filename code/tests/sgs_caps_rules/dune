@@ -1,7 +1,7 @@
 (library
  (name sgs_caps_rules_gen)
  (modules sgs_caps_rules_gen)
- (libraries qcheck-core sgs_caps_rules))
+ (libraries qcheck-core sg_caps sg_caps_gen sgs_caps_rules))
 
 (test
  (name test)

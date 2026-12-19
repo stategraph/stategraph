@@ -14,6 +14,8 @@
   mql_to_pgsql
   pgsql_io
   pgsql_pool
+  sg_caps
+  sg_caps_ops
   sgs_api
   sgs_config
   sgs_eplib

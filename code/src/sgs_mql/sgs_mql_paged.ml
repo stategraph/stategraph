@@ -45,7 +45,12 @@ module Sql = struct
       /% Var.(array (integer "integers"))
       /% Var.(array (bigint "bigints"))
       /% Var.(array (double "floats"))
-      /% Var.(array (timestamptz "timestamptzs")))
+      /% Var.(array (timestamptz "timestamptzs"))
+      /% Var.(str_array (text "grant_tenants"))
+      /% Var.(array (boolean "grant_tenant_prefixes"))
+      /% Var.(str_array (text "grant_states"))
+      /% Var.(array (boolean "grant_state_prefixes"))
+      /% Var.(array (boolean "grant_reads")))
 
   let set_timeout timeout =
     Pgsql_io.Typed_sql.(sql /^ Mql_sql.set ~local:true ~name:"statement_timeout" timeout)
@@ -621,8 +626,21 @@ let build_query_ast config ast page =
 (* Execute the compiled query inside a transaction, applying the configured
    statement timeout and, when provided, the caller's timezone. Returns the
    raw rows fetched from the database. *)
-let execute_query ~caps config storage user tz query =
+(* The guard's rules as the five bindables of the page statement, in the order the statement
+   declares them: the columns of one table, transposed from the rule list at the binding site. *)
+let columns_of_guard guard =
+  let module G = Sg_caps_ops.Read_sensitive_guard in
+  ( CCList.map (fun r -> r.G.tenant) guard,
+    CCList.map (fun r -> r.G.tenant_prefix) guard,
+    CCList.map (fun r -> r.G.state) guard,
+    CCList.map (fun r -> r.G.state_prefix) guard,
+    CCList.map (fun r -> r.G.reads) guard )
+
+let execute_query ~caps config storage user ~guard tz query =
   let open Abbs_fc.Infix_result_monad in
+  (* The five bindables of the guard, splatted once: [fetch] takes one argument per placeholder, so
+     the columns cannot stay a tuple. *)
+  let tenants, tenant_prefixes, states, state_prefixes, reads = columns_of_guard guard in
   Abb.Future.return
     (Sql.select_page_query
        ~orchestration:(Sgs_config.orchestration_enabled config)
@@ -638,7 +656,7 @@ let execute_query ~caps config storage user tz query =
           >>= fun () ->
           (if reads_foreign_tables config query then
              Pgsql_io.Prepared_stmt.execute db (Sql.disable_nestloop ())
-           else Abb.Future.return (Ok ()))
+           else Abbs_fc.return_ok ())
           >>= fun () ->
           (* The scoped CTEs in [select_mql_page.sql] call [pg_temp.*] helpers to
              mask sensitive values; install them on this connection first. *)
@@ -653,12 +671,17 @@ let execute_query ~caps config storage user tz query =
             user
             managed_tenant_ids
             (CCVector.to_list @@ Mql_to_pgsql.texts query)
-            (List.map Yojson.Safe.from_string (CCVector.to_list @@ Mql_to_pgsql.json query))
+            (CCList.map Yojson.Safe.from_string (CCVector.to_list @@ Mql_to_pgsql.json query))
             (CCVector.to_list @@ Mql_to_pgsql.smallints query)
             (CCVector.to_list @@ Mql_to_pgsql.integers query)
             (CCVector.to_list @@ Mql_to_pgsql.bigints query)
             (CCVector.to_list @@ Mql_to_pgsql.floats query)
-            (CCVector.to_list @@ Mql_to_pgsql.timestamptzs query)))
+            (CCVector.to_list @@ Mql_to_pgsql.timestamptzs query)
+            tenants
+            tenant_prefixes
+            states
+            state_prefixes
+            reads))
 
 (* The rows come back with the cursor row first when a page was applied (the
    keyset re-selects it) and, when a further page exists, the sentinel row last
@@ -750,11 +773,15 @@ type query_err =
 (* Run an MQL query end to end: build the query, execute it, trim the result
    set, and decide its pagination links. Also returns the effective [limit] so
    callers can surface it on their typed response shape. *)
-let query ?tz ?page ~caps config storage user ast =
+let query ?(sensitive = false) ?tz ?page ~caps config storage user ast =
   let open Abbs_fc.Infix_result_monad in
+  let guard =
+    if sensitive then Sg_caps_ops.Read_sensitive_guard.make caps
+    else Sg_caps_ops.Read_sensitive_guard.empty
+  in
   build_query_ast config ast page
   >>= fun (query, limit, limit_defaulted) ->
-  execute_query ~caps config storage user tz query
+  execute_query ~caps config storage user ~guard tz query
   >>| fun rows ->
   let rows, excessive_rows = trim_rows ~limit ~page rows in
   (* The result was capped by the server default (not the caller's LIMIT) iff the
@@ -860,4 +887,20 @@ let respond ~src ~tag ~decode_row ~body ~page ~caps config storage user ast ctx 
 module Tests = struct
   let select_page_sql = Sql.select_page_sql
   let select_page_query = Sql.select_page_query
+
+  (* The five columns of the guard, as the statement binds them. The tests read it to make sure a
+     rule lands in its own column. *)
+  let guard_columns rules =
+    let module G = Sg_caps_ops.Read_sensitive_guard in
+    columns_of_guard
+      (CCList.map
+         (fun (tenant, tenant_prefix, state, state_prefix, reads) ->
+           G.{ tenant; tenant_prefix; state; state_prefix; reads })
+         rules)
+
+  (* The page statement as PostgreSQL receives it, every [$name] resolved to its position.  The
+     tests read it to make sure that each placeholder the SQL names is one [Sql.select_page] binds,
+     and in the same order. *)
+  let select_page_statement () =
+    Pgsql_io.Typed_sql.to_query (Sql.select_page (select_page_sql ~orchestration:false))
 end

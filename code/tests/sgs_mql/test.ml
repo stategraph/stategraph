@@ -379,6 +379,315 @@ let parity_tests =
             ());
       ])
 
+(* {1 The sensitive-value guard}
+
+   Every projection that masks a secret has to consult [read_sensitive_states], because a grant
+   the request holds is what makes a masked value readable. Two enumerations hold that: one over
+   the CTEs, which stops a sixth secret-bearing CTE from shipping unguarded, and one over the
+   [case] blocks inside them, which stops a single projection losing its guard while its CTE still
+   consults it. Both are read off the shipped SQL, so a projection that masks but never asks the
+   guard turns one of them red. *)
+
+(* The page SQL with its whole-line comments dropped: a comment that names a mask helper is not a
+   projection that masks. *)
+let page_sql_without_comments ~orchestration =
+  Sgs_mql_paged.Tests.select_page_sql ~orchestration
+  |> CCString.split_on_char '\n'
+  |> CCList.filter (fun line -> not (CCString.prefix ~pre:"--" (CCString.trim line)))
+  |> CCString.concat "\n"
+
+(* The CTEs whose body masks a value. *)
+let masking_ctes ~orchestration =
+  cte_bodies (page_sql_without_comments ~orchestration)
+  |> CCList.filter_map (fun (name, body) ->
+      if CCString.mem ~sub:"__SENSITIVE__" body || CCString.mem ~sub:"pg_temp.mask_" body then
+        Some name
+      else None)
+
+(* The CTEs whose body consults the guard. *)
+let guarded_ctes ~orchestration =
+  cte_bodies (page_sql_without_comments ~orchestration)
+  |> CCList.filter_map (fun (name, body) ->
+      if CCString.mem ~sub:"read_sensitive_states" body then Some name else None)
+
+(* The words of a statement. A keyword is read from the start of a word, so that a [case] written
+   as "on (case when" is still the keyword. *)
+let words text =
+  text
+  |> CCString.split_on_char '\n'
+  |> CCList.flat_map (CCString.split_on_char ' ')
+  |> CCList.filter_map (fun word ->
+      let word = CCString.trim word in
+      if CCString.is_empty word then None else Some word)
+
+let keyword word =
+  let is_word_char c =
+    Char.equal c '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+  in
+  CCString.lowercase_ascii (CCString.take_while is_word_char word)
+
+(* The [case ... end] blocks of a statement, each as the number of blocks it sits in and its words.
+   A [case] opens a block and its [end] closes it, and a word belongs to every block open where it
+   stands, so an enclosing block's words include those of the blocks inside it. No other construct
+   in this file uses [end]. *)
+let case_blocks text =
+  let rec walk stack blocks = function
+    | [] -> CCList.rev blocks
+    | word :: rest -> (
+        match keyword word with
+        | "case" -> walk ([] :: stack) blocks rest
+        | "end" -> (
+            match stack with
+            | [] -> walk [] blocks rest
+            | block :: outer -> walk outer ((CCList.length outer, CCList.rev block) :: blocks) rest)
+        | _ -> walk (CCList.map (fun block -> word :: block) stack) blocks rest)
+  in
+  walk [] [] (words text)
+
+(* Whether a projection writes a mask: the literal, or the plpgsql helper that writes it. *)
+let masks block =
+  let text = CCString.concat " " block in
+  CCString.mem ~sub:"__SENSITIVE__" text || CCString.mem ~sub:"pg_temp.mask_" text
+
+(* The first arm of a [case], up to its first [then]: the condition that decides a row before any
+   mask runs. *)
+let first_arm block =
+  block
+  |> CCList.take_while (fun word -> not (CCString.equal (keyword word) "then"))
+  |> CCString.concat " "
+
+(* The highest [$n] of a rendered statement, PostgreSQL numbering the parameters in the order the
+   statement declares them. *)
+let highest_placeholder sql =
+  sql
+  |> CCString.split_on_char '$'
+  |> CCList.filter_map (fun part ->
+      CCInt.of_string (CCString.take_while (fun c -> c >= '0' && c <= '9') part))
+  |> CCList.fold_left max 0
+
+(* The parameter positions of a rendered statement, as (number, cast), in the order the statement
+   text writes them. The cast is the text the statement prints after [::], or [""] where it prints
+   none. A variable the statement writes twice ([$user_id] in the [tenants] and [users] CTEs) gives
+   its position once, at its first occurrence. *)
+let binding_pairs statement =
+  let is_cast_char c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' || c = '[' || c = ']'
+  in
+  statement
+  |> CCString.split_on_char '$'
+  |> CCList.filter_map (fun part ->
+      let digits = CCString.take_while (fun c -> c >= '0' && c <= '9') part in
+      CCOption.map
+        (fun number ->
+          let rest = CCString.drop (CCString.length digits) part in
+          let cast =
+            if CCString.prefix ~pre:"::" rest then
+              CCString.take_while is_cast_char (CCString.drop 2 rest)
+            else ""
+          in
+          (number, cast))
+        (CCInt.of_string digits))
+  |> CCList.fold_left
+       (fun (seen, ordered) ((number, _) as pair) ->
+         if CCList.mem ~eq:Int.equal number seen then (seen, ordered)
+         else (number :: seen, ordered @ [ pair ]))
+       ([], [])
+  |> snd
+
+(* The [$name] a base SQL writes outside its comments, in order of appearance. The comment rule is
+   the one [Pgsql_io.Typed_sql.to_query] applies, because the guard comments name [$grant_*]
+   variables in prose. *)
+let named_occurrences sql =
+  let is_name_char c =
+    c = '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+  in
+  sql
+  |> CCString.split_on_char '\n'
+  |> CCList.filter (fun line -> not (CCString.prefix ~pre:"--" (CCString.trim line)))
+  |> CCList.flat_map (fun line ->
+      line
+      |> CCString.split_on_char '$'
+      |> CCList.tl
+      |> CCList.filter_map (fun part ->
+          let name = CCString.take_while is_name_char part in
+          if CCString.is_empty name then None else Some name))
+
+(* The [$name] each rendered position carries, deduplicated on first occurrence and not sorted,
+   because the order the SQL writes them in is the observable. A fold with a seen-set, not
+   [sort_uniq]. *)
+let first_occurrence_order names =
+  CCList.fold_left
+    (fun (seen, ordered) name ->
+      if Sln_list.String.mem name seen then (seen, ordered) else (name :: seen, ordered @ [ name ]))
+    ([], [])
+    names
+  |> snd
+
+(* Containers has no [count]. *)
+let count_name name names = CCList.length (CCList.filter (CCString.equal name) names)
+
+(* What the page statement must bind, in the order [execute_query] passes the values: the position,
+   the [$name] the SQL writes there, and the cast the statement prints. Positions 3 to 9 carry the
+   query's own parameter vectors, which [select_page_query] splices in with the user query, so the
+   base SQL does not name them and the statement cannot show their cast. *)
+let expected_guard_bindings =
+  [
+    (1, "user_id", "");
+    (2, "managed_tenant_ids", "");
+    (3, "texts", "[]");
+    (4, "json", "[]");
+    (5, "smallints", "[]");
+    (6, "integers", "[]");
+    (7, "bigints", "[]");
+    (8, "floats", "[]");
+    (9, "timestamptzs", "[]");
+    (10, "grant_tenants", "text[]");
+    (11, "grant_tenant_prefixes", "boolean[]");
+    (12, "grant_states", "text[]");
+    (13, "grant_state_prefixes", "boolean[]");
+    (14, "grant_reads", "boolean[]");
+  ]
+
+(* A guard whose five columns are pairwise distinct, so a transposition inside [guard_columns]
+   shows up as a column holding its neighbour's values: one same-type pair (the two prefix flags)
+   and one pair whose values differ in kind. Each rule is (tenant, tenant prefix, state, state
+   prefix, reads). *)
+let transposed_guard =
+  [ ("t1", false, "state-a", false, true); ("t2", true, "state-b", false, false) ]
+
+let guard_tests =
+  Oth.parallel
+  @@ CCList.flat_map
+       (fun (variant, orchestration, _) ->
+         let secret_bearing = [ "instances"; "outputs"; "transaction_logs"; "tfvars" ] in
+         let sorted = Sln_list.String.sort in
+         [
+           Oth.test
+             ~name:
+               ("the sensitive-value guard is on each secret-bearing projection (" ^ variant ^ ")")
+             (fun _ ->
+               Oth.Assert.String_list.eq
+                 ~expected:(sorted secret_bearing)
+                 ~actual:(sorted (masking_ctes ~orchestration));
+               Oth.Assert.String_list.eq
+                 ~expected:(sorted secret_bearing)
+                 ~actual:(sorted (guarded_ctes ~orchestration)));
+           Oth.test
+             ~name:
+               ("the guard CTEs sit between the states anchor and the projections (" ^ variant ^ ")")
+             (fun _ ->
+               let order =
+                 [ "states"; "read_sensitive_rules"; "read_sensitive_states"; "instances" ]
+               in
+               Oth.Assert.String_list.eq
+                 ~expected:order
+                 ~actual:
+                   (CCList.filter
+                      (fun name -> Sln_list.String.mem name order)
+                      (cte_names (Sgs_mql_paged.Tests.select_page_sql ~orchestration))));
+           (* Five projections mask a value: [instances.attributes], [instances.private],
+              [outputs.value], [transaction_logs.data] and [tfvars.data]. Each is one [case], and
+              the guard is its first arm, so no mask helper runs for a row the request may read. *)
+           Oth.test
+             ~name:("each masking case asks the guard first (" ^ variant ^ ")")
+             (fun _ ->
+               let masking =
+                 case_blocks (page_sql_without_comments ~orchestration)
+                 |> CCList.filter (fun (_, block) -> masks block)
+               in
+               Oth.Assert.Eq.int ~expected:5 ~actual:(CCList.length masking);
+               CCList.iter
+                 (fun (_, block) ->
+                   Oth.Assert.String.contains
+                     ~haystack:(first_arm block)
+                     ~needle:"read_sensitive_states")
+                 masking);
+         ])
+       variants
+  @ [
+      Oth.test ~name:"the page statement binds each placeholder to the column it sends" (fun _ ->
+          let statement =
+            Oth.Assert.ok_pp
+              ~pp:Pgsql_io.pp_sql_parse_err
+              (Sgs_mql_paged.Tests.select_page_statement ())
+          in
+          let occurrences =
+            named_occurrences (Sgs_mql_paged.Tests.select_page_sql ~orchestration:false)
+          in
+          let claimed =
+            CCList.map (fun (position, name, _) -> (position, name)) expected_guard_bindings
+          in
+          let claimed_names = CCList.map snd claimed in
+          (* The count, kept as the first guard. *)
+          Oth.Assert.Eq.int ~expected:14 ~actual:(highest_placeholder statement);
+          (* Each position exactly once: [highest_placeholder] alone still reads 14 when one row is
+             dropped and another duplicated. *)
+          Oth.Assert.Eq.int
+            ~expected:14
+            ~actual:(CCList.length (CCList.sort_uniq ~cmp:Int.compare (CCList.map fst claimed)));
+          (* Each position the statement renders carries the cast the table gives it, which is where
+             a swap between a [text[]] slot and a [boolean[]] slot fails. *)
+          let rendered = binding_pairs statement in
+          let names = first_occurrence_order occurrences in
+          (* Slot by slot: [to_query] substitutes each [$name] where the SQL writes it, so the first
+             occurrence of a name in the base SQL and the first occurrence of its position in the
+             statement are the same spot of text. Positions 3 to 9 carry the query's own parameter
+             vectors, which the base SQL does not name, so the name list is shorter and the count
+             guard below keeps that honest. *)
+          Oth.Assert.Eq.int ~expected:(CCList.length names) ~actual:(CCList.length rendered);
+          let actual =
+            CCList.map2 (fun (position, cast) name -> (position, name, cast)) rendered names
+          in
+          let by_position = CCList.sort_uniq ~cmp:(fun (a, _, _) (b, _, _) -> Int.compare a b) in
+          (* The name the SQL writes at a position is the name the table claims, and the cast the
+             statement prints is the cast the table gives: swapping two same-cast rows fails on the
+             name, not only on the cast. *)
+          Oth.Assert.Eq.list
+            ~eq:(fun (pa, na, ca) (pb, nb, cb) ->
+              Int.equal pa pb && CCString.equal na nb && CCString.equal ca cb)
+            ~pp:(fun fmt (pa, na, ca) -> Format.fprintf fmt "(%d, %s, %s)" pa na ca)
+            ~expected:
+              (by_position
+                 (CCList.filter_map
+                    (fun (position, name, cast) ->
+                      if CCList.mem_assoc ~eq:Int.equal position rendered then
+                        Some (position, name, cast)
+                      else None)
+                    expected_guard_bindings))
+            ~actual:(by_position actual);
+          (* A name the SQL writes is one a position claims, so no [$name] goes unsent. *)
+          Oth.Assert.String_list.eq
+            ~expected:(CCList.sort_uniq ~cmp:CCString.compare occurrences)
+            ~actual:
+              (CCList.sort_uniq
+                 ~cmp:CCString.compare
+                 (CCList.filter (fun name -> count_name name occurrences > 0) claimed_names));
+          (* One [$name] resolves to one position, so no name is claimed twice. *)
+          Oth.Assert.Eq.int
+            ~expected:(CCList.length expected_guard_bindings)
+            ~actual:(CCList.length (CCList.sort_uniq ~cmp:CCString.compare claimed_names));
+          (* A claimed name the SQL does not write is one of the parameter vectors that the query
+             supplies, which sit at positions 3 to 9. *)
+          Oth.Assert.Int_list.eq
+            ~expected:[ 3; 4; 5; 6; 7; 8; 9 ]
+            ~actual:
+              (CCList.filter_map
+                 (fun (position, name) ->
+                   if count_name name occurrences = 0 then Some position else None)
+                 claimed));
+    ]
+  @ [
+      Oth.test ~name:"guard_columns transposes each rule into its own column" (fun _ ->
+          let tenants, tenant_prefixes, states, state_prefixes, reads =
+            Sgs_mql_paged.Tests.guard_columns transposed_guard
+          in
+          Oth.Assert.String_list.eq ~expected:[ "t1"; "t2" ] ~actual:tenants;
+          Oth.Assert.Bool_list.eq ~expected:[ false; true ] ~actual:tenant_prefixes;
+          Oth.Assert.String_list.eq ~expected:[ "state-a"; "state-b" ] ~actual:states;
+          Oth.Assert.Bool_list.eq ~expected:[ false; false ] ~actual:state_prefixes;
+          Oth.Assert.Bool_list.eq ~expected:[ true; false ] ~actual:reads);
+    ]
+
 let test =
   Oth.parallel
     [
@@ -574,4 +883,4 @@ let () =
     ~file:__FILE__
     ~setup:(fun () -> Ok ())
     ~teardown:(fun _ -> ())
-    (fun _ -> Oth.parallel [ test; parity_tests; Adversarial.test ])
+    (fun _ -> Oth.parallel [ test; guard_tests; parity_tests; Adversarial.test ])

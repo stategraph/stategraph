@@ -1,6 +1,6 @@
 ---
 title: Terraform Commands
-description: Reference for stategraph tf plan, apply, show, and mtx, which plan and apply Terraform changes through Stategraph with plan files and cost previews.
+description: Reference for stategraph tf plan, apply, show, output, and mtx, which plan and apply Terraform changes and print state outputs through Stategraph.
 order: 6
 ---
 
@@ -18,6 +18,7 @@ When your change reaches other states through `terraform_remote_state`, the plan
 | `stategraph tf plan` | Compare the local HCL with the current state |
 | `stategraph tf apply` | Apply a plan file, or plan and apply in one step |
 | `stategraph tf show` | Show a plan file again, as text or JSON |
+| `stategraph tf output` | Print the outputs of the state |
 | `stategraph tf mtx` | Plan the directories that you choose in one transaction |
 
 Usually, `plan --out` writes a plan file, you review it, and `apply` commits it.
@@ -173,6 +174,54 @@ stategraph tf show plan.json
 # Feed the plan into tooling
 stategraph tf show --json plan.json | jq '.'
 ```
+
+## stategraph tf output
+
+Print the outputs of the state, in place of `terraform output`. Run it from your root module directory.
+
+```bash
+stategraph tf output [options] [<name>]
+```
+
+### Arguments
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `<name>` | No | One output to show. Omit to show every output. |
+
+### Options
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--json` | No | Emit every output as a JSON object keyed by name, or the bare value of `<name>` |
+| `--raw` | No | Print the bare value of `<name>`, with no quotes and no added newline. Strings, numbers and bools only, so it needs `<name>`. |
+| `--no-color` | No | Accepted for `terraform output` compatibility. The command never emits color, so the flag changes nothing. |
+| `--workspace` | No | Workspace name. Default: `default`. |
+
+### Example
+
+The default output is one `name = value` line per output, sorted by name:
+
+```text
+a_string = "hello world"
+b_number = 42
+c_bool = true
+```
+
+A sensitive output prints as `<sensitive>`, so the default mode works without the read-sensitive grant.
+`--json`, `--raw` and `<name>` ask the server for sensitive values, so they need a token that holds
+the read-sensitive grant for the state. Without it the command stops and names the grant as the next step.
+
+```bash
+# One value, as JSON
+stategraph tf output --json a_string
+
+# The bare value, for a script
+stategraph tf output --raw a_string
+```
+
+`--json` and `--raw` are mutually exclusive, and `--raw` needs `<name>`. See
+[Terraform CLI compatibility](/docs/reference/terraform-compatibility) for the flag mapping.
 
 ## stategraph tf mtx
 

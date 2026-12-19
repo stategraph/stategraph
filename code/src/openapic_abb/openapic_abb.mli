@@ -1,3 +1,8 @@
+(** How the transport's own request can fail. *)
+type err = Abb_curl.Make(Abb).request_err
+
+val pp_err : Format.formatter -> err -> unit
+
 module Authorization : sig
   type t =
     [ `None
@@ -18,11 +23,17 @@ type call_err =
   ]
 [@@deriving show]
 
-type 'a log =
-  [ `Req of 'a Openapi.Request.t | `Resp of 'a Openapi.Response.t | `Err of call_err ] -> unit
+module Log : sig
+  type 'a t =
+    [ `Req of 'a Openapi.Request.t | `Resp of 'a Openapi.Response.t | `Err of call_err ] -> unit
+end
 
 module Page : sig
   type 'a t = 'a Openapi.Request.t -> 'a Openapi.Response.t -> 'a Openapi.Request.t option
+
+  (** [header name resp] is the value of the response header [name]. Header names are matched
+      without case. *)
+  val header : string -> 'a Openapi.Response.t -> string option
 
   val github : 'a t
   val gitlab : 'a t
@@ -31,7 +42,8 @@ end
 (** How a rate-limit instance answers the client's pre-request question. [`Cont] lets the request go
     out: the instance has already taken any pause it wanted. [`Rate_limit_exceeded] means the pause
     the instance computed is above the ceiling the instance itself holds: the instance slept
-    nothing, and [call] refuses the request with [`Rate_limit_err]. *)
+    nothing, and [call] refuses the request with [`Rate_limit_err]. The type keeps its name under
+    the convention's exemption for a helper type beside its only use. *)
 type decision =
   [ `Cont
   | `Rate_limit_exceeded
@@ -60,15 +72,17 @@ end
 
 (** A rate-limit instance of any implementation together with the state it holds. A client holds
     one; a caller builds one and never unpacks it. A client may serve several calls at once, so the
-    recorded state moves under those calls and each pause is best-effort. *)
+    recorded state moves under those calls and each pause is best-effort. The type keeps its name
+    under the convention's exemption for a helper type beside its only use. *)
 type rate_limit = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> rate_limit
 
 type t
 
 (** [create ?user_agent ?call_timeout ?rate_limit ~base_url auth] builds a client. [user_agent]
-    names the client on the [user-agent] header. [call_timeout] is the per-request timeout [call]
-    enforces, if one is wanted. [rate_limit] is the instance the client asks before every request
-    and feeds every response to; without one the client sends every request at once. *)
+    names the client on the [user-agent] header and defaults to ["Openapic_abb"]. [call_timeout] is
+    the per-request timeout [call] enforces, if one is wanted. [rate_limit] is the instance the
+    client asks before every request and feeds every response to; without one the client sends every
+    request at once. *)
 val create :
   ?user_agent:string ->
   ?call_timeout:float ->
@@ -88,22 +102,34 @@ module Tests : sig
       part of the contract with the server, so it stays readable. [""] when the request carries no
       [authorization] header. *)
   val authorization : t -> string
+
+  (** [user_agent t] is the value of the [user-agent] header that [call] attaches to requests:
+      ["Openapic_abb"] unless the caller named one at [create]. *)
+  val user_agent : t -> string
 end
 
+(** A request URL that names its own origin goes out on the client's scheme, host and port. Every
+    outcome is logged: the request before it is dispatched, then the response or the error once one
+    is determined. A response that determines before the timeout feeds the rate-limit instance even
+    when the timeout wins the race. *)
 val call :
-  ?log:'a log ->
+  ?log:'a Log.t ->
   t ->
   'a Openapi.Request.t ->
   ('a Openapi.Response.t, [> call_err ]) result Abb.Future.t
 
 (** Iterate all of the pages in a paginated response and combine them. They are returned in the
-    order they were received. *)
+    order they were received. The caller bounds the page function: the walk ends only when the page
+    function answers no next request. A failure restarts from page 1. *)
 val collect_all :
   page:([> `OK of 'a list ] as 'b) Page.t ->
   t ->
   'b Openapi.Request.t ->
   ('a list, [> call_err | `Error ]) result Abb.Future.t
 
+(** [fold ~page t ~init ~f req] folds [f] over every page of a paginated response. The caller bounds
+    the page function: the walk ends only when the page function answers no next request. A failure
+    restarts from page 1. *)
 val fold :
   page:'b Page.t ->
   t ->

@@ -26,6 +26,12 @@
 -- reference -- ~35x SLOWER on the home dashboard. Every leaf CTE only ever
 -- joins through a materialised anchor, so inlining never cascades. Do not flip
 -- an anchor to NOT MATERIALIZED, or a leaf to plain, without re-benchmarking.
+--
+-- The two guard CTEs (`read_sensitive_rules`, `read_sensitive_states`) are
+-- `NOT MATERIALIZED` for the same reason, one step further: the masked
+-- projections below are their only readers, so a query that selects no masked
+-- column never evaluates them at all, and a query that does gets the rules
+-- inlined rather than a copy built for every request.
 with
 tenants as (
   select
@@ -103,6 +109,52 @@ states as (
   inner join tenants as t
     on t.id = s.tenant_id
 ),
+read_sensitive_rules as not materialized (
+  -- SECURITY (sensitive values): the states the caller may read with their
+  -- sensitive values, as (tenant rule, state rule, reads) rows. The rules come
+  -- from Sg_caps_ops.Read_sensitive_guard.make, which has flattened the effective read-sensitive grant.
+  -- Each pattern is a literal plus a `prefix` flag, so no character of
+  -- $grant_tenants or $grant_states means anything here: `*` and `!` are gone,
+  -- and matching is comparison, never LIKE.
+  --
+  -- The five $grant_* arrays are the columns of one table and are always the
+  -- same length, being built from one list on the OCaml side. unnest() pads a
+  -- short array with NULLs rather than failing, so that invariant matters.
+  select tenant, tenant_prefix, state, state_prefix, reads
+  from unnest(
+      $grant_tenants::text[],
+      $grant_tenant_prefixes::boolean[],
+      $grant_states::text[],
+      $grant_state_prefixes::boolean[],
+      $grant_reads::boolean[]
+    ) as r(tenant, tenant_prefix, state, state_prefix, reads)
+),
+read_sensitive_states as not materialized (
+  -- SECURITY (sensitive values): the states whose sensitive values this
+  -- request may read, at most one row per state. A state is read when the
+  -- most specific rule that matches its tenant and then its id allows it --
+  -- the longest pattern, a literal before a prefix of the same length, which
+  -- is what DISTINCT ON picks. A state that no rule names is absent, and the
+  -- projections below mask it: the joins are inner on purpose, because absence
+  -- is the refusal and not a gap. [reads] is filtered outside the DISTINCT ON
+  -- on purpose: filtering it in the join would let a wider allowing rule win
+  -- where the most specific rule refuses.
+  select j.state_id
+  from (
+    select distinct on (s.id)
+      s.id as state_id,
+      r.reads as reads
+    from states as s
+    inner join read_sensitive_rules as r
+      on (case when r.tenant_prefix then starts_with(s.tenant_id::text, r.tenant)
+               else s.tenant_id::text = r.tenant end)
+     and (case when r.state_prefix then starts_with(s.id::text, r.state)
+               else s.id::text = r.state end)
+    order by s.id,
+      length(r.tenant) desc, r.tenant_prefix asc, length(r.state) desc, r.state_prefix asc
+  ) as j
+  where j.reads
+),
 providers as not materialized (
   select
     p.name as name,
@@ -148,7 +200,11 @@ instances as not materialized (
     -- The guards are total jsonb equalities -- no jsonb_array_length on a
     -- possibly-non-array value, whose evaluation Postgres may reorder ahead of a
     -- type check and throw.
+    -- SECURITY (sensitive values): a state whose values this request may read
+    -- is served as stored. The granted arm comes first, so no mask helper runs
+    -- for a granted row.
     case
+      when i.state_id in (select state_id from read_sensitive_states) then i.attributes
       when i.sensitive_attributes is null
            or i.sensitive_attributes = '[]'::jsonb
            or i.sensitive_attributes = 'null'::jsonb
@@ -162,7 +218,11 @@ instances as not materialized (
     coalesce(i.identity, '{}'::jsonb) as identity,
     i.identity_schema_version as identity_schema_version,
     i.index_key as index_key,
-    case when i.private is null then null else '__SENSITIVE__' end as private,
+    case
+      when i.state_id in (select state_id from read_sensitive_states) then i.private
+      when i.private is null then null
+      else '__SENSITIVE__'
+    end as private,
     i.resource_address as resource_address,
     i.schema_version as schema_version,
     coalesce(i.sensitive_attributes, '{}'::jsonb) as sensitive_attributes,
@@ -184,7 +244,11 @@ outputs as not materialized (
     coalesce(o.sensitive, false) as sensitive,
     o.state_id as state_id,
     o.type as type,
-    case when coalesce(o.sensitive, false) then to_jsonb('__SENSITIVE__'::text) else o.value end as value
+    case
+      when o.state_id in (select state_id from read_sensitive_states) then o.value
+      when coalesce(o.sensitive, false) then to_jsonb('__SENSITIVE__'::text)
+      else o.value
+    end as value
   from outputs as o
   inner join states as s
     on o.state_id = s.id
@@ -260,6 +324,7 @@ transaction_logs as not materialized (
     -- 'output' rows; every other object_type returns data unchanged. Gate the
     -- plpgsql call on those two types so the common log rows skip it entirely.
     case
+      when txl.state_id in (select state_id from read_sensitive_states) then txl.data
       when txl.object_type in ('instance', 'output')
       then pg_temp.mask_tx_log_data(txl.object_type, txl.data)
       when txl.action = 'tfvar_ephemeral'
@@ -547,6 +612,7 @@ tfvars as not materialized (
     -- tenant. [hcl] is the scoped CTE above, whose [data] keeps the [sensitive]
     -- attribute, and the mask reads the declaration, not the default.
     case
+      when tv.state_id in (select state_id from read_sensitive_states) then tv.data
       when exists (
         select 1
         from hcl as hv

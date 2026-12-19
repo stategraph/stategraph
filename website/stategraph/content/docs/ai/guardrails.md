@@ -18,7 +18,7 @@ The token decides what an agent can do, not the prompt. Stategraph checks every 
 
 | Layer | Set by | Stops |
 | --- | --- | --- |
-| Token capabilities | You, with `stategraph user access-tokens create` | Plans and applies outside the scope, and new tokens |
+| Token capabilities | You, with `stategraph user access-tokens create` | Plans and applies outside the scope, reads of sensitive values without the read-sensitive grant, and new tokens |
 | Agent permissions | You, in your agent's settings | Any command that you did not allow |
 | Skills | The `SKILL.md` files | Applies, deletions, and token changes without your approval |
 
@@ -125,6 +125,8 @@ SELECT i.address, i.attributes->>'password' IS NOT NULL AS has_password FROM ins
 ```
 
 Run Stategraph [self-hosted](/docs/admin/self-hosting) to keep state inside your network. Only the command output that the agent reads goes to the model provider.
+
+By default the server masks sensitive attributes, outputs, and variables as `__SENSITIVE__`, so they stay out of the output that the agent reads. A token that holds the read-sensitive grant for a state reads its stored values when the agent sets `sensitive` to true. Give that grant to an agent token only when the model provider may see those values: the flags that grant it are in [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens).
 
 ## Reversible and irreversible actions
 

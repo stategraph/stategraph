@@ -27,7 +27,7 @@ Each tool reads through the Stategraph API with the token of the agent, so the a
 | `pull_request_locks` | The dirspace locks of a repository, and the pull request that holds each |
 | `pull_request_gates` | The gates of a pull request and their approvals |
 
-Sensitive values are masked: the values of sensitive attributes, outputs, and variables come back as `__SENSITIVE__`.
+Sensitive values are masked: the values of sensitive attributes, outputs, and variables come back as `__SENSITIVE__`. The `query` tool reads them as stored when it sets `sensitive` to true and the token of the agent holds the read-sensitive grant for the state. See [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens) for the grant.
 
 ## 1. Give the agent its own identity
 

@@ -91,6 +91,9 @@ let legacy_authorizes caps = function
                      g.Sgs_session_caps_preview.subgraph,
                      g.Sgs_session_caps_preview.tenants ))
                  caps.Old_caps.preview)
+  | New_caps.Read_sensitive _ ->
+      (* A stored record holds no [read-sensitive] grant, so it reads no sensitive values. *)
+      false
 
 let previews ?states:s ?subgraph ?tenants () =
   Old_caps.make ~preview:(Some (Sgs_session_caps_preview.make ?states:s ?subgraph ?tenants ())) ()

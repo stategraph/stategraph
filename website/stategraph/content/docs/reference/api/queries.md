@@ -22,6 +22,9 @@ Runs an SQL query across all states.
 | `q` | query | Yes | SQL query string |
 | `page` | query | No | Pagination cursor |
 | `tz` | query | No | Timezone for date formatting |
+| `sensitive` | query | No | Whether sensitive values are shown. By default they are not. |
+
+Sensitive attributes, outputs, and variables come back as `__SENSITIVE__` unless the request sets `sensitive=true` and the token holds the read-sensitive grant for the state. See [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens).
 
 ```bash
 curl "$STATEGRAPH_API_BASE/api/v1/mql?q=SELECT%20*%20FROM%20resources%20WHERE%20type%20%3D%20%27aws_instance%27" \

@@ -21,7 +21,7 @@
     },
     "capabilities": {
       "additionalProperties": false,
-      "description": "What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key. Capabilities authorize changing and administering, not reading: the states, transactions and MQL answers of a tenant are readable by any session of its members, whatever its capabilities. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them.",
+      "description": "What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field but [read-sensitive] is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key, and an absent [read-sensitive] reads as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them.",
       "properties": {
         "access-token-create": {
           "type": "boolean"
@@ -37,6 +37,9 @@
         },
         "preview": {
           "$ref": "#/definitions/actions"
+        },
+        "read-sensitive": {
+          "$ref": "#/definitions/read-sensitive-reach"
         },
         "sudo": {
           "$ref": "#/definitions/scope"
@@ -62,6 +65,31 @@
         "$ref": "#/definitions/tenant-reach"
       },
       "type": "array"
+    },
+    "read-sensitive-reach": {
+      "description": "The tenants a read_sensitive grant reaches, each with the states whose sensitive values may be read there.",
+      "items": {
+        "$ref": "#/definitions/read-sensitive-tenant-reach"
+      },
+      "type": "array"
+    },
+    "read-sensitive-tenant-reach": {
+      "additionalProperties": false,
+      "description": "The states whose sensitive values may be read in the tenants a rule names.",
+      "properties": {
+        "states": {
+          "$ref": "#/definitions/scope"
+        },
+        "tenant": {
+          "description": "A tenant rule: a tenant id, a prefix such as \"prod-*\", or \"*\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "states",
+        "tenant"
+      ],
+      "type": "object"
     },
     "scope": {
       "description": "A set of strings, as rules read longest match first: \"a.*\" allows every string starting with \"a.\", \"!a.b\" refuses \"a.b\", and the more specific rule decides. Order does not matter. An empty list allows nothing.",

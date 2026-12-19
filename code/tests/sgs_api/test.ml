@@ -61,6 +61,43 @@ let test_detail_user_id_is_a_uuid =
       Oth.Assert.none (match_users_detail "/api/v1/users/detail?user_id=not-a-uuid");
       Oth.Assert.none (match_users_detail "/api/v1/users/detail"))
 
+let match_mql =
+  match_query
+    Brtl_rtng.Route.(
+      Sgs_api_mql.Get.route () --> fun page tz q sensitive -> Some (page, tz, q, sensitive))
+
+(* [Sgs_mql_ep.run] takes [page tz q sensitive]: the query parameters in the order the parameters of
+   api.json give them. If api.json changes their order, this test fails instead of the handler
+   silently getting them swapped. *)
+let test_mql_params_order =
+  Oth.test ~name:"MQL query parameters keep the order of the handler arguments" (fun _ ->
+      let page, tz, q, sensitive =
+        Oth.Assert.some (match_mql "/api/v1/mql?q=x&tz=UTC&page=CURSOR")
+      in
+      Oth.Assert.String_list.eq ~expected:[ "CURSOR" ] ~actual:(Oth.Assert.some page);
+      Oth.Assert.Eq.string_option ~expected:(Some "UTC") ~actual:tz;
+      Oth.Assert.Eq.string ~expected:"x" ~actual:q;
+      Oth.Assert.Eq.option ~eq:Bool.equal ~pp:Format.pp_print_bool ~expected:None ~actual:sensitive)
+
+(* The route decodes [sensitive] while it matches, so a value that is not a bool matches no route and
+   the server answers the bare 404 of its default handler. *)
+let test_mql_sensitive_is_a_bool =
+  Oth.test ~name:"MQL sensitive is a bool, so a value that is not one matches no route" (fun _ ->
+      let _, _, _, sensitive = Oth.Assert.some (match_mql "/api/v1/mql?q=x&sensitive=true") in
+      Oth.Assert.Eq.option
+        ~eq:Bool.equal
+        ~pp:Format.pp_print_bool
+        ~expected:(Some true)
+        ~actual:sensitive;
+      let _, _, _, sensitive = Oth.Assert.some (match_mql "/api/v1/mql?q=x&sensitive=false") in
+      Oth.Assert.Eq.option
+        ~eq:Bool.equal
+        ~pp:Format.pp_print_bool
+        ~expected:(Some false)
+        ~actual:sensitive;
+      Oth.Assert.none (match_mql "/api/v1/mql?q=x&sensitive=yes");
+      Oth.Assert.none (match_mql "/api/v1/mql?q=x&sensitive=1"))
+
 let match_tenant_members =
   match_query
     Brtl_rtng.Route.(
@@ -88,6 +125,8 @@ let () =
     (fun _ ->
       Oth.parallel
         [
+          test_mql_params_order;
+          test_mql_sensitive_is_a_bool;
           test_list_params_order;
           test_list_type_accepts_only_user_type_enum;
           test_list_limit_default;

@@ -9,10 +9,17 @@
     - Timezone (optional) - Perform the query based on a particular timezone.
 
     - Page (optional) - Which page to start the query from, this is only valid if the query can be
-      automatically paginated.
+      automatically paginated. A [page] value that is not the JSON of a page cursor is refused with
+      a 404 and logged.
+
+    - Sensitive (optional) - Ask for the values of the states the caller holds the read-sensitive
+      grant for, instead of the mask. It defaults to [false], which masks them. The route decodes it
+      while it matches, so a value other than [true] or [false] matches no route and the server
+      answers 404.
 
     - Mask policy - [hcl], [tf_module_hcl] and the [hcl_set] log echo are served as stored; [tfvars]
-      and state values stay masked.
+      and state values stay masked, except in the states the caller holds the read-sensitive grant
+      for when the request sets [sensitive=true].
 
     {0 Row limit and default truncation}
 
@@ -63,12 +70,20 @@
     - [QUERY_ERR] - The query failed while the underlying database was executing it.
     - [TIMEOUT_ERR] - The query took too long to execute and was timed out. *)
 
+(** [run config storage page tz q sensitive] is the handler of [GET /api/v1/mql]. Its arguments are
+    the query parameters in the order the generated route of api.json gives them, which is the order
+    of the parameters in that schema.
+
+    api.json declares [page] as an array, so it arrives as its raw strings and the handler decodes
+    the first one; a value that is not the JSON of a {!Mql_to_pgsql.Page.t} is answered with the
+    same bare 404 that the route gave when it decoded the parameter itself. *)
 val run :
   Sgs_config.t ->
   Sgs_storage.t ->
-  string ->
+  string list option ->
   string option ->
-  Mql_to_pgsql.Page.t option ->
+  string ->
+  bool option ->
   Brtl_rtng.Handler.t
 
 module Schema : sig

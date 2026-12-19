@@ -503,14 +503,16 @@ module Caps = struct
           [ { kind = `Identity; detail = "must be acting as user " ^ Uuidm.to_string user_id } ]
 
   (* [satisfies required resolved] is [Allowed] when [resolved] allows everything [required] does.
-     [Sg_caps.missing] is where that rule lives -- including the [admin] grant answering for preview
-     and commit -- and it names each capability that was not held, which is what a denial reports. *)
+     [Sg_caps.missing] is where that rule lives -- including the [admin] grant answering for
+     preview, commit and read_sensitive -- and it names each capability that was not held, which is
+     what a denial reports. *)
   (* What a capability that was asked for and not held says to the caller. *)
   let detail_of = function
     | `Access_token_create -> "requires the access-token-create capability"
     | `Access_token_refresh -> "requires the access-token-refresh capability"
     | `Admin -> "requires the admin capability for the requested tenants"
     | `Commit -> "requires the commit capability for the requested tenants/states"
+    | `Read_sensitive -> "requires the read-sensitive grant for the requested tenants/states"
     | `Preview -> "requires the preview capability for the requested tenants/states"
     | `Sudo -> "requires the sudo capability for the requested users"
     | `Users_manage -> "requires the users-manage capability for the requested tenants"

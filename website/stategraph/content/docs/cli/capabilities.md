@@ -35,6 +35,7 @@ Each command takes `--api-base` (or `STATEGRAPH_API_BASE`) and `--format` (`tabl
 | `--apply-modified <STATE_ID=PATTERN>` | As `--plan-modified`, for apply. |
 | `--apply-pulled-in <STATE_ID=PATTERN>` | As `--plan-pulled-in`, for apply. |
 | `--users-manage` | Grant the users-manage capability. |
+| `--read-sensitive` | Grant the read-sensitive capability. `default set` reads every tenant and state unless `--read-sensitive-tenant` or `--read-sensitive-state` is given; `group create` reads the states of `--tenant` only. |
 | `--capabilities-json <json>` | Raw capabilities JSON object. You cannot use it with the individual flags. |
 
 A pattern is one of:
@@ -45,7 +46,7 @@ A pattern is one of:
 
 Repeated flags add their patterns together.
 
-`default set` also accepts `--admin-tenant`, `--plan-tenant`, `--apply-tenant`, `--users-manage-tenant`, `--sudo-user`, `--access-token-create`, and `--access-token-refresh`, as `access-tokens create` does. `group create` does not: each capability that a rule grants is scoped to the `--tenant` of the rule.
+`default set` also accepts `--admin-tenant`, `--plan-tenant`, `--apply-tenant`, `--users-manage-tenant`, `--sudo-user`, `--access-token-create`, `--access-token-refresh`, and `--read-sensitive-tenant`, as `access-tokens create` does. `group create` does not take these: each capability that a rule grants is scoped to the `--tenant` of the rule. `group create` takes `--read-sensitive-state <STATE>` (repeatable) to limit its read-sensitive grant to the states that match. As for `default set`, a `--read-sensitive-state` value alone grants the capability, scoped to the same tenant.
 
 ## stategraph capabilities default show
 
@@ -70,6 +71,7 @@ capabilities
     tenants             all
     states              all
     subgraph            all
+  read-sensitive        (none)
   sudo                  no
   users-manage          no
 ```

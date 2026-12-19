@@ -1,0 +1,12 @@
+(test
+ (name test)
+ (libraries
+  abb
+  abbs
+  containers
+  openapi
+  openapic
+  oth_abb
+  threads.posix
+  unix
+  uri))

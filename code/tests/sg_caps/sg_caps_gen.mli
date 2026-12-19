@@ -19,5 +19,9 @@ val reach : Sg_caps_reach.t QCheck2.Gen.t
 (** The two axes of a preview or commit grant. *)
 val actions : Sg_caps.actions QCheck2.Gen.t
 
+(** A [read_sensitive] grant: one generated flag answered over a generated set of tenants and
+    states, so the properties over {!caps} cover the field. *)
+val read_sensitive_grant : Sg_caps_read_sensitive_grant.t QCheck2.Gen.t
+
 (** A whole capability set. *)
 val caps : Sg_caps.t QCheck2.Gen.t

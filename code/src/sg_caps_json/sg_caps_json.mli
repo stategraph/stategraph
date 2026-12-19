@@ -3,7 +3,13 @@
 
     A scope is written as its rules. A reach is written as the tenant rules, each carrying the state
     rules reached there, each carrying the addresses reached in those states; a tenant or state rule
-    is a pattern alone.
+    is a pattern alone. The [read-sensitive] grant is written one level short of that: each of its
+    tenant rules carries the scope of states whose sensitive values may be read in the tenants it
+    names.
+
+    {!to_wire} always writes [read-sensitive], empty grant included, so an absent [read-sensitive]
+    key comes only from a row stored before the key landed. Reading it back answers a grant of
+    nothing, which is the same answer an empty [read-sensitive] gives.
 
     {v
       { "access-token-create": true, "access-token-refresh": false,
@@ -11,7 +17,8 @@
         "commit": { "modified": [ { "tenant": "*",
                                     "states": [ { "state": "s1", "addresses": [ "a.*", "!a.b" ] } ] } ],
                     "pulled-in": [ ... ] },
-        "preview": { ... } }
+        "preview": { ... },
+        "read-sensitive": [ { "tenant": "prod-*", "states": [ "*", "!secret" ] } ] }
     v} *)
 
 (** [to_wire caps] writes [caps]. The rules it writes are the ones {!Sg_caps_trie_scope.to_rules}
@@ -33,7 +40,9 @@ val read_err_to_string : read_err -> string
 
 (** [of_wire wire] reads back what {!to_wire} writes. It fails on a text that is not a pattern, and
     on more rules at one place than it accepts -- what arrives here is untrusted, is stored, and is
-    read on every request its holder makes. *)
+    read on every request its holder makes. An absent [read-sensitive] key reads as
+    {!Sg_caps_read_sensitive_grant.empty}, which is a grant of nothing, so a value written before
+    the field landed still decodes. *)
 val of_wire :
   Sg_caps_wire_capabilities.t ->
   ( Sg_caps.t,

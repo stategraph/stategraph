@@ -3,11 +3,12 @@ let src = Logs.Src.create "mql_ep"
 module Logs = (val Logs.src_log src : Logs.LOG)
 module Br = Sgs_api_components.Bad_request_err
 
-(* Parse the query string, then run it through the MQL core. *)
-let run_query ~caps config storage user q tz page =
+(* Parse the query string, then run it through the MQL core, which decides per row whether its
+   sensitive values may be read. *)
+let run_query ~caps ~sensitive config storage user q tz page =
   let open Abbs_fc.Infix_result_monad in
   Abb.Future.return (Mql.Ast.of_string q)
-  >>= fun ast -> Sgs_mql_paged.query ?tz ?page ~caps config storage user ast
+  >>= fun ast -> Sgs_mql_paged.query ~sensitive ?tz ?page ~caps config storage user ast
 
 (* Respond with [rows] as a JSON array, optionally attaching [headers]. *)
 let respond_rows ?headers ctx rows =
@@ -121,13 +122,77 @@ let respond ctx = function
               m "%s : MQL_INTERNAL_ERR : %a" (Brtl_ctx.token ctx) Sgs_mql_paged.pp_query_err err);
           respond_internal_error ctx)
 
-let run config storage q tz page =
+(* Why a [page] value names no page: it is no JSON at all, or it is JSON that is no
+   [Mql_to_pgsql.Page.t] -- then the payload carries the [Yojson.Safe.show] of the parsed value and
+   the error that [Mql_to_pgsql.Page.of_yojson] gave. *)
+type page_reject =
+  [ `Not_json_err of string
+  | `Not_a_page_err of string * string
+  ]
+[@@deriving show]
+
+(* Decode the first [page] value: the cursor it names, or the reason it names none. Pure, so the
+   route shape and the reject response read it without a log source or a context. *)
+let decode_page_arg ~value =
+  let open CCResult.Infix in
+  CCOption.wrap Yojson.Safe.from_string value
+  |> CCOption.to_result (`Not_json_err value)
+  >>= fun json ->
+  Mql_to_pgsql.Page.of_yojson json
+  |> CCResult.map_err (fun err -> `Not_a_page_err (Yojson.Safe.show json, err))
+
+(* The bare 404 that the hand-written route gave for a [page] value that names no page, with one
+   warning recording what the caller sent. *)
+let respond_not_found ~ctx ~reject =
+  let () =
+    match reject with
+    | `Not_json_err value ->
+        Logs.warn (fun m -> m "%s : MQL_PAGE_NOT_JSON : %s" (Brtl_ctx.token ctx) value)
+    | `Not_a_page_err (json, err) ->
+        Logs.warn (fun m -> m "%s : MQL_PAGE_NOT_A_PAGE : %s : %s" (Brtl_ctx.token ctx) json err)
+  in
+  Abb.Future.return (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx)
+
+(* What the [page] query parameter names: no cursor (the first page), one cursor, or a value that
+   is no cursor at all, with the reason. *)
+type page_arg =
+  | First_page
+  | Cursor of Mql_to_pgsql.Page.t
+  | Reject of page_reject
+
+(* api.json declares [page] as an array, so the generated route carries its raw strings and the
+   handler decodes the first one, as the hand-written route did. A value that is not the JSON of a
+   [Mql_to_pgsql.Page.t] names no page. The bare 404 for it is inherited from the hand-written
+   route, whose [page] parameter decoder sat in [Brtl_rtng.Query.option] and made an undecodable
+   value name no route; what this endpoint adds on top of the 404 is the warning that
+   [respond_not_found] logs. [Sgs_mql_paged.parse_page_param] decodes for a different caller and is
+   intentionally not shared. *)
+let page_of_query page =
+  match page with
+  | Some (value :: _) -> (
+      match decode_page_arg ~value with
+      | Ok page -> Cursor page
+      | Error reject -> Reject reject)
+  | Some [] | None -> First_page
+
+(* The core of the endpoint: run the query as the session's user, with the request's own flag. *)
+let run' ?page config storage tz q sensitive =
   Sgs_user_session.with_session ~caps:Sgs_user_session.Caps.allow_all ~f:(fun session ->
       Brtl_ep.run_json ~f:(fun ctx ->
           let open Abb.Future.Infix_monad in
           let user = Sgs_user_session.Session.user session in
           let caps = Sgs_user_session.Session.capabilities session in
-          run_query ~caps config storage user q tz page >>= respond ctx))
+          let sensitive = CCOption.get_or ~default:false sensitive in
+          run_query ~caps ~sensitive config storage user q tz page >>= respond ctx))
+
+(* The arguments are the query parameters in the order the generated route gives them, which is the
+   order of the parameters in api.json: [page], [tz], [q], [sensitive]. *)
+let run config storage page tz q sensitive =
+  match page_of_query page with
+  | Reject reject ->
+      Brtl_ep.run ~content_type:"text/html" ~f:(fun ctx -> respond_not_found ~ctx ~reject)
+  | First_page -> run' config storage tz q sensitive
+  | Cursor page -> run' ~page config storage tz q sensitive
 
 module Schema = struct
   (* The schema-endpoint body, built from the compiler's schema plus the

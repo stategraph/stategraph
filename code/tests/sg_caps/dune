@@ -6,4 +6,4 @@
 (test
  (name test)
  (modules test)
- (libraries containers oth qcheck-core sg_caps sg_caps_gen sg_caps_trie))
+ (libraries containers oth qcheck-core sg_caps sg_caps_gen sg_caps_trie sln))

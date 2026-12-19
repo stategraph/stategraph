@@ -7,21 +7,6 @@ type route = Sgs_service.route
 module Rt = struct
   let api_v1 () = Brtl_rtng.Route.(rel / "api" / "v1")
   let health () = Brtl_rtng.Route.(api_v1 () / "health")
-
-  (* MQL *)
-  let mql () =
-    Brtl_rtng.Route.(
-      api_v1 ()
-      / "mql"
-      /? Query.(string "q")
-      /? Query.(option (string "tz"))
-      /? Query.(
-           option
-             (ud
-                "page"
-                CCFun.(
-                  CCOption.wrap Yojson.Safe.from_string
-                  %> CCOption.flat_map (Mql_to_pgsql.Page.of_yojson %> CCResult.to_opt)))))
 end
 
 let response_404 =
@@ -36,8 +21,9 @@ let rtng ~routes config storage =
         (`GET, Sgs_api_server.Version.route () --> Sgs_server_ep_version.run config storage);
         (`GET, Sgs_api_server.Api_schema.route () --> Sgs_server_ep_openapi.run config storage);
         (`GET, Sgs_api_capabilities.Get.route () --> Sgs_server_ep_capabilities.run config storage);
-        (* Mql *)
-        (`GET, Rt.mql () --> Sgs_mql_ep.run config storage);
+        (* Mql.  The route is generated from api.json, which decodes [q], [tz], [page] and
+           [sensitive] while it matches, so a parameter value it cannot decode is a 404. *)
+        (`GET, Sgs_api_mql.Get.route () --> Sgs_mql_ep.run config storage);
         (`GET, Sgs_api_mql.Get_schema.route () --> Sgs_mql_ep.Schema.run config);
       ]
   in

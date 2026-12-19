@@ -34,6 +34,7 @@ stategraph sql query <query>
 |--------|----------|-------------|
 | `--format` | No | Output format: `table` (default), `json` for `jq`, or `simple` (one value per line, no headers) |
 | `--paginate` | No | Read every page of the result, not only the first. Requires an `ORDER BY`. |
+| `--sensitive` | No | Read the values of sensitive attributes, outputs, and variables instead of the mask. The server returns them for the states the read-sensitive grant of the token covers. |
 
 ### Result size and pagination
 

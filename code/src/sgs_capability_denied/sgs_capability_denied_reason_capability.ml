@@ -6,6 +6,7 @@ module Kind = struct
     | `String "commit" -> Ok `Commit
     | `String "identity" -> Ok `Identity
     | `String "preview" -> Ok `Preview
+    | `String "read-sensitive" -> Ok `Read_sensitive
     | `String "sudo" -> Ok `Sudo
     | `String "users-manage" -> Ok `Users_manage
     | json -> Error ("Unknown value: " ^ Yojson.Safe.pretty_to_string json)
@@ -17,6 +18,7 @@ module Kind = struct
     | `Commit -> `String "commit"
     | `Identity -> `String "identity"
     | `Preview -> `String "preview"
+    | `Read_sensitive -> `String "read-sensitive"
     | `Sudo -> `String "sudo"
     | `Users_manage -> `String "users-manage"
 
@@ -27,6 +29,7 @@ module Kind = struct
      | `Commit
      | `Identity
      | `Preview
+     | `Read_sensitive
      | `Sudo
      | `Users_manage
      ]
