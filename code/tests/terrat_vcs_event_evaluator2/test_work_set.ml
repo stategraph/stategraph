@@ -242,27 +242,108 @@ let test_next_round_ready =
       let ready_here = ready ~config ~all_matches in
       (* A plan leaves everything it planned in the run, so nothing is gained
          and the run does not plan the same layer again. *)
-      Oth.Assert.true_
-        (not (ready_here ~applied:[] ~just_ran:[ "dev/networking"; "prod/networking" ]));
+      Oth.Assert.not_true (ready_here ~applied:[] ~just_ran:[ "dev/networking"; "prod/networking" ]);
       (* An apply that frees a dependent does start one. *)
       Oth.Assert.true_ (ready_here ~applied:[ "dev/networking" ] ~just_ran:[ "dev/networking" ]);
       (* An apply that frees nobody does not.  prod/networking was ready before
          dev/app applied and is still ready; nothing new joined it. *)
       let dev = [ "dev/networking"; "dev/database"; "dev/app" ] in
-      Oth.Assert.true_ (not (ready_here ~applied:dev ~just_ran:[ "dev/app" ]));
+      Oth.Assert.not_true (ready_here ~applied:dev ~just_ran:[ "dev/app" ]);
       Oth.Assert.true_
         (ready_here ~applied:("prod/networking" :: dev) ~just_ran:[ "prod/networking" ]);
       (* core/layered_runs/0008. *)
       let config = layered_run_0008 () in
       let all_matches = Tcm.match_diff_list config (changed [ "base/main.tf" ]) in
-      Oth.Assert.true_
-        (not
-           (ready ~config ~all_matches ~applied:[ "base"; "database1" ] ~just_ran:[ "database1" ]));
+      Oth.Assert.not_true
+        (ready ~config ~all_matches ~applied:[ "base"; "database1" ] ~just_ran:[ "database1" ]);
       (* core/stacks/0004. *)
       let config = stacks_0004 () in
       let all_matches = Tcm.match_diff_list config (changed [ "tf1/main.tf"; "tf2/main.tf" ]) in
-      Oth.Assert.true_ (not (ready ~config ~all_matches ~applied:[ "tf2" ] ~just_ran:[ "tf2" ]));
+      Oth.Assert.not_true (ready ~config ~all_matches ~applied:[ "tf2" ] ~just_ran:[ "tf2" ]);
       ())
+
+(* The exported predicate of the autoapply guard: whether one dirspace passes
+   [apply_after] against the run's unapplied dirspaces.  It must answer as
+   [make] answers under [Op.Apply], so the cases read on the 0004 fixture. *)
+let test_apply_after_is_satisfied =
+  Oth.test ~name:"apply_after_is_satisfied: the whole run answers" (fun _ ->
+      let config = stacks_0004 () in
+      let dcs =
+        CCList.flatten (Tcm.match_diff_list config (changed [ "tf1/main.tf"; "tf2/main.tf" ]))
+      in
+      let dc dir =
+        CCOption.get_exn_or
+          (dir ^ ": not in the run")
+          (CCList.find_pred
+             (fun {
+                    Tcm.Dirspace_config.dirspace = { Terrat_dirspace.dir = d; workspace = _ };
+                    file_pattern_matcher = _;
+                    lock_branch_target = _;
+                    stack_config = _;
+                    stack_name = _;
+                    stack_paths = _;
+                    tags = _;
+                    when_modified = _;
+                  }
+                -> CCString.equal d dir)
+             dcs)
+      in
+      let tf1 = dc "tf1" in
+      let tf2 = dc "tf2" in
+      if Ws.apply_after_is_satisfied ~remaining:[ tf1; tf2 ] tf1 then
+        Oth.Assert.false_ "tf1 waits while tf2 is still in the run";
+      if not (Ws.apply_after_is_satisfied ~remaining:[ tf1 ] tf1) then
+        Oth.Assert.false_ "tf1 runs once tf2 has left the run";
+      if not (Ws.apply_after_is_satisfied ~remaining:[ tf1; tf2 ] tf2) then
+        Oth.Assert.false_ "tf2 lists no apply_after and waits for nothing";
+      ())
+
+(* The two reasons an apply leaves a dirspace out need two sentences, and the
+   fixture says why: [apply_after] is deliberately not a layering edge, so a
+   dirspace it holds back sits in the first layer while the working set has
+   already dropped it. *)
+let test_withholding =
+  Oth.test ~name:"withholding: apply_after is not a later layer" (fun _ ->
+      let config = stacks_0004 () in
+      let dcs =
+        CCList.flatten (Tcm.match_diff_list config (changed [ "tf1/main.tf"; "tf2/main.tf" ]))
+      in
+      let dc dir =
+        CCOption.get_exn_or
+          (dir ^ ": not in the run")
+          (CCList.find_pred
+             (fun {
+                    Tcm.Dirspace_config.dirspace = { Terrat_dirspace.dir = d; workspace = _ };
+                    file_pattern_matcher = _;
+                    lock_branch_target = _;
+                    stack_config = _;
+                    stack_name = _;
+                    stack_paths = _;
+                    tags = _;
+                    when_modified = _;
+                  }
+                -> CCString.equal d dir)
+             dcs)
+      in
+      let tf1 = dc "tf1" in
+      let tf2 = dc "tf2" in
+      let dir, waiting_on =
+        match Ws.withholding ~remaining:[ tf1; tf2 ] [ tf1 ] with
+        | Ws.Apply_after_unsatisfied [ ({ Terrat_dirspace.dir; workspace = _ }, waiting_on) ] ->
+            (dir, waiting_on)
+        | Ws.Apply_after_unsatisfied _ ->
+            Oth.Assert.false_ "one blocked dirspace, and tf1 is the only one withheld"
+        | Ws.In_a_later_layer _ ->
+            Oth.Assert.false_ "tf1 waits on apply_after, not on a later layer"
+      in
+      Oth.Assert.Eq.string ~expected:"tf1" ~actual:dir;
+      Oth.Assert.List.length ~expected:1 waiting_on;
+      Oth.Assert.List.str_mem ~searched:"stack2" waiting_on;
+      match Ws.withholding ~remaining:[ tf1 ] [ tf1 ] with
+      | Ws.In_a_later_layer dirspaces ->
+          assert_dirs [ "tf1" ] (CCList.map (fun d -> d.Terrat_dirspace.dir) dirspaces)
+      | Ws.Apply_after_unsatisfied _ ->
+          Oth.Assert.false_ "nothing is left in tf1's apply_after, so it is a layer")
 
 (* An explicit tag query may name a dirspace that is already applied -- a
    dirspace whose last plan found no changes counts as applied -- so a scoped
@@ -753,6 +834,8 @@ let test =
       test_two_environments_with_stacks;
       test_two_environments_without_stacks;
       test_next_round_ready;
+      test_apply_after_is_satisfied;
+      test_withholding;
       test_explicit_plan_reaches_an_applied_dirspace;
       test_a_deleted_directory_does_not_block;
       test_rfd_2110_pr_1;

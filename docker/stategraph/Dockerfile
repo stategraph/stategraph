@@ -51,7 +51,7 @@ RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     rm -f "${APK_FILE}" "tenv_${TENV_VERSION}_checksums.txt"
 
 # This version number is also used in .github/workflows/test-macos.yml. Update both simultaneously.
-ENV TOFU_VERSION=1.13.9
+ENV TOFU_VERSION=1.13.12
 # Run tenv as the user so it installs with the correct permissions. The user
 # owns TENV_ROOT so the install can write there.
 RUN mkdir -p ${TENV_ROOT} && chown ${USERNAME}:${USERNAME} ${TENV_ROOT}
@@ -234,7 +234,7 @@ WORKDIR /tmp
 # When this layer is reused cached, new packages may seem missing.
 # When you hit that (package published on more recent opam snapshot), bump the date here to re-run this layer.
 # Note that the date has no impact on `opam`. It's just a mean to trigger rebuilding of this layer.
-ARG OPAM_INDEX_DATE=2026-12-14
+ARG OPAM_INDEX_DATE=2026-12-21
 RUN echo "opam-repository index refreshed ${OPAM_INDEX_DATE}" && \
     opam init -ay --disable-sandboxing --bare
 # endregion:opam-init

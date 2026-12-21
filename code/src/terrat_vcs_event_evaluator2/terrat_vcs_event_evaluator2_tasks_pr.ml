@@ -3,6 +3,7 @@ module Ee2_fc = Terrat_vcs_event_evaluator2_fc
 module Tjc = Terrat_job_context
 module Msg = Terrat_vcs_provider2.Msg
 module P2 = Terrat_vcs_provider2
+module Work_set = Terrat_vcs_event_evaluator2_work_set
 
 module Make
     (S : Terrat_vcs_provider2.S)
@@ -1904,7 +1905,9 @@ struct
               fetch Keys.job
               >>= function
               | { Tjc.Job.type_ = Tjc.Job.Type_.Autoapply; _ } ->
-                  (* If it's an autoapply, don't publish *)
+                  (* An autoapply applies the layer the plan it continues has already reported.  A
+                     second comment about the same missing plans says nothing that comment did not,
+                     so the run stops silently, as it did before the autoapply gate. *)
                   Abbs_fc.return_err `Noop
               | _ ->
                   fetch Keys.publish_comment
@@ -1994,7 +1997,7 @@ struct
                         (* The query matches something unapplied, it is just not in
                            the layer that runs next.  Naming what it is waiting on
                            is the only answer that is not a riddle. *)
-                        (Msg.Matches_in_later_layer (dirspaces_of queued), false)
+                        (Msg.Matches_in_later_layer (dirspaces_of queued, `Plan), false)
                   in
                   (* Nothing runs, and a later evaluation is where a stale run can be found good
                      again (RFD 2356), thus the checks of the kept dirspaces are written here. *)
@@ -2105,6 +2108,28 @@ struct
                     | _ -> Abbs_fc.return_ok ()))
           | _ -> Abbs_fc.return_ok ())
 
+    (* Why an apply left out dirspaces it was expected to run.  Both apply arms publish this: a
+       dirspace that [apply_after] holds back is not in a later layer, and telling it so advises a
+       command that computes the same working set and refuses again. *)
+    let withheld_msg ~all_unapplied_matches withheld =
+      match Work_set.withholding ~remaining:(CCList.flatten all_unapplied_matches) withheld with
+      | Work_set.Apply_after_unsatisfied blocked -> Msg.Apply_blocked_by_apply_after blocked
+      | Work_set.In_a_later_layer dirspaces -> Msg.Matches_in_later_layer (dirspaces, `Apply)
+
+    (* Why an [Autoapply] with an empty working set runs nothing, or [None] when it must stay
+       silent.  Silence is the default-off answer: no dirspace of the run opts into autoapply, so
+       nothing was ever expected to run and every merge in such a repository would comment
+       otherwise.  When the run does opt in, the refusal is published: everything opted-in is
+       already applied, or an opted-in dirspace is withheld, by [apply_after] or by its layer. *)
+    let autoapply_empty_set_msg ~all_matches ~all_unapplied_matches =
+      let module Dc = Terrat_change_match3.Dirspace_config in
+      match CCList.filter Dc.autoapply (CCList.flatten all_matches) with
+      | [] -> None
+      | _ :: _ -> (
+          match CCList.filter Dc.autoapply (CCList.flatten all_unapplied_matches) with
+          | [] -> Some (Msg.Apply_no_matching_dirspaces Terrat_tag_query.any)
+          | withheld -> Some (withheld_msg ~all_unapplied_matches withheld))
+
     let check_dirspaces_to_apply =
       run ~name:"check_dirspaces_to_apply" (fun _s { Bs.Fetcher.fetch } ->
           let open Irm in
@@ -2112,9 +2137,20 @@ struct
           >>= function
           | { Tjc.Job.type_ = Tjc.Job.Type_.Autoapply; _ } -> (
               fetch Keys.working_set_matches
-              >>? function
-              | [] -> Error `Noop
-              | _ :: _ -> Ok ())
+              >>= function
+              | _ :: _ -> Abbs_fc.return_ok ()
+              | [] ->
+                  fetch Keys.all_matches
+                  >>= fun all_matches ->
+                  fetch Keys.all_unapplied_matches
+                  >>= fun all_unapplied_matches ->
+                  CCOption.map_or
+                    ~default:(Abbs_fc.return_err `Noop)
+                    (fun msg ->
+                      fetch Keys.publish_comment
+                      >>= fun publish_comment ->
+                      publish_comment' publish_comment msg >>? fun () -> Error `Noop)
+                    (autoapply_empty_set_msg ~all_matches ~all_unapplied_matches))
           | {
               Tjc.Job.type_ = Tjc.Job.Type_.Apply { tag_query; kind = _; force = _; parameters = _ };
               _;
@@ -2147,12 +2183,7 @@ struct
                            what this message says. *)
                         (Msg.Apply_no_matching_dirspaces tag_query, true)
                     | _ :: _, (_ :: _ as queued) ->
-                        ( Msg.Matches_in_later_layer
-                            (CCList.map
-                               (fun { Terrat_change_match3.Dirspace_config.dirspace; _ } ->
-                                 dirspace)
-                               queued),
-                          false )
+                        (withheld_msg ~all_unapplied_matches queued, false)
                   in
                   (* Same reason as [check_dirspaces_to_plan]: nothing runs, thus the checks of
                      the kept dirspaces are written here. *)

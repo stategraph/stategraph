@@ -1,0 +1,11 @@
+## Waiting On Another Stack :hourglass:
+
+These are ready to apply, and each one lists a stack in `apply_after` that has not been applied yet:
+
+| Dir | Workspace | Waiting On |
+| --- | --------- | ---------- |
+{%- for d in dirspaces %}
+| `{{ d.dir }}` | `{{ d.workspace }}` | `{{ d.waiting_on }}` |
+{%- endfor %}
+
+A dirspace applies only after every stack in its `apply_after` has been applied. This is not a layer: the stack it waits for can be anywhere in the run. Apply the stack it waits for first.

@@ -81,6 +81,15 @@ module Dirspace_config = struct
         tags = Terrat_tag_set.to_list t.tags;
         when_modified = t.when_modified;
       }
+
+  let stack_auto_apply t =
+    let module S = R.Stacks.Stack in
+    let module Rules = R.Stacks.Rules in
+    CCOption.get_or ~default:false t.stack_config.S.rules.Rules.auto_apply
+
+  let autoapply t =
+    let module Wm = R.When_modified in
+    t.when_modified.Wm.autoapply || stack_auto_apply t
 end
 
 (* Does [dependency] declare a [depends_on] that [dependent] answers?  The

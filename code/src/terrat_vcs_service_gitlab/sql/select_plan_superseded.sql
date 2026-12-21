@@ -6,6 +6,12 @@
 -- of the dirspace, thus the given plan is never used.  A newer job that has no work manifest yet
 -- covers nothing: abort_duplicate_work_manifests_for_context.sql aborts the older plan when that
 -- job makes its work manifests.
+--
+-- The newer job must be a non-drift plan.  [type] is the job type.  [kind] is the plan sub-kind, and
+-- only a drift plan writes it (Terrat_job_context.Job.Type_.Kind holds just [Drift], and the providers
+-- write it with [kind_to_json]).  Thus [kind is null] selects manual plans and autoplans, and
+-- excludes drift plans.  The auto/manual difference is [tag_query]: an autoplan leaves it null and a
+-- manual plan sets it.
 with
 cur as (
   select context_id, created_at from jobs where id = $job_id

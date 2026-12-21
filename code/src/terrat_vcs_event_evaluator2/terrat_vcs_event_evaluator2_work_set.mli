@@ -83,6 +83,41 @@ val make :
   all_matches:Terrat_change_match3.Dirspace_config.t list list ->
   t
 
+(** Whether one dirspace passes [apply_after] against [remaining], the run's unapplied dirspaces:
+    every stack it lists in [apply_after] has left the run. The answer must agree with {!make} under
+    [Op.Apply], so a decision to start an apply can not contradict the run. *)
+val apply_after_is_satisfied :
+  remaining:Terrat_change_match3.Dirspace_config.t list ->
+  Terrat_change_match3.Dirspace_config.t ->
+  bool
+
+(** The stacks of the [apply_after] of one dirspace that are still unapplied in [remaining]. Empty
+    means {!apply_after_is_satisfied}. The names are the ones the user wrote in the configuration,
+    so the answer can be shown to them. *)
+val unsatisfied_apply_after :
+  remaining:Terrat_change_match3.Dirspace_config.t list ->
+  Terrat_change_match3.Dirspace_config.t ->
+  string list
+
+(** Why an apply left out dirspaces the caller expected it to run. The two causes need two
+    sentences, and only one of them is about layers at all. *)
+type withholding =
+  | Apply_after_unsatisfied of (Terrat_dirspace.t * string list) list
+      (** The dirspace, and the [apply_after] stacks of it that are still unapplied. The caller must
+          not answer with a command: that command computes the same working set and refuses again.
+      *)
+  | In_a_later_layer of Terrat_dirspace.t list
+      (** [apply_after] does not hold it back. It waits for the layer it sits in. *)
+
+(** Split [withheld], the dirspaces an apply was expected to run, by the reason {!make} under
+    [Op.Apply] left them out. A dirspace that [apply_after] holds back answers
+    {!Apply_after_unsatisfied} even when it also sits in a later layer, because that is the reason
+    the user can act on. [Apply_after_unsatisfied] is never empty. *)
+val withholding :
+  remaining:Terrat_change_match3.Dirspace_config.t list ->
+  Terrat_change_match3.Dirspace_config.t list ->
+  withholding
+
 (** Whether a [depends_on] of a dirspace in [all_matches] holds an [outputs:] term. Only then can
     {!make} prune on outputs, thus a caller reads the outputs only when this is [true]. *)
 val uses_outputs : Terrat_change_match3.Dirspace_config.t list list -> bool
