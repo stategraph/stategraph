@@ -5449,7 +5449,7 @@ module Comment = struct
              "TAG_QUERY_DROPPED_DIRSPACES"
              (Tmpl.tag_query_dropped_dirspaces brand)
              kv
-    | Msg.Matches_in_later_layer dirspaces ->
+    | Msg.Matches_in_later_layer (dirspaces, next_step) ->
         let kv =
           `Assoc
             [
@@ -5459,6 +5459,11 @@ module Comment = struct
                      (fun { Terrat_dirspace.dir; workspace } ->
                        `Assoc [ ("dir", `String dir); ("workspace", `String workspace) ])
                      dirspaces) );
+              ( "apply_next",
+                `Bool
+                  (match next_step with
+                  | `Apply -> true
+                  | `Plan -> false) );
             ]
         in
         Abbs_fc.Result.ignore
@@ -5469,6 +5474,15 @@ module Comment = struct
              "MATCHES_IN_LATER_LAYER"
              (Tmpl.matches_in_later_layer brand)
              kv
+    | Msg.Apply_blocked_by_apply_after blocked ->
+        Abbs_fc.Result.ignore
+        @@ Gcm_api.apply_template_and_publish_jinja
+             ~request_id
+             client
+             pull_request
+             "APPLY_BLOCKED_BY_APPLY_AFTER"
+             (Tmpl.apply_blocked_by_apply_after brand)
+             (Msg.apply_blocked_by_apply_after_kv blocked)
     | Msg.Plan_already_planned dirspaces ->
         let module Pn = Terrat_vcs_provider2.Plan_noop in
         (* One reason string per row and the template pivots it into the reason text.  The match
@@ -8174,7 +8188,7 @@ module Job_context = struct
                       id))
               ids;
             ()
-        | Terrat_job_context.Job.State.Running -> Abb.Future.return (Ok ())
+        | Terrat_job_context.Job.State.Running -> Abbs_fc.return_ok ()
       in
       let open Abb.Future.Infix_monad in
       run

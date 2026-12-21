@@ -130,6 +130,7 @@ module Tmpl = struct
   let plan_all_changes_applied = read [%blob "tmpl/plan_all_changes_applied.tmpl"]
   let plan_already_planned = jinja [%blob "tmpl/plan_already_planned.tmpl"]
   let matches_in_later_layer = jinja [%blob "tmpl/matches_in_later_layer.tmpl"]
+  let apply_blocked_by_apply_after = jinja [%blob "tmpl/apply_blocked_by_apply_after.tmpl"]
   let tag_query_dropped_dirspaces = jinja [%blob "tmpl/tag_query_dropped_dirspaces.tmpl"]
   let base_branch_not_default_branch = read [%blob "tmpl/dest_branch_no_match.tmpl"]
   let auto_apply_running = read [%blob "tmpl/auto_apply_running.tmpl"]

@@ -38,7 +38,7 @@ let head_set layers =
    [apply_after] is still in the run.  The test is against the whole run and not
    against the layer, because the stack it waits for can be anywhere in the
    run. *)
-let apply_after_is_satisfied
+let unsatisfied_apply_after
     ~remaining
     {
       Dc.stack_config;
@@ -59,20 +59,29 @@ let apply_after_is_satisfied
   } =
     stack_config
   in
-  not
-    (CCList.exists
-       (fun {
-              Dc.stack_name;
-              dirspace = _;
-              file_pattern_matcher = _;
-              lock_branch_target = _;
-              stack_config = _;
-              stack_paths = _;
-              tags = _;
-              when_modified = _;
-            }
-          -> CCList.mem ~eq:CCString.equal stack_name apply_after)
-       remaining)
+  CCList.filter
+    (fun stack ->
+      CCList.exists (fun { Dc.stack_name; _ } -> CCString.equal stack_name stack) remaining)
+    apply_after
+
+let apply_after_is_satisfied ~remaining dc = CCList.is_empty (unsatisfied_apply_after ~remaining dc)
+
+type withholding =
+  | Apply_after_unsatisfied of (Terrat_dirspace.t * string list) list
+  | In_a_later_layer of Terrat_dirspace.t list
+
+(* [withheld] is what the caller expected to run and the working set of an
+   apply left out.  A dirspace that [apply_after] holds back is answered as
+   [Apply_after_unsatisfied] even when it sits in a later layer too, because
+   that is the reason the user can act on. *)
+let withholding ~remaining withheld =
+  match CCList.partition (fun dc -> not (apply_after_is_satisfied ~remaining dc)) withheld with
+  | [], later -> In_a_later_layer (dirspaces_of later)
+  | blocked, _ ->
+      Apply_after_unsatisfied
+        (CCList.map
+           (fun ({ Dc.dirspace; _ } as dc) -> (dirspace, unsatisfied_apply_after ~remaining dc))
+           blocked)
 
 let dirspace_uses_outputs
     {

@@ -563,6 +563,7 @@ module Msg = struct
   type ('account, 'db, 'pull_request, 'target, 'apply_requirements, 'config) t =
     | Access_control_denied of (string * access_control_denied)
     | Account_expired
+    | Apply_blocked_by_apply_after of (Terrat_dirspace.t * string list) list
     | Apply_no_matching_dirspaces of Terrat_tag_query.t
     | Apply_requirements_config_err of [ Terrat_tag_query_ast.err | `Invalid_query of string ]
     | Apply_requirements_validation_err
@@ -583,7 +584,10 @@ module Msg = struct
     | Index_complete of (bool * (string * int option * string) list)
     | Invalid_unlock_id of string
     | Maybe_stale_work_manifests of ('account, 'target) Terrat_work_manifest3.Existing.t list
-    | Matches_in_later_layer of Terrat_change.Dirspace.t list
+    (* Which command makes progress on the run now: [Plan] when the ready layer may still
+       need its plan (the plan task publishes this), [Apply] when the ready layer is already
+       planned and only needs to be applied (the apply arms publish this). *)
+    | Matches_in_later_layer of Terrat_change.Dirspace.t list * [ `Plan | `Apply ]
     | Mismatched_refs
     | Missing_plans of Missing_plan.t list
     (* The evaluator answers a comment that names a verb this system decodes but does
@@ -645,6 +649,24 @@ module Msg = struct
           match suggestion with
           | Some suggestion -> `String suggestion
           | None -> `Null );
+      ]
+
+  (* One payload for both services.  The blocking stacks are joined here, so the template holds no
+     separator and the two twins cannot drift apart on one. *)
+  let apply_blocked_by_apply_after_kv blocked =
+    `Assoc
+      [
+        ( "dirspaces",
+          `List
+            (CCList.map
+               (fun ({ Terrat_dirspace.dir; workspace }, waiting_on) ->
+                 `Assoc
+                   [
+                     ("dir", `String dir);
+                     ("workspace", `String workspace);
+                     ("waiting_on", `String (CCString.concat ", " waiting_on));
+                   ])
+               blocked) );
       ]
 end
 

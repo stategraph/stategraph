@@ -131,21 +131,24 @@ let test_tag_query_dropped_dirspaces =
         ~haystack:(render Terrat_brand.Terrateam)
         ~needle:"terrateam apply dir:a or dir:b or dir:c")
 
+let matches_in_later_layer_kv ~apply_next =
+  `Assoc
+    [
+      ( "dirspaces",
+        `List
+          [
+            `Assoc [ ("dir", `String "tql/app"); ("workspace", `String "default") ];
+            `Assoc [ ("dir", `String "tql/web"); ("workspace", `String "prod") ];
+          ] );
+      ("apply_next", `Bool apply_next);
+    ]
+
+(* The advice names the command that makes progress: the apply arms send [apply_next]
+   and point at [apply], the plan arm points at [plan].  The command word stays in the
+   template, so the brand rewrite reaches both branches. *)
 let test_matches_in_later_layer =
   Oth.test ~name:"Matches in later layer" (fun _ ->
-      let body =
-        render
-          Tmpl.matches_in_later_layer
-          (`Assoc
-             [
-               ( "dirspaces",
-                 `List
-                   [
-                     `Assoc [ ("dir", `String "tql/app"); ("workspace", `String "default") ];
-                     `Assoc [ ("dir", `String "tql/web"); ("workspace", `String "prod") ];
-                   ] );
-             ])
-      in
+      let body = render Tmpl.matches_in_later_layer (matches_in_later_layer_kv ~apply_next:false) in
       Oth.Assert.String.contains_all
         ~haystack:body
         ~needles:
@@ -154,7 +157,73 @@ let test_matches_in_later_layer =
             "| `tql/app` | `default` |";
             "| `tql/web` | `prod` |";
             "stategraph plan";
-          ])
+          ];
+      let body = render Tmpl.matches_in_later_layer (matches_in_later_layer_kv ~apply_next:true) in
+      Oth.Assert.String.contains_all
+        ~haystack:body
+        ~needles:[ "Waiting On An Earlier Layer"; "stategraph apply" ];
+      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"stategraph plan")
+
+let apply_blocked_by_apply_after_kv =
+  `Assoc
+    [
+      ( "dirspaces",
+        `List
+          [
+            `Assoc
+              [
+                ("dir", `String "tql/app");
+                ("workspace", `String "default");
+                ("waiting_on", `String "stack2");
+              ];
+            `Assoc
+              [
+                ("dir", `String "tql/web");
+                ("workspace", `String "prod");
+                ("waiting_on", `String "stack2, stack3");
+              ];
+          ] );
+    ]
+
+(* The advice names the blocking stack and no command.  The command the reader would otherwise
+   re-run computes the same working set, so it refuses again. *)
+let test_apply_blocked_by_apply_after =
+  Oth.test ~name:"Apply blocked by apply_after" (fun _ ->
+      let body = render Tmpl.apply_blocked_by_apply_after apply_blocked_by_apply_after_kv in
+      Oth.Assert.String.contains_all
+        ~haystack:body
+        ~needles:
+          [
+            "Waiting On Another Stack";
+            "| `tql/app` | `default` | `stack2` |";
+            "| `tql/web` | `prod` | `stack2, stack3` |";
+          ];
+      Oth.Assert.String.doesnt_contain ~haystack:body ~needle:"stategraph apply")
+
+(* The two template libraries are twins and nothing enforced it for these two messages, so the
+   GitLab case could drift behind the GitHub one in silence. *)
+let test_apply_templates_twin_parity =
+  Oth.test ~tags:[ "brand" ] ~name:"GitHub and GitLab apply refusal templates agree" (fun _ ->
+      let cases =
+        [
+          ( Tmpl.matches_in_later_layer,
+            Gitlab_tmpl.matches_in_later_layer,
+            matches_in_later_layer_kv ~apply_next:true );
+          ( Tmpl.apply_blocked_by_apply_after,
+            Gitlab_tmpl.apply_blocked_by_apply_after,
+            apply_blocked_by_apply_after_kv );
+        ]
+      in
+      CCList.iter
+        (fun (github, gitlab, kv) ->
+          CCList.iter
+            (fun brand ->
+              Oth.Assert.Eq.string
+                ~expected:(render_brand brand github kv)
+                ~actual:(render_brand brand gitlab kv))
+            [ Terrat_brand.Stategraph; Terrat_brand.Terrateam ])
+        cases;
+      ())
 
 (* Every [Operation_failed] template renders the request id, because it is the
    only handle support has on the failure. *)
@@ -2357,6 +2426,8 @@ let test =
       test_operation_failed_vcs_api_timeout_err;
       test_operation_failed_work_manifest_start_err;
       test_matches_in_later_layer;
+      test_apply_blocked_by_apply_after;
+      test_apply_templates_twin_parity;
       test_tag_query_dropped_dirspaces;
       test_apply_no_warning;
       test_apply_warning_with_suggestion;

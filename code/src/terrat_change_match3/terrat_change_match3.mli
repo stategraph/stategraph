@@ -55,6 +55,15 @@ module Dirspace_config : sig
     when_modified : Terrat_base_repo_config_v1.When_modified.t;
   }
   [@@deriving show, to_yojson]
+
+  (** Whether an autoapply applies this dirspace: [when_modified.autoapply], or the stack rule
+      [auto_apply]. The working set of an autoapply and the comment about an empty working set read
+      this answer, so they can not disagree about the dirspaces an autoapply covers. *)
+  val autoapply : t -> bool
+
+  (** Whether the stack rule [auto_apply] names this dirspace: this stack applies its plan as soon
+      as the plan succeeds, and it waits for no merge. *)
+  val stack_auto_apply : t -> bool
 end
 
 module Config : sig

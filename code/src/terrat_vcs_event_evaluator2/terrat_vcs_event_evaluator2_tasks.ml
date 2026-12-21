@@ -952,21 +952,8 @@ struct
                     plan_in_progress_matches;
                   }
             | T.Autoapply ->
-                let module V1 = Terrat_base_repo_config_v1 in
-                let module Tcm = Terrat_change_match3 in
-                let module Dc = Tcm.Dirspace_config in
-                let module S = V1.Stacks.Stack in
-                let module Oc = V1.Stacks.Rules in
-                let working_set_matches =
-                  CCList.filter
-                    (fun {
-                           Dc.stack_config = { S.rules = { Oc.auto_apply; _ }; _ };
-                           when_modified = { V1.When_modified.autoapply; _ };
-                           _;
-                         }
-                       -> autoapply || CCOption.get_or ~default:false auto_apply)
-                    working_set_matches
-                in
+                let module Dc = Terrat_change_match3.Dirspace_config in
+                let working_set_matches = CCList.filter Dc.autoapply working_set_matches in
                 Abbs_fc.return_ok
                   {
                     Keys.Matches.working_set_matches;
@@ -4095,15 +4082,21 @@ struct
 
     let run_next_layer =
       run ~name:"run_next_layer" (fun s { Bs.Fetcher.fetch } ->
-          let can_stack_auto_apply l =
-            let module V1 = Terrat_base_repo_config_v1 in
-            let module S = V1.Stacks in
-            let module Dc = Terrat_change_match3.Dirspace_config in
+          let module Dc = Terrat_change_match3.Dirspace_config in
+          let module Pr = Terrat_pull_request in
+          (* The two answers that run an autoapply do not start at the same time.  The stack rule
+             [auto_apply] applies a plan at once, and [when_modified.autoapply] waits for the
+             merge.  A run that completes the plan of an open pull request starts an autoapply for
+             its stack rules only: the close event that was refused for a pull request which then
+             reopened publishes the same derived marker, and only the merge may run that apply. *)
+          let can_stack_auto_apply ~merged ~remaining l =
             CCFun.tap (fun v ->
-                Logs.info (fun m -> m "%s : CAN_STACK_AUTO_APPLY : %B" (Builder.log_id s) v))
+                Logs.info (fun m ->
+                    m "%s : CAN_STACK_AUTO_APPLY : %B : merged=%B" (Builder.log_id s) v merged))
             @@ CCList.exists
-                 (fun { Dc.stack_config = { S.Stack.rules = { S.Rules.auto_apply; _ }; _ }; _ } ->
-                   CCOption.get_or ~default:false auto_apply)
+                 (fun dc ->
+                   (Dc.stack_auto_apply dc || (merged && Dc.autoapply dc))
+                   && Work_set.apply_after_is_satisfied ~remaining dc)
                  l
           in
           let module Wm = Terrat_work_manifest3 in
@@ -4345,37 +4338,54 @@ struct
                         else
                           match job with
                           | { Tjc.Job.type_ = Tjc.Job.Type_.Apply _; _ } -> Abbs_fc.return_ok ()
-                          | { Tjc.Job.type_ = Tjc.Job.Type_.(Plan _ | Autoplan); _ }
-                            when can_stack_auto_apply working_layer ->
-                              let { Tjc.Job.context; initiator; _ } = job in
-                              Builder.run_db s ~f:(fun db ->
-                                  S.Job_context.Job.create
-                                    ~request_id:(Builder.log_id s)
-                                    ~continuation_of:job.Tjc.Job.id
-                                    db
-                                    Tjc.Job.Type_.Autoapply
-                                    context
-                                    initiator)
-                              >>= fun job ->
-                              Logs.info (fun m ->
-                                  m
-                                    "%s : CREATE_JOB : new_job= %a"
-                                    (Builder.log_id s)
-                                    Uuidm.pp
-                                    job.Tjc.Job.id);
-                              let s' =
-                                s
-                                |> Builder.State.orig_store
-                                |> Keys.Key.add Keys.job job
-                                |> Keys.Key.add Keys.work_manifest_event None
-                                |> Builder.State.forward_store_value Keys.context s
-                                |> Tasks_base.forward_std_keys s
-                                |> CCFun.flip Builder.State.set_orig_store s
-                                |> Builder.State.set_log_id (Uuidm.to_string job.Tjc.Job.id)
-                              in
-                              Builder.eval s' Keys.run_apply
-                          | { Tjc.Job.type_ = Tjc.Job.Type_.(Plan _ | Autoplan); _ } ->
-                              Abbs_fc.return_ok ()
+                          | {
+                              Tjc.Job.type_ = Tjc.Job.Type_.(Plan _ | Autoplan);
+                              context;
+                              initiator;
+                              _;
+                            } as job ->
+                              (match context.Tjc.Context.scope with
+                                | Tjc.Context.Scope.Pull_request _ -> (
+                                    fetch Keys.pull_request
+                                    >>| fun pull_request ->
+                                    match S.Api.Pull_request.state pull_request with
+                                    | Pr.State.Merged _ -> true
+                                    | Pr.State.Open | Pr.State.Closed -> false)
+                                | Tjc.Context.Scope.Branch _ -> Abbs_fc.return_ok false)
+                              >>= fun merged ->
+                              if
+                                can_stack_auto_apply
+                                  ~merged
+                                  ~remaining:(CCList.flatten all_unapplied_matches)
+                                  working_layer
+                              then (
+                                Builder.run_db s ~f:(fun db ->
+                                    S.Job_context.Job.create
+                                      ~request_id:(Builder.log_id s)
+                                      ~continuation_of:job.Tjc.Job.id
+                                      db
+                                      Tjc.Job.Type_.Autoapply
+                                      context
+                                      initiator)
+                                >>= fun job ->
+                                Logs.info (fun m ->
+                                    m
+                                      "%s : CREATE_JOB : new_job= %a"
+                                      (Builder.log_id s)
+                                      Uuidm.pp
+                                      job.Tjc.Job.id);
+                                let s' =
+                                  s
+                                  |> Builder.State.orig_store
+                                  |> Keys.Key.add Keys.job job
+                                  |> Keys.Key.add Keys.work_manifest_event None
+                                  |> Builder.State.forward_store_value Keys.context s
+                                  |> Tasks_base.forward_std_keys s
+                                  |> CCFun.flip Builder.State.set_orig_store s
+                                  |> Builder.State.set_log_id (Uuidm.to_string job.Tjc.Job.id)
+                                in
+                                Builder.eval s' Keys.run_apply)
+                              else Abbs_fc.return_ok ()
                           | {
                            Tjc.Job.type_ =
                              Tjc.Job.Type_.(

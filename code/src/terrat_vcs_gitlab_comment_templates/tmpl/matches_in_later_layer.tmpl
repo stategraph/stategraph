@@ -12,6 +12,12 @@ A layered run plans and applies one layer at a time, so these run once the chang
 
 To work on what is ready now, comment:
 
+{% if apply_next %}
+```
+stategraph apply
+```
+{% else %}
 ```
 stategraph plan
 ```
+{% endif %}
