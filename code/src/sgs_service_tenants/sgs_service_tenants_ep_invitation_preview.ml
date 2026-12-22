@@ -23,12 +23,17 @@ let run _config storage token =
           Abb.Future.return (Common.respond_consume_err ctx `Not_found)
       | Ok (Some preview) ->
           let status =
-            match (preview.Inv.preview_state, preview.Inv.preview_expired) with
-            | Inv.State.Pending, true -> `Expired
-            | Inv.State.Pending, false -> `Pending
-            | Inv.State.Accepted, _ -> `Accepted
-            | Inv.State.Revoked, _ -> `Revoked
-            | Inv.State.Expired, _ -> `Expired
+            match
+              ( preview.Inv.preview_state,
+                preview.Inv.preview_expired,
+                preview.Inv.preview_tenant_closed )
+            with
+            | Inv.State.Pending, true, _ -> `Expired
+            | Inv.State.Pending, false, true -> `Tenant_closed
+            | Inv.State.Pending, false, false -> `Pending
+            | Inv.State.Accepted, _, _ -> `Accepted
+            | Inv.State.Revoked, _, _ -> `Revoked
+            | Inv.State.Expired, _, _ -> `Expired
           in
           let body =
             Yojson.Safe.to_string

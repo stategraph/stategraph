@@ -458,8 +458,10 @@ module Account = struct
           C.Arg.(value & opt_all string [] & info [ "group" ] ~doc)
       end
 
-      (* Replays exactly what the OAuth callback does at login: union every matching rule's grant
-         onto the user's baseline and persist it as the effective capabilities. *)
+      (* Replays what the OAuth callback does at login: union every matching rule's grant onto the
+         user's baseline and persist it as the effective capabilities. Groups given here cannot be
+         read again without the user, as after an OIDC sign-in without a refresh token: their grants
+         reach the user's browser sessions, not their API tokens. *)
       let run user_id groups () =
         let go () =
           let open Abb.Future.Infix_monad in
@@ -470,7 +472,7 @@ module Account = struct
               Sgs_caps_rules.list_alive db
               >>= fun rules ->
               let group_caps = Sgs_caps_rules.eval rules ~groups in
-              Sgs_user.recompute_login_capabilities ~group_caps db user_id
+              Sgs_user.recompute_login_capabilities ~group_caps ~groups_deadlines:None db user_id
               >>| fun effective ->
               Printf.printf "%s\n" (Yojson.Safe.to_string (Sg_caps_json.to_json effective));
               0)

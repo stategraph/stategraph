@@ -9,11 +9,15 @@
   brtl_ep
   cohttp
   containers
+  duration
   logs
   mql_sql
   oauth2_htp
   pgsql_io
   pgsql_pool
+  ptime
+  ptime.clock
+  sg_caps
   sg_caps_json
   sgs_api
   sgs_caps_rules

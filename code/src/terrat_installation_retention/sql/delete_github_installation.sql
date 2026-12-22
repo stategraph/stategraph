@@ -50,9 +50,19 @@ work_manifest_ids as (
     from work_manifests as wm
     inner join repos as r on r.core_id = wm.repo
 ),
+job_ids as (
+    select j.id
+    from jobs as j
+    where j.context_id = any(array(
+        select jc.id
+        from job_contexts as jc
+        where jc.repo = any(array(select r.core_id from repos as r))
+    ))
+),
 delete_work_manifest_comments as (
     delete from github_work_manifest_comments as t
     where t.repository = any(array(select r.id from repositories as r))
+        or t.work_manifest = any(array(select w.id from work_manifest_ids as w))
     returning 1
 ),
 delete_unified_comments as (
@@ -103,6 +113,7 @@ delete_flow_states as (
 delete_job_work_manifests as (
     delete from job_work_manifests as t
     where t.work_manifest = any(array(select w.id from work_manifest_ids as w))
+        or t.job_id = any(array(select j.id from job_ids as j))
     returning 1
 ),
 delete_drift_work_manifests as (
@@ -157,11 +168,7 @@ delete_pull_request_unlocks as (
 ),
 delete_jobs as (
     delete from jobs as t
-    where t.context_id = any(array(
-        select jc.id
-        from job_contexts as jc
-        where jc.repo = any(array(select r.core_id from repos as r))
-    ))
+    where t.id = any(array(select j.id from job_ids as j))
     returning 1
 ),
 delete_job_contexts as (

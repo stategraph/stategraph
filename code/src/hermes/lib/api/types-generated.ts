@@ -240,7 +240,7 @@ export interface paths {
         put?: never;
         /**
          * Accept an invitation
-         * @description Joins the signed-in user to the tenant named by the token. Requires only a valid session -- any authenticated user holding the token may accept -- and an admin invitation merges the admin grant into the user's capabilities. Idempotent for an existing member. 410 when the invitation has expired; 409 when it was revoked or already accepted; 404 when the token is unknown.
+         * @description Joins the signed-in user to the tenant named by the token. Requires only a valid session -- any authenticated user holding the token may accept -- and an admin invitation merges the admin grant into the user's capabilities. Idempotent for an existing member. 410 when the invitation has expired; 409 when it was revoked or already accepted, or when its tenant is closed (`TENANT_CLOSED`: the invitation stays pending and can be accepted once the tenant is reopened); 404 when the token is unknown.
          */
         post: operations["invitations/accept"];
         delete?: never;
@@ -1038,10 +1038,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Lists the tenant's active capability group rules (not soft-deleted). Requires admin of the tenant (403 capability-denied otherwise); an installation-wide admin qualifies for any tenant. Each rule maps an IdP-group condition to a capability grant that is unioned into a matching user's capabilities at login. */
+        /** @description Lists the tenant's active capability group rules (not soft-deleted). Requires admin of the tenant (403 capability-denied otherwise); an installation-wide admin qualifies for any tenant. Each rule maps an IdP-group condition to a capability grant that is unioned into a matching user's capabilities at each sign-in and each read of the user's groups. */
         get: operations["caps/list-group-rules"];
         put?: never;
-        /** @description Creates a capability group rule owned by the tenant, mapping an IdP-group `condition` to a capability `grant`. The caller must administer this tenant (an installation-wide admin administers every tenant, so qualifies). The rule's `grant` -- the capabilities it confers on matching users at login -- must be scoped to this tenant and no wider, whoever the caller is: installation-level capabilities (unscoped `admin`, `sudo`, access-token create/refresh) and grants naming another tenant or a state another tenant owns are rejected. The server assigns the id and creation time and records the calling admin as `created_by`. 400 when the condition is malformed or the grant is invalid; 422 when the grant reaches beyond this tenant. */
+        /** @description Creates a capability group rule owned by the tenant, mapping an IdP-group `condition` to a capability `grant`. The caller must administer this tenant (an installation-wide admin administers every tenant, so qualifies). The rule's `grant` -- the capabilities it confers on matching users -- must be scoped to this tenant and no wider, whoever the caller is: installation-level capabilities (unscoped `admin`, `sudo`, access-token create/refresh) and grants naming another tenant or a state another tenant owns are rejected. The server assigns the id and creation time and records the calling admin as `created_by`. 400 when the condition is malformed or the grant is invalid; 422 when the grant reaches beyond this tenant. */
         post: operations["caps/create-group-rule"];
         delete?: never;
         options?: never;
@@ -1056,12 +1056,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Reads one of the tenant's active capability group rules, with the grant it confers on matching users at login. Requires admin of the tenant (an installation-wide admin qualifies). 200 with the rule when an active rule owned by this tenant has this id; 404 when no such active rule exists here (unknown id, a rule owned by another tenant, or one soft-deleted). */
+        /** @description Reads one of the tenant's active capability group rules, with the grant it confers on matching users. Requires admin of the tenant (an installation-wide admin qualifies). 200 with the rule when an active rule owned by this tenant has this id; 404 when no such active rule exists here (unknown id, a rule owned by another tenant, or one soft-deleted). */
         get: operations["caps/get-group-rule"];
         put?: never;
         post?: never;
         /** @description Soft-deletes one of the tenant's capability group rules, keeping the row for audit. Requires admin of the tenant (an installation-wide admin qualifies). 200 when an active rule owned by this tenant was deleted; 404 when no such active rule exists here (unknown id, a rule owned by another tenant, or one already deleted). Idempotent: a second delete returns 404 but the rule stays deleted. */
         delete: operations["caps/delete-group-rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/caps/group-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reads the tenant's groups lifetime, how long its rules' group grants hold after the identity provider last confirmed a user's groups, and its groups grace, how much longer they hold while the provider does not answer (a user gets the shortest of each among the tenants granting them). Requires admin of the tenant, or an installation admin; 404 for an unknown or closed tenant. */
+        get: operations["caps/get-group-settings"];
+        /** @description Sets the tenant's groups lifetime and grace, each null for the installation default; they apply at each user's next read of their groups. Requires admin of the tenant, or an installation admin; 400 for a lifetime outside 5 to 10080 minutes or a grace outside 0 to 168 hours; 404 for an unknown or closed tenant; 409 when the request changes a setting that STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES or STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS sets. */
+        put: operations["caps/set-group-settings"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2341,6 +2359,28 @@ export interface components {
         "caps-group-rule-list-response": {
             rules: components["schemas"]["caps-group-rule"][];
         };
+        /** @description A tenant's groups lifetime and grace. Both settings are required. A setting that the server's environment fixes for the tenant (`groups_ttl_configured` or `groups_grace_configured` in the response) cannot be changed: send the value the GET returns for it, which leaves it as it is. Any other value, null included, answers 409. */
+        "caps-group-settings-request": {
+            /** @description Hours, from 0 to 168; null for the installation default. */
+            groups_grace_hours: number | null;
+            /** @description Minutes, from 5 to 10080; null for the installation default. */
+            groups_ttl_minutes: number | null;
+        };
+        /** @description A tenant's groups lifetime and grace. */
+        "caps-group-settings-response": {
+            /** @description The installation default grace, in hours. */
+            default_groups_grace_hours: number;
+            /** @description The installation default lifetime, in minutes. */
+            default_groups_ttl_minutes: number;
+            /** @description Whether STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS sets the tenant's grace, which the API then cannot change. */
+            groups_grace_configured: boolean;
+            /** @description The tenant's grace, in hours: how long past their lifetime its rules' group grants hold while the identity provider does not answer. When absent or null, the tenant takes the installation default, given in `default_groups_grace_hours`. */
+            groups_grace_hours?: number | null;
+            /** @description Whether STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES sets the tenant's lifetime, which the API then cannot change. */
+            groups_ttl_configured: boolean;
+            /** @description The tenant's lifetime, in minutes. When absent or null, the tenant takes the installation default, given in `default_groups_ttl_minutes`. */
+            groups_ttl_minutes?: number | null;
+        };
         /** @description A tenant that its administrator closed. */
         "closed-tenant": {
             /** @description When the tenant was closed, as an RFC 3339 timestamp. */
@@ -2783,10 +2823,10 @@ export interface components {
              */
             role: "member" | "admin";
             /**
-             * @description `pending`, `accepted`, `revoked`, or `expired`. The accept page uses this to decide whether to offer the accept action or explain why it is unavailable.
+             * @description `pending`, `accepted`, `revoked`, `expired`, or `tenant_closed`: a pending invitation to a tenant that its administrator closed, which can be accepted again once the tenant is reopened. The accept page uses this to decide whether to offer the accept action or explain why it is unavailable.
              * @enum {string}
              */
-            status: "pending" | "accepted" | "revoked" | "expired";
+            status: "pending" | "accepted" | "revoked" | "expired" | "tenant_closed";
             /** @description Name of the tenant the invitation grants access to. */
             tenant_name: string;
         };
@@ -7626,6 +7666,108 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    "caps/get-group-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["caps-group-settings-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "caps/set-group-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["caps-group-settings-request"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["caps-group-settings-response"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
             };
         };
     };

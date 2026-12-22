@@ -10,4 +10,7 @@ type t = {
       (** The URL of the user's picture, when the provider reports one: Google's [picture] claim or
           GitHub's avatar. *)
   access_token : string;
+  refresh_token : string option;
+      (** The refresh token of an OIDC sign-in that asked for [offline_access], when the provider
+          issued one. *)
 }

@@ -802,6 +802,14 @@ let migrations =
       );
       ( "add-gitlab-comment-tracking",
         run_sql [%blob "./migrations/2026-07-21-add-gitlab-comment-tracking.sql"] );
+      ( "add-oauth2-group-renewal",
+        run_sql [%blob "./migrations/2026-12-09-add-oauth2-group-renewal.sql"] );
+      ( "add-tenant-retention-indexes",
+        run_sql ~mode:`Async [%blob "./migrations/2026-12-09-add-tenant-retention-indexes.sql"] );
+      ( "add-gitlab-work-manifest-comment-work-manifest-index",
+        run_sql
+          [%blob "./migrations/2026-12-22-add-gitlab-work-manifest-comment-work-manifest-index.sql"]
+      );
     ]
 
 let names = CCList.map fst migrations

@@ -2958,7 +2958,11 @@ CREATE TABLE public.tenants (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
-    ended_at timestamp with time zone
+    ended_at timestamp with time zone,
+    groups_ttl_minutes integer,
+    groups_grace_hours integer,
+    CONSTRAINT tenants_groups_grace_hours_check CHECK (((groups_grace_hours >= 0) AND (groups_grace_hours <= 168))),
+    CONSTRAINT tenants_groups_ttl_minutes_check CHECK (((groups_ttl_minutes >= 5) AND (groups_ttl_minutes <= 10080)))
 );
 
 
@@ -3275,6 +3279,19 @@ CREATE TABLE public.transactions (
 
 
 --
+-- Name: user_oauth2_credentials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_oauth2_credentials (
+    user_id uuid NOT NULL,
+    auth_config_hash text NOT NULL,
+    credential text NOT NULL,
+    next_attempt_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: user_states; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3320,6 +3337,8 @@ CREATE TABLE public.users (
     base_capabilities jsonb,
     capability_trie jsonb NOT NULL,
     base_capability_trie jsonb NOT NULL,
+    groups_renew_at timestamp with time zone,
+    groups_valid_until timestamp with time zone,
     CONSTRAINT users_auth_method_check CHECK (((type <> 'user'::text) OR ((type = 'user'::text) AND ((auth_origin IS NULL) OR (password_hash IS NULL)))))
 );
 
@@ -4536,6 +4555,14 @@ ALTER TABLE ONLY public.transactions
 
 
 --
+-- Name: user_oauth2_credentials user_oauth2_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_oauth2_credentials
+    ADD CONSTRAINT user_oauth2_credentials_pkey PRIMARY KEY (user_id);
+
+
+--
 -- Name: user_states user_states_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4742,6 +4769,13 @@ CREATE INDEX gitlab_work_manifest_comment_idx ON orchestration.gitlab_work_manif
 
 
 --
+-- Name: gitlab_work_manifest_comments_work_manifest_idx; Type: INDEX; Schema: orchestration; Owner: -
+--
+
+CREATE INDEX gitlab_work_manifest_comments_work_manifest_idx ON orchestration.gitlab_work_manifest_comments USING btree (work_manifest, dir, workspace);
+
+
+--
 -- Name: installation_deletions_deleted_at_idx; Type: INDEX; Schema: orchestration; Owner: -
 --
 
@@ -4945,6 +4979,13 @@ CREATE INDEX caps_group_rules_alive_idx ON public.caps_group_rules USING btree (
 
 
 --
+-- Name: caps_group_rules_created_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX caps_group_rules_created_by_idx ON public.caps_group_rules USING btree (created_by);
+
+
+--
 -- Name: caps_group_rules_tenant_alive_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4956,6 +4997,13 @@ CREATE INDEX caps_group_rules_tenant_alive_idx ON public.caps_group_rules USING 
 --
 
 CREATE INDEX cost_snapshots_state_kind_calculated_at_idx ON public.cost_snapshots USING btree (state_id, kind, calculated_at DESC);
+
+
+--
+-- Name: cost_snapshots_tenant_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cost_snapshots_tenant_id_idx ON public.cost_snapshots USING btree (tenant_id);
 
 
 --
@@ -5012,6 +5060,13 @@ CREATE INDEX filepath_refs_state_id_file_id_idx ON public.filepath_refs USING bt
 --
 
 CREATE INDEX filepath_refs_state_id_idx ON public.filepath_refs USING btree (state_id, id);
+
+
+--
+-- Name: filepath_refs_state_id_root_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX filepath_refs_state_id_root_id_idx ON public.filepath_refs USING btree (state_id, root_id) WHERE (root_id IS NOT NULL);
 
 
 --
@@ -5099,6 +5154,13 @@ CREATE UNIQUE INDEX hcl_refs_uniq_with_ref_state_idx ON public.hcl_refs USING bt
 
 
 --
+-- Name: hcl_remote_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX hcl_remote_state_id_idx ON public.hcl USING btree (remote_state_id) WHERE (remote_state_id IS NOT NULL);
+
+
+--
 -- Name: hcl_state_address_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5124,6 +5186,13 @@ CREATE INDEX hcl_state_id_module_address_module_source_idx ON public.hcl USING b
 --
 
 CREATE INDEX hcl_tainted_body_idx ON public.hcl_tainted USING btree (state_id, body_source, body_version, body_id) WHERE (body_source IS NOT NULL);
+
+
+--
+-- Name: hcl_tainted_state_id_root_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX hcl_tainted_state_id_root_id_idx ON public.hcl_tainted USING btree (state_id, root_id) WHERE (root_id IS NOT NULL);
 
 
 --
@@ -5155,10 +5224,52 @@ CREATE INDEX outputs_state_id_module_idx ON public.outputs USING btree (state_id
 
 
 --
+-- Name: resource_cloud_ids_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX resource_cloud_ids_state_id_idx ON public.resource_cloud_ids USING btree (state_id);
+
+
+--
 -- Name: resources_state_id_fq_address_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX resources_state_id_fq_address_idx ON public.resources USING btree (state_id, fq_address);
+
+
+--
+-- Name: resources_state_id_provider_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX resources_state_id_provider_idx ON public.resources USING btree (state_id, provider);
+
+
+--
+-- Name: revision_hashes_tx_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX revision_hashes_tx_id_idx ON public.revision_hashes USING btree (tx_id);
+
+
+--
+-- Name: revision_hashes_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX revision_hashes_user_id_idx ON public.revision_hashes USING btree (user_id);
+
+
+--
+-- Name: revision_tx_hashes_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX revision_tx_hashes_state_id_idx ON public.revision_tx_hashes USING btree (state_id);
+
+
+--
+-- Name: revision_tx_hashes_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX revision_tx_hashes_user_id_idx ON public.revision_tx_hashes USING btree (user_id);
 
 
 --
@@ -5225,10 +5336,24 @@ CREATE INDEX security_scans_state_kind_scanned_at_idx ON public.security_scans U
 
 
 --
+-- Name: security_scans_tenant_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX security_scans_tenant_id_idx ON public.security_scans USING btree (tenant_id);
+
+
+--
 -- Name: security_scans_tx_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX security_scans_tx_id_idx ON public.security_scans USING btree (tx_id) WHERE (tx_id IS NOT NULL);
+
+
+--
+-- Name: states_deleted_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX states_deleted_by_idx ON public.states USING btree (deleted_by) WHERE (deleted_by IS NOT NULL);
 
 
 --
@@ -5253,10 +5378,24 @@ CREATE INDEX tenant_deletions_due_idx ON public.tenant_deletions USING btree (de
 
 
 --
+-- Name: tenant_invitations_accepted_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX tenant_invitations_accepted_by_idx ON public.tenant_invitations USING btree (accepted_by) WHERE (accepted_by IS NOT NULL);
+
+
+--
 -- Name: tenant_invitations_invited_by_created_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX tenant_invitations_invited_by_created_idx ON public.tenant_invitations USING btree (invited_by, created_at DESC);
+
+
+--
+-- Name: tenant_invitations_revoked_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX tenant_invitations_revoked_by_idx ON public.tenant_invitations USING btree (revoked_by) WHERE (revoked_by IS NOT NULL);
 
 
 --
@@ -5306,6 +5445,20 @@ CREATE INDEX tf_module_hcl_refs_state_body_ref_idx ON public.tf_module_hcl_refs 
 --
 
 CREATE UNIQUE INDEX tf_module_hcl_refs_uniq_idx ON public.tf_module_hcl_refs USING btree (state_id, source, version, id, ref, attr_path, from_depends_on, ref_state_id) NULLS NOT DISTINCT;
+
+
+--
+-- Name: tf_module_revision_tx_hashes_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX tf_module_revision_tx_hashes_state_id_idx ON public.tf_module_revision_tx_hashes USING btree (state_id);
+
+
+--
+-- Name: tf_module_revision_tx_node_hashes_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX tf_module_revision_tx_node_hashes_state_id_idx ON public.tf_module_revision_tx_node_hashes USING btree (state_id);
 
 
 --
@@ -5393,6 +5546,13 @@ CREATE UNIQUE INDEX transaction_logs_resource_unique_idx ON public.transaction_l
 
 
 --
+-- Name: transaction_logs_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transaction_logs_state_id_idx ON public.transaction_logs USING btree (state_id);
+
+
+--
 -- Name: transaction_logs_state_metadata_unique_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5421,10 +5581,24 @@ CREATE INDEX transaction_logs_tx_id_action_object_type_idx ON public.transaction
 
 
 --
+-- Name: transaction_logs_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transaction_logs_user_id_idx ON public.transaction_logs USING btree (user_id);
+
+
+--
 -- Name: transaction_subgraph_nodes_state_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX transaction_subgraph_nodes_state_id_idx ON public.transaction_subgraph_nodes USING btree (state_id);
+
+
+--
+-- Name: transaction_subgraphs_state_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transaction_subgraphs_state_id_idx ON public.transaction_subgraphs USING btree (state_id);
 
 
 --
@@ -5439,6 +5613,27 @@ CREATE INDEX transaction_subgraphs_tx_id_id_idx ON public.transaction_subgraphs 
 --
 
 CREATE INDEX transaction_subgraphs_tx_id_idx ON public.transaction_subgraphs USING btree (tx_id);
+
+
+--
+-- Name: transactions_apply_task_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transactions_apply_task_id_idx ON public.transactions USING btree (apply_task_id) WHERE (apply_task_id IS NOT NULL);
+
+
+--
+-- Name: transactions_completed_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transactions_completed_by_idx ON public.transactions USING btree (completed_by) WHERE (completed_by IS NOT NULL);
+
+
+--
+-- Name: transactions_created_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transactions_created_by_idx ON public.transactions USING btree (created_by);
 
 
 --
@@ -6814,6 +7009,14 @@ ALTER TABLE ONLY public.transactions
 
 ALTER TABLE ONLY public.transactions
     ADD CONSTRAINT transactions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: user_oauth2_credentials user_oauth2_credentials_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_oauth2_credentials
+    ADD CONSTRAINT user_oauth2_credentials_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --

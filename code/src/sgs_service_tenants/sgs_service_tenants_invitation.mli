@@ -52,6 +52,7 @@ type consume_err =
   | `Expired
   | `Revoked
   | `Already_accepted
+  | `Tenant_closed
   | Pgsql_io.err
   ]
 [@@deriving show]
@@ -130,6 +131,7 @@ type preview = {
   preview_expires_at : string;
   preview_expired : bool;
   preview_inviter_name : string;
+  preview_tenant_closed : bool;
 }
 
 (** [create ~ttl_hours ~email ~role ~invited_by ~tenant_id db] creates a pending invitation and
@@ -155,7 +157,10 @@ val create :
 
     A single UPDATE guarded on state and expiry, so two concurrent accepts of the same token
     serialise on the row lock and exactly one wins. Run inside a transaction together with the
-    membership insert and, for [Role.Admin], the capability grant. *)
+    membership insert and, for [Role.Admin], the capability grant.
+
+    [`Tenant_closed]: the invitation is pending, but its tenant is closed. The invitation stays
+    pending, and its accept works again once the tenant is reopened. *)
 val consume :
   token:string -> user_id:Uuidm.t -> Pgsql_io.t -> (accepted, [> consume_err ]) result Abb.Future.t
 

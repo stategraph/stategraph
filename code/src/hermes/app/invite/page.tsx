@@ -94,6 +94,8 @@ function InviteContent() {
     accepted: 'This invitation has already been used. If that was you, just sign in.',
     revoked: 'This invitation was revoked. Ask the person who invited you for a new one.',
     expired: 'This invitation has expired. Ask the person who invited you to reissue it.',
+    tenant_closed:
+      'This tenant is closed. Ask one of its administrators to reopen it, then use this link again.',
   };
 
   return (

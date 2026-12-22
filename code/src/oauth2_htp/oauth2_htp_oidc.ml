@@ -22,6 +22,7 @@ type err =
   | `Invalid_discovery of string
   | `Missing_claim of string
   | `Invalid_claim of string
+  | `Groups_claim_missing_err of string
   ]
 [@@deriving show]
 
@@ -76,6 +77,7 @@ module Token_response = struct
   type t = {
     id_token : string option; [@default None]
     access_token : string option; [@default None]
+    refresh_token : string option; [@default None]
   }
   [@@deriving of_yojson { strict = false }]
 end
@@ -248,10 +250,8 @@ let profile_claims ~access_token t claims =
         userinfo_url
   | Some _, false | None, (true | false) -> Abb.Future.return (Ok (`Assoc []))
 
-let session_of_claims ~access_token t claims =
-  let open Abbs_fc.Infix_result_monad in
-  profile_claims ~access_token t claims
-  >>? fun profile ->
+(* The session from the ID token's [claims] and the userinfo [profile], the profile winning. *)
+let session_of_profile ~access_token ~profile t claims =
   let open CCResult.Infix in
   let claim name = CCOption.or_ ~else_:(present name profile) (present name claims) in
   (match claim "sub" with
@@ -281,19 +281,27 @@ let session_of_claims ~access_token t claims =
     | None -> Ok []
     | Some groups -> CCOption.to_result (`Invalid_claim t.groups_claim) (strings groups))
   >|= fun groups ->
-  { Oauth2_htp_session.user; email; groups = Some groups; avatar_url = None; access_token }
+  let groups = Some groups in
+  let avatar_url = None in
+  let refresh_token = None in
+  { Oauth2_htp_session.user; email; groups; avatar_url; access_token; refresh_token }
 
-(* The client authenticates with HTTP Basic, and on any failure, again with its credentials in the
-   form. *)
-let redeem_code ~redirect_uri ~code t =
+let session_of_claims ~access_token t claims =
+  let open Abbs_fc.Infix_result_monad in
+  profile_claims ~access_token t claims
+  >>? fun profile -> session_of_profile ~access_token ~profile t claims
+
+(* The [error] of a token endpoint's error body, such as [invalid_grant]. *)
+let token_error body =
+  let open CCOption.Infix in
+  CCResult.to_opt (Json.of_string body) >>= Json.member "error" >>= Json.string
+
+let is_token_error error body = CCOption.exists (CCString.equal error) (token_error body)
+
+(* The client authenticates with HTTP Basic and, when [retry] accepts the failure, again with its
+   credentials in the form. *)
+let token_request ~retry t params =
   let open Abb.Future.Infix_monad in
-  let params =
-    [
-      ("grant_type", [ "authorization_code" ]);
-      ("code", [ code ]);
-      ("redirect_uri", [ redirect_uri ]);
-    ]
-  in
   let basic =
     Base64.encode_string
       (Form_urlencode.encode t.client_id ^ ":" ^ Form_urlencode.encode t.client_secret)
@@ -306,6 +314,7 @@ let redeem_code ~redirect_uri ~code t =
   Oauth2_htp_requests.post_form ~headers:[ ("Authorization", "Basic " ^ basic) ] t.token_url params
   >>= function
   | Ok json when has_access_token json -> Abb.Future.return (Ok json)
+  | failure when not (retry failure) -> Abb.Future.return failure
   | Ok _ | Error _ ->
       Logs.debug (fun m -> m "Token request with HTTP Basic failed, retrying with form credentials");
       Oauth2_htp_requests.post_form
@@ -317,14 +326,34 @@ let redeem_code ~redirect_uri ~code t =
               | k, v -> Some (k, [ v ]))
             [ ("client_id", t.client_id); ("client_secret", t.client_secret) ])
 
+(* A code is redeemed once, so any failure may be retried. *)
+let redeem_code ~redirect_uri ~code t =
+  token_request
+    ~retry:(fun _ -> true)
+    t
+    [
+      ("grant_type", [ "authorization_code" ]);
+      ("code", [ code ]);
+      ("redirect_uri", [ redirect_uri ]);
+    ]
+
+(* A refresh token may already be spent by a request that failed after the provider rotated it, so
+   it is sent again only when the provider refused the client's authentication. *)
+let client_refused = function
+  | Error (`Unexpected_status (401, _)) -> true
+  | Error (`Unexpected_status (_, body)) -> is_token_error "invalid_client" body
+  | Ok _ | Error (`Closed_err | `Cancelled_err | `Curl_err _ | `Body_limit_err | `Json_err _) ->
+      false
+
+let non_empty = CCOption.filter Sln_string.is_non_empty
+
 let redeem ~now ~redirect_uri ~code t =
   let open Abbs_fc.Infix_result_monad in
   redeem_code ~redirect_uri ~code t
   >>= fun json ->
   match Token_response.of_yojson json with
   | Error msg -> Abb.Future.return (Error (`Json_err msg))
-  | Ok { Token_response.id_token; access_token } -> (
-      let non_empty = CCOption.filter Sln_string.is_non_empty in
+  | Ok { Token_response.id_token; access_token; refresh_token } -> (
       match (non_empty id_token, non_empty access_token) with
       | None, (Some _ | None) -> Abb.Future.return (Error `Missing_id_token)
       | Some _, None -> Abb.Future.return (Error `Missing_access_token)
@@ -332,4 +361,78 @@ let redeem ~now ~redirect_uri ~code t =
           match Jwt.of_token id_token with
           | None -> Abb.Future.return (Error `Malformed_token)
           | Some id_token ->
-              verify ~now t id_token >>= fun claims -> session_of_claims ~access_token t claims))
+              verify ~now t id_token
+              >>= fun claims ->
+              session_of_claims ~access_token t claims
+              >>| fun session ->
+              { session with Oauth2_htp_session.refresh_token = non_empty refresh_token }))
+
+let renewal_credential _t session =
+  CCOption.map Oauth2_htp_secret.plain session.Oauth2_htp_session.refresh_token
+
+(* The claims of a refresh come from its ID token and userinfo, or from userinfo alone: a refresh need
+   not issue an ID token. *)
+let refreshed_groups ~now ~user ~access_token ~id_token ~rotated t =
+  let open Abbs_fc.Infix_result_monad in
+  (match CCOption.map Jwt.of_token id_token with
+    | None -> Abbs_fc.return_ok (`Assoc [])
+    | Some (Some id_token) -> verify ~now t id_token
+    | Some None -> Abbs_fc.return_err `Malformed_token)
+  >>= fun claims ->
+  profile_claims ~access_token t claims
+  >>= fun profile ->
+  Abb.Future.return (session_of_profile ~access_token ~profile t claims)
+  >>= fun session ->
+  (* At a sign-in, an absent groups claim means no group. At a refresh it would remove every group
+     grant, so it is an error. *)
+  match (present t.groups_claim profile, present t.groups_claim claims) with
+  | Some _, (Some _ | None) | None, Some _ -> (
+      match Oauth2_htp_subject.(equal (of_string session.Oauth2_htp_session.user) user) with
+      | true ->
+          Abbs_fc.return_ok
+            (Oauth2_htp_renewed.Groups
+               {
+                 groups = CCOption.get_or ~default:[] session.Oauth2_htp_session.groups;
+                 credential = CCOption.map Oauth2_htp_secret.plain rotated;
+               })
+      | false ->
+          Logs.warn (fun m ->
+              m
+                "The refresh token of %a answered for another user, %s"
+                Oauth2_htp_subject.pp
+                user
+                session.Oauth2_htp_session.user);
+          Abbs_fc.return_ok Oauth2_htp_renewed.Refused)
+  | None, None -> Abbs_fc.return_err (`Groups_claim_missing_err t.groups_claim)
+
+let renew_groups ~now ~user ~credential t =
+  let open Abb.Future.Infix_monad in
+  let now = Ptime.to_float_s now in
+  let refresh_token = Oauth2_htp_secret.reveal credential in
+  token_request
+    ~retry:client_refused
+    t
+    [ ("grant_type", [ "refresh_token" ]); ("refresh_token", [ refresh_token ]) ]
+  >>= function
+  | Ok json -> (
+      match Token_response.of_yojson json with
+      | Ok { Token_response.id_token; access_token; refresh_token = rotated } -> (
+          match non_empty access_token with
+          | Some access_token ->
+              refreshed_groups
+                ~now
+                ~user
+                ~access_token
+                ~id_token:(non_empty id_token)
+                ~rotated:(non_empty rotated)
+                t
+          | None -> Abbs_fc.return_err `Missing_access_token)
+      | Error msg -> Abbs_fc.return_err (`Json_err msg))
+  | Error (`Unexpected_status (_, body)) when is_token_error "invalid_grant" body ->
+      Logs.info (fun m ->
+          m
+            {|The provider refused the refresh token of %a: the user signed out or was deactivated, or the token expired|}
+            Oauth2_htp_subject.pp
+            user);
+      Abbs_fc.return_ok Oauth2_htp_renewed.Refused
+  | Error err -> Abbs_fc.return_err (err : Oauth2_htp_requests.err :> [> Oauth2_htp_requests.err ])

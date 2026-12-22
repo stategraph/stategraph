@@ -33,3 +33,22 @@ let to_api
     condition;
     grant = Sg_caps_json.to_wire grant;
   }
+
+let group_settings_to_api config { Sgs_tenant.ttl_minutes; grace_hours } =
+  let value ~to_count { Sgs_tenant.configured; stored } =
+    match configured with
+    | Some duration -> (Some (to_count duration), true)
+    | None -> (stored, false)
+  in
+  let groups_ttl_minutes, groups_ttl_configured = value ~to_count:Duration.to_min ttl_minutes in
+  let groups_grace_hours, groups_grace_configured = value ~to_count:Duration.to_hour grace_hours in
+  {
+    Sgs_api_components_caps_group_settings_response.groups_ttl_configured;
+    groups_ttl_minutes;
+    default_groups_ttl_minutes =
+      Duration.to_min (Sgs_config.Tenant_durations.default (Sgs_config.groups_ttl config));
+    groups_grace_configured;
+    groups_grace_hours;
+    default_groups_grace_hours =
+      Duration.to_hour (Sgs_config.Tenant_durations.default (Sgs_config.groups_grace config));
+  }

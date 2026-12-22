@@ -1,20 +1,43 @@
 ---
 title: Group Rules
-description: Grant Stategraph plan, apply, and admin rights from identity provider groups at sign-in, with tenant-scoped group rules.
+description: Grant Stategraph plan, apply, and admin rights from identity provider groups, kept in step with the provider, with tenant-scoped group rules.
 order: 7
 ---
 
 
-Group rules grant capabilities to users from the groups that their identity provider reports at sign-in. A rule pairs a condition on group membership with a capability grant. Each rule belongs to one tenant, and grants capabilities only in that tenant.
+Group rules grant capabilities to users from the groups that their identity provider reports. A rule pairs a condition on group membership with a capability grant. Each rule belongs to one tenant, and grants capabilities only in that tenant.
 
 With a minimal [default capability](/docs/admin/access-control/access-tokens#default-capabilities-for-new-users) for new users, your identity provider controls access: a user's groups set what the user can plan, apply, or administer.
 
 ## How rules apply
 
-At each sign-in through an OAuth or OIDC provider that reports the user's groups, Stategraph recomputes the user's capabilities: the login session gets the result, and from then on the user's access tokens can do no more than it. The result is the union of:
+At each sign-in through an OAuth or OIDC provider that reports the user's groups, and at each read of the groups after it (see below), Stategraph recomputes the user's capabilities. The result reaches the user's browser sessions and access tokens at their next request, and an access token can do no more than it was created with. The result is the union of:
 
 - The user's baseline: the system-wide default, plus any rights granted to the user directly.
 - The grants of every rule whose condition matches the user's groups.
+
+A right that a rule grants comes back at the next read of the user's groups, even after a tenant admin removes it from the user. To take it away, remove the user from the group, or delete the rule.
+
+### When a change of groups takes effect
+
+When the provider gives Stategraph a way to read the user's groups again without the user, Stategraph keeps it, encrypted with `STATEGRAPH_OAUTH_COOKIE_SECRET`:
+
+| Provider | Reads the groups again with |
+|----------|-----------------------------|
+| GitHub | The user's token of the sign-in |
+| OIDC | The refresh token, which the provider issues when the sign-in requests `offline_access`. See [OIDC groups](/docs/admin/access-control/oidc#groups) |
+| Google, with a group lookup | The service account |
+
+The group grants of such a sign-in hold for the groups lifetime after Stategraph last read the groups. The first request of the user after that, from a browser session or an access token, waits while Stategraph reads the groups again and recomputes the capabilities, then gets the result. So a user removed from a group can use its grants at most one lifetime after their groups were last read, without a new sign-in, as long as the provider answers.
+
+- The groups lifetime is the shortest among the tenants whose rules grant the user something. A tenant admin sets the lifetime of their tenant with `stategraph caps group settings set-ttl-minutes`, from 5 minutes to a week; a tenant that sets none takes `STATEGRAPH_OAUTH_GROUPS_TTL_MINUTES` (60 by default). An operator can set the lifetimes of tenants in the server's configuration instead, with `STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES` (for example `Default=30`): these win, and tenant admins cannot change them. A new lifetime applies at each user's next read of their groups.
+- If the provider no longer vouches for the user, the group grants go at once. For example, the user left the GitHub organizations of `STATEGRAPH_OAUTH_GITHUB_ORG`, revoked the token, or the provider refuses the refresh token.
+- If the provider does not answer, the group grants hold for the groups grace past the lifetime, so that an outage of the provider does not take them away. A request waits at most 10 seconds for the read, which then finishes in the background. If the read fails, Stategraph waits 5 minutes before the next one. When the grace ends without an answer, the user keeps their baseline until a read or a sign-in succeeds.
+- The groups grace is the shortest among the tenants whose rules grant the user something. A tenant admin sets the grace of their tenant with `stategraph caps group settings set-grace-hours`, from 0 to 168 hours; a tenant that sets none takes `STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS` (24 by default). `STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS` sets the graces of tenants in the server's configuration, as `STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES` does the lifetimes. With a grace of 0, the group grants go at the end of the lifetime when the provider does not answer.
+- Groups are not stored. During the grace, the user keeps the group grants of the last read, so a rule deleted or changed meanwhile reaches them when the provider answers again or when the grace ends.
+- A new group, or a new rule, reaches the user at their next sign-in or at the next read of their groups.
+
+When the provider gives no such way, as with an OIDC sign-in that does not request `offline_access`, the group grants reach the user's browser sessions, which last at most 24 hours, and not their access tokens. Stategraph logs `OAUTH2_GROUPS_NOT_RENEWABLE` at such a sign-in.
 
 The admins of a tenant manage its rules, and an installation admin can manage the rules of any tenant. So every `stategraph capabilities group` command takes `--tenant` (or `STATEGRAPH_TENANT_ID`). `stategraph caps` is an alias for `stategraph capabilities`.
 
@@ -81,7 +104,7 @@ Delete a rule by id.
 stategraph capabilities group delete --tenant <tenant-id> <rule-id>
 ```
 
-The rule stops applying at each affected user's next sign-in. An unknown id, a rule of another tenant, or a rule already deleted returns `404`.
+The rule stops applying at the next read of each affected user's groups, or at their next sign-in when their groups cannot be read again. An unknown id, a rule of another tenant, or a rule already deleted returns `404`.
 
 ## Example: two teams, two states
 

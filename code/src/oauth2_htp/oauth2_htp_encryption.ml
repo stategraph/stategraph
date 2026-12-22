@@ -67,6 +67,35 @@ let decrypt ~secret ciphertext =
             (CCString.sub ciphertext block_size (CCString.length ciphertext - block_size)))
         (key_of_secret secret)
 
+(* AES-256-GCM under a key of its own: the HMAC of a fixed label under the secret, so the key that
+   seals never equals the key that encrypts the cookies. *)
+let seal_key secret =
+  Mirage_crypto.AES.GCM.of_secret
+    Digestif.SHA256.(
+      to_raw_string (hmac_string ~key:(secret_bytes secret) "stategraph sealed credential"))
+
+let gcm_nonce_size = 12
+
+let seal ~secret ~context plaintext =
+  let nonce = Mirage_crypto_rng.generate gcm_nonce_size in
+  b64_url_encode
+    (nonce
+    ^ Mirage_crypto.AES.GCM.authenticate_encrypt
+        ~key:(seal_key secret)
+        ~nonce
+        ~adata:context
+        plaintext)
+
+let unseal ~secret ~context sealed =
+  match b64_url_decode sealed with
+  | Ok raw when CCString.length raw >= gcm_nonce_size + Mirage_crypto.AES.GCM.tag_size ->
+      Mirage_crypto.AES.GCM.authenticate_decrypt
+        ~key:(seal_key secret)
+        ~nonce:(CCString.sub raw 0 gcm_nonce_size)
+        ~adata:context
+        (CCString.drop gcm_nonce_size raw)
+  | Ok _ | Error (`Msg _) -> None
+
 let nonce length = Mirage_crypto_rng.generate length
 let hash_nonce nonce = b64_raw_url_encode Digestif.SHA256.(to_raw_string (digest_string nonce))
 let check_nonce nonce hashed = Eqaf.equal (hash_nonce nonce) hashed

@@ -63,3 +63,22 @@ val redeem :
 
 (** Whether the session may sign in: with groups configured, only a member of one of them. *)
 val authorize : t -> Oauth2_htp_session.t -> bool
+
+(** The credential that reads again the groups of [session]'s user: their email, since the service
+    account reads the groups. [None] without a group lookup, which has no group to read. *)
+val renewal_credential :
+  t -> Oauth2_htp_session.t -> Oauth2_htp_secret.plain Oauth2_htp_secret.t option
+
+(** Read again the groups of the user whose email is [credential] with the service account, as
+    {!redeem} reads them at a sign-in, without the user. [Refused] when groups are configured and
+    the user is a member of none of them any more, so {!authorize} would refuse a sign-in. The email
+    is never replaced; [user] is not used.
+
+    Unlike at a sign-in, a membership that cannot be read is an [Error], not "not a member". Without
+    a group lookup, the user is in no group. *)
+val renew_groups :
+  now:Ptime.t ->
+  user:Oauth2_htp_subject.t ->
+  credential:Oauth2_htp_secret.plain Oauth2_htp_secret.t ->
+  t ->
+  (Oauth2_htp_secret.plain Oauth2_htp_renewed.t, [> err ]) result Abb.Future.t

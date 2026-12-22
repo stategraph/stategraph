@@ -44,6 +44,13 @@ let routes { config; storage } =
       ( `DELETE,
         Sgs_api_caps.Delete_group_rule.route ()
         --> with_tenant Sgs_service_caps_ep_group_rule_delete.run );
+      ( `GET,
+        Sgs_api_caps.Get_group_settings.route ()
+        --> with_tenant Sgs_service_caps_ep_group_settings_get.run );
+      ( `PUT,
+        Sgs_api_caps.Set_group_settings.route ()
+        /* Body.decode ~json:Sgs_api_components_caps_group_settings_request.of_yojson ()
+        --> with_tenant Sgs_service_caps_ep_group_settings_set.run );
     ]
 
 let wrap _ = CCFun.id

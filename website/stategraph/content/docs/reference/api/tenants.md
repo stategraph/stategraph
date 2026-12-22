@@ -189,7 +189,7 @@ Response: `204 No Content`
 GET /api/v1/invitations/preview?token={token}
 ```
 
-Needs no authentication. Returns the public details of an invitation for its accept page: `tenant_name`, `inviter_name`, `role`, `status`, `expires_at`, and the masked recipient address `invited_email_masked`. The answer is `404` for an unknown token, `410` when it expired, and `409` when it was revoked or already accepted.
+Needs no authentication. Returns the public details of an invitation for its accept page: `tenant_name`, `inviter_name`, `role`, `status`, `expires_at`, and the masked recipient address `invited_email_masked`. The answer is `404` for an unknown token, `410` when it expired, and `409` when it was revoked or already accepted. In Stategraph Cloud, `status` is `tenant_closed` while the tenant of the invitation is closed.
 
 ### Accept invitation
 
@@ -197,7 +197,7 @@ Needs no authentication. Returns the public details of an invitation for its acc
 POST /api/v1/invitations/accept
 ```
 
-Joins the signed-in user to the tenant that the token names. Requires only a valid session. Idempotent for an existing member.
+Joins the signed-in user to the tenant that the token names. Requires only a valid session. Idempotent for an existing member. In Stategraph Cloud, the answer is `409 TENANT_CLOSED` while the tenant is closed: the invitation stays pending, and its link works again once the tenant is reopened.
 
 Request body:
 

@@ -101,3 +101,48 @@ val oauth_callback :
 
 (** Cookies that expire the CSRF cookie, for a response that ends a sign-in. *)
 val clear_cookies : t -> Oauth2_htp_cookie.t list
+
+(** {2 Reading the groups again, without the user}
+
+    A sign-in can leave a credential with which the groups of its user can be read again later,
+    while the user is away, so that a change of groups at the provider reaches Stategraph before the
+    user signs in again. *)
+
+(** A secret, such as a {!renewal_credential}, plain or sealed: see {!Oauth2_htp_secret}. *)
+module Secret = Oauth2_htp_secret
+
+(** The provider's stable id for a user: see {!Oauth2_htp_subject}. *)
+module Subject = Oauth2_htp_subject
+
+(** The credential to read again the groups of [session]'s user, if the provider gave one:
+
+    - GitHub: the access token. A token of a GitHub OAuth App does not expire.
+    - OIDC: the refresh token, issued when the sign-in asked for [offline_access]; [None] without.
+    - Google with a group lookup: the email, since the service account reads the groups; [None]
+      without a group lookup, which has no group to read. *)
+val renewal_credential : t -> Oauth2_htp_session.t -> Secret.plain Secret.t option
+
+(** What a read of the groups answered: see {!Oauth2_htp_renewed}. {!renew_groups} answers a plain
+    replacement credential, which a caller seals before it stores it. *)
+module Renewed = Oauth2_htp_renewed
+
+(** Read again the groups of the user [user] (the session's [user] of their sign-in) with the
+    [credential] of {!renewal_credential}. An [Error] says nothing of the user's groups, for example
+    the provider did not answer. *)
+val renew_groups :
+  now:Ptime.t ->
+  user:Subject.t ->
+  credential:Secret.plain Secret.t ->
+  t ->
+  (Secret.plain Renewed.t, [> err ]) result Abb.Future.t
+
+(** [seal ~user_id t secret] encrypts and authenticates [secret], the secret of the user of
+    [user_id], with a key derived from the cookie secret.
+
+    The user id is the context of the seal: only {!unseal} with the same cookie secret and [user_id]
+    opens it, so a secret sealed for one user does not open for another. *)
+val seal : user_id:Uuidm.t -> t -> Secret.plain Secret.t -> Secret.sealed Secret.t
+
+(** The plain secret of [sealed], or [None] when the cookie secret or [user_id] differ from the
+    seal's, or the sealed text was changed. *)
+val unseal : user_id:Uuidm.t -> t -> Secret.sealed Secret.t -> Secret.plain Secret.t option

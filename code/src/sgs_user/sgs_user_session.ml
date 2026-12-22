@@ -156,10 +156,11 @@ module Session = struct
   let claim = "stategraph"
 
   (* Build a [stored] session by resolving its credential [ceiling] against the user's current
-     capabilities. [`Bounded caps] is the ceiling of an API access token (its stored capabilities)
-     or of a duration session (the capabilities in the JWT): the session gets what both [caps] and
-     the user allow. [`User] is a browser login session, which has no separate ceiling: it gets
-     exactly the user's capabilities.
+     capabilities. [`Api caps] is the ceiling of an API access token (its stored capabilities): the
+     session gets what both [caps] and the user's API token capabilities allow. [`Duration caps] is
+     the ceiling of a duration session (the capabilities in the JWT), which a session of the user
+     minted: the session gets what both [caps] and the user allow. [`User] is a browser login
+     session, which has no separate ceiling: it gets exactly the user's capabilities.
 
      The ceiling is resolved here, where the user is known, so that no capability set standing
      for more than the session may do is ever built. A revoked user capability is therefore removed
@@ -168,11 +169,11 @@ module Session = struct
     let open Abbs_fc.Infix_result_monad in
     Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
     >>| fun user ->
-    let user_capabilities = Sgs_user.capabilities user in
     let capabilities =
       match ceiling with
-      | `Bounded ceiling -> Sg_caps.inter ceiling user_capabilities
-      | `User -> user_capabilities
+      | `Api ceiling -> Sg_caps.inter ceiling (Sgs_user.api_token_capabilities user)
+      | `Duration ceiling -> Sg_caps.inter ceiling (Sgs_user.capabilities user)
+      | `User -> Sgs_user.capabilities user
     in
     { metadata; expiration; user_id; v = { user; capabilities } }
 
@@ -181,7 +182,7 @@ module Session = struct
      at its next request in both directions. *)
   let access_token_ceiling access_token =
     match Sgs_user_access_token.ceiling access_token with
-    | `Api capabilities -> `Bounded capabilities
+    | `Api capabilities -> `Api capabilities
     | `Login -> `User
 
   (* RSA first because that is what everything minted since the cutover uses.
@@ -222,7 +223,7 @@ module Session = struct
             ~metadata
             ~expiration:(Expiration.Duration { duration = Duration.of_f exp; capabilities = caps })
             ~user_id
-            ~ceiling:(`Bounded caps)
+            ~ceiling:(`Duration caps)
             db
       | None, Some access_token_id ->
           (* Access_token expiration: the access token row in the DB says what the session may
@@ -303,7 +304,7 @@ module Session = struct
     let open Abbs_fc.Infix_result_monad in
     let go =
       match t.expiration with
-      | Expiration.Duration { capabilities; _ } -> Abbs_fc.return_ok (`Bounded capabilities)
+      | Expiration.Duration { capabilities; _ } -> Abbs_fc.return_ok (`Duration capabilities)
       | Expiration.Access_token access_token_id ->
           Sgs_user_access_token.query access_token_id db >>| access_token_ceiling
     in
@@ -382,28 +383,42 @@ let key : Session.stored Session.t Brtl_mw_session.Value.t Hmap.key = Brtl_mw_se
 
 (* The session of a cookie or a bearer token. A token that stategraph did not sign, such as one of
    terrat's routes, carries no session: it is told apart before taking a connection, and without an
-   error. *)
-let load_session storage keys token =
+   error. When the user's groups are due to be read again, the connection is released while [renew_groups]
+   reads them, and the session is resolved once more against what it wrote. *)
+let session_of_token ~renew_groups storage keys token =
   let open Abb.Future.Infix_monad in
+  let pp_resolve_err fmt = function
+    | #Session.of_token_err as err -> Session.pp_of_token_err fmt err
+    | #Pgsql_pool.err as err -> Pgsql_pool.pp_err fmt err
+  in
+  let resolve payload =
+    Pgsql_pool.with_conn storage ~f:(fun db -> Session.of_payload ~token db payload)
+    >>| function
+    | Ok session -> Some session
+    | Error (`User_not_found_err _) -> None
+    | Error ((#Session.of_token_err | #Pgsql_pool.err) as err) ->
+        Logs.err (fun m -> m "%a" pp_resolve_err err);
+        None
+  in
   match Session.verify_token ~verifiers:(Session.verifiers keys) token with
   | Error (`Malformed_err | `Bad_signature_err) ->
       Logs.debug (fun m -> m "Not a stategraph token: no session");
       Abbs_fc.none
   | Ok payload -> (
-      Pgsql_pool.with_conn storage ~f:(fun db -> Session.of_payload ~token db payload)
+      resolve payload
       >>= function
-      | Ok session -> Abbs_fc.return_some session
-      | Error (`User_not_found_err _) -> Abbs_fc.none
-      | Error (#Session.of_token_err as err) ->
-          Logs.err (fun m -> m "%a" Session.pp_of_token_err err);
-          Abbs_fc.none
-      | Error (#Pgsql_pool.err as err) ->
-          Logs.err (fun m -> m "%a" Pgsql_pool.pp_err err);
-          Abbs_fc.none)
+      | Some session ->
+          let user = Session.user session in
+          if Sgs_user.groups_renewal_due user then
+            renew_groups (Sgs_user.id user)
+            >>= fun () ->
+            (* However groups' resolving went, resolve the session against the (possibly updated) user row *)
+            resolve payload
+          else Abbs_fc.return_some session
+      | None -> Abbs_fc.none)
 
 module Cookie = struct
   let cookie_name = "session"
-  let load = load_session
 
   let store _storage key id_opt session _ctx =
     match id_opt with
@@ -412,11 +427,10 @@ module Cookie = struct
 end
 
 module Bearer = struct
-  let load = load_session
   let store _storage _keys _ = raise (Failure "nyi")
 end
 
-let create ~secure_cookies storage =
+let create ~renew_groups ~secure_cookies storage =
   let open Abb.Future.Infix_monad in
   Pgsql_pool.with_conn storage ~f:(fun db -> Session.fetch_key db)
   >>= function
@@ -438,13 +452,13 @@ let create ~secure_cookies storage =
                 domain = None;
                 path = Some "/";
                 secure = secure_cookies;
-                load = Cookie.load storage keys;
+                load = session_of_token ~renew_groups storage keys;
                 store = Cookie.store storage keys;
               };
           bearer =
             Some
               {
-                Brtl_mw_session.Config.Bearer.load = Bearer.load storage keys;
+                Brtl_mw_session.Config.Bearer.load = session_of_token ~renew_groups storage keys;
                 store = Bearer.store storage keys;
               };
         }

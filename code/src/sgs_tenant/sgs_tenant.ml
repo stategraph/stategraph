@@ -259,6 +259,57 @@ module Sql = struct
       Ret.text
       /^ select_closed_by_user_id_sql
       /% Var.uuid "user_id")
+
+  let select_tenant_group_settings_sql =
+    Mql_sql.read [%blob "./sql/select_tenant_group_settings.sql"]
+
+  let select_tenant_group_settings () =
+    Pgsql_io.Typed_sql.(
+      sql
+      //
+      (* name *)
+      Ret.text
+      //
+      (* groups_ttl_minutes *)
+      Ret.(option integer)
+      //
+      (* groups_grace_hours *)
+      Ret.(option integer)
+      /^ select_tenant_group_settings_sql
+      /% Var.uuid "tenant_id")
+
+  let update_tenant_group_settings_sql =
+    Mql_sql.read [%blob "./sql/update_tenant_group_settings.sql"]
+
+  let update_tenant_group_settings () =
+    Pgsql_io.Typed_sql.(
+      sql
+      // Ret.uuid
+      /^ update_tenant_group_settings_sql
+      /% Var.(option (integer "groups_ttl_minutes"))
+      /% Var.(option (integer "groups_grace_hours"))
+      /% Var.uuid "tenant_id")
+
+  let select_group_settings_of_tenants_sql =
+    Mql_sql.read [%blob "./sql/select_group_settings_of_tenants.sql"]
+
+  let select_group_settings_of_tenants () =
+    Pgsql_io.Typed_sql.(
+      sql
+      //
+      (* id *)
+      Ret.uuid
+      //
+      (* name *)
+      Ret.text
+      //
+      (* groups_ttl_minutes *)
+      Ret.(option integer)
+      //
+      (* groups_grace_hours *)
+      Ret.(option integer)
+      /^ select_group_settings_of_tenants_sql
+      /% Var.(array (uuid "tenant_ids")))
 end
 
 let make ~id () = { id; v = () }
@@ -437,3 +488,90 @@ let rename ~name t db =
         (* The row is locked and confirmed present, so the only way the guarded update matches
            nothing is the name-collision clause. *)
         | [] -> Error `Name_conflict_err)
+
+type group_setting = {
+  configured : Duration.t option;
+  stored : int option;
+}
+
+type group_settings = {
+  ttl_minutes : group_setting;
+  grace_hours : group_setting;
+}
+
+let group_settings ~ttls ~graces t db =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    db
+    (Sql.select_tenant_group_settings ())
+    ~f:(fun name ttl_minutes grace_hours -> (name, ttl_minutes, grace_hours))
+    t.id
+  >>| function
+  | (name, ttl_minutes, grace_hours) :: _ ->
+      let setting durations stored =
+        {
+          configured = Sgs_config.Tenant_durations.of_tenant durations ~id:t.id ~name;
+          stored = CCOption.map Int32.to_int stored;
+        }
+      in
+      `Settings { ttl_minutes = setting ttls ttl_minutes; grace_hours = setting graces grace_hours }
+  | [] -> `Not_found
+
+let set_group_settings ~ttl_minutes ~grace_hours t db =
+  let open Abbs_fc.Infix_result_monad in
+  Pgsql_io.Prepared_stmt.fetch
+    db
+    (Sql.update_tenant_group_settings ())
+    ~f:CCFun.id
+    (CCOption.map Int32.of_int ttl_minutes)
+    (CCOption.map Int32.of_int grace_hours)
+    t.id
+  >>| function
+  | _ :: _ -> `Set
+  | [] -> `Not_found
+
+type group_durations = {
+  ttl : Duration.t;
+  grace : Duration.t;
+}
+
+let shortest = function
+  | [] -> None
+  | duration :: durations ->
+      Some
+        (CCList.fold_left
+           (fun shortest duration ->
+             if Duration.to_f duration < Duration.to_f shortest then duration else shortest)
+           duration
+           durations)
+
+(* Per tenant: the configuration, then the stored duration, then the default. *)
+let group_durations ~ttls ~graces ~tenant_ids db =
+  let open Abbs_fc.Infix_result_monad in
+  let duration ~id ~name ~of_count durations stored =
+    match Sgs_config.Tenant_durations.of_tenant durations ~id ~name with
+    | Some duration -> duration
+    | None ->
+        CCOption.map_or
+          ~default:(Sgs_config.Tenant_durations.default durations)
+          (fun count -> of_count (Int32.to_int count))
+          stored
+  in
+  Pgsql_io.Prepared_stmt.fetch
+    db
+    (Sql.select_group_settings_of_tenants ())
+    ~f:(fun id name ttl_minutes grace_hours ->
+      ( duration ~id ~name ~of_count:Duration.of_min ttls ttl_minutes,
+        duration ~id ~name ~of_count:Duration.of_hour graces grace_hours ))
+    (Sln_set.Uuidm.elements tenant_ids)
+  >>| fun durations ->
+  {
+    ttl =
+      CCOption.get_or
+        ~default:(Sgs_config.Tenant_durations.default ttls)
+        (shortest (CCList.map fst durations));
+    grace =
+      CCOption.get_or
+        ~default:(Sgs_config.Tenant_durations.default graces)
+        (shortest (CCList.map snd durations));
+  }

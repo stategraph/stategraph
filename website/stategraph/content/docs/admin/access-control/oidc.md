@@ -69,6 +69,14 @@ STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups
 
 Stategraph requests these scopes after `openid email profile`. Add a scope only if your provider defines it: some providers, Okta among them, refuse a sign-in that requests an unknown scope.
 
+With a refresh token, Stategraph reads the user's groups again at their first request after the groups lifetime, so a change of groups takes effect within that lifetime and reaches their access tokens too. Most providers issue a refresh token when the sign-in requests `offline_access`; some also need the refresh token grant enabled for the application, such as Okta and Auth0:
+
+```bash
+STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE="groups offline_access"
+```
+
+The provider must put the groups claim in the ID token of a refresh, or in the userinfo response. Without a refresh token, the group grants reach the user's browser sessions only, not their access tokens, and Stategraph logs `OAUTH2_GROUPS_NOT_RENEWABLE` at each sign-in. See [When a change of groups takes effect](/docs/admin/access-control/group-rules#when-a-change-of-groups-takes-effect).
+
 ## Provider-specific setup
 
 ### Okta
@@ -271,7 +279,8 @@ Check:
 
 1. Check that the ID token, or the userinfo response, has the `groups` claim. Stategraph does not read the access token. In Okta, set **Include in token type** of the claim to ID Token: Okta proposes Access Token, and **Token Preview** then shows `groups` on the **token** tab only.
 2. If the provider adds the claim only when sign-in requests a `groups` scope, set `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups`.
-3. Sign in again: Stategraph evaluates group rules at sign-in only.
+3. Sign in again: Stategraph evaluates group rules at sign-in, and again only at the reads of the groups that a refresh token allows.
+4. If a browser session gets the grant and an access token does not, the sign-in has no refresh token: request `offline_access`, as in [Groups](#groups).
 
 ### Session not persisting
 

@@ -82,7 +82,7 @@ Response:
 
 ## Capabilities
 
-These endpoints manage the default capabilities that each session starts with, and the tenant group rules that grant more at login. The `capabilities` object has the same shape as in `whoami`. See [Access tokens and capabilities](/docs/admin/access-control/access-tokens) for the CLI (`stategraph caps`).
+These endpoints manage the default capabilities that each session starts with, the tenant group rules that grant more from the user's identity provider groups, and how long those group grants hold. The `capabilities` object has the same shape as in `whoami`. See [Access tokens and capabilities](/docs/admin/access-control/access-tokens) for the CLI (`stategraph caps`).
 
 ### Default capabilities
 
@@ -107,7 +107,7 @@ Request and response:
 GET /api/v1/tenants/{tenant_id}/caps/group-rules
 ```
 
-Lists the active capability group rules of the tenant. Requires admin of the tenant (an installation-wide admin qualifies). Each rule maps an identity-provider group `condition` to a capability `grant`. At login, the grant is added (a union) to the capabilities of each matching user.
+Lists the active capability group rules of the tenant. Requires admin of the tenant (an installation-wide admin qualifies). Each rule maps an identity-provider group `condition` to a capability `grant`. At each sign-in and each read of the user's groups, the grant is added (a union) to the capabilities of each matching user.
 
 Response:
 
@@ -155,6 +155,39 @@ DELETE /api/v1/tenants/{tenant_id}/caps/group-rules/{id}
 Soft-deletes one of the rules of the tenant, and keeps the row for audit. The answer is `404` when this tenant has no such active rule.
 
 Response: `200 OK`
+
+### Group settings
+
+```text
+GET /api/v1/tenants/{tenant_id}/caps/group-settings
+PUT /api/v1/tenants/{tenant_id}/caps/group-settings
+```
+
+Reads or sets the groups lifetime and the groups grace of the tenant. The lifetime bounds how long the group grants of this tenant's rules hold after the identity provider last confirmed a user's groups. The grace is how much longer they hold while the provider does not answer. A user's lifetime is the shortest among the tenants whose rules grant them something, and so is their grace. A change applies at each user's next read of their groups: their next sign-in, or their first request after their current lifetime ends. See [When a change of groups takes effect](/docs/admin/access-control/group-rules#when-a-change-of-groups-takes-effect).
+
+Requires admin of the tenant (an installation-wide admin qualifies). The answer is `404` when the tenant is unknown or closed. `PUT` answers `409` with `GROUP_SETTINGS_CONFIGURED` when the request changes a setting that the server's configuration sets for the tenant (`STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES`, `STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS`). Send such a setting with the value that `GET` answers.
+
+Request body of `PUT`: `groups_ttl_minutes` is the lifetime in minutes, from `5` to `10080` (a week), and `groups_grace_hours` the grace in hours, from `0` to `168` (a week); `null` takes the installation default. `PUT` sets both. The answer is `400` with `INVALID_REQUEST_BODY` for a value outside these bounds.
+
+```json
+{
+  "groups_ttl_minutes": 15,
+  "groups_grace_hours": 4
+}
+```
+
+Response of both: `groups_ttl_minutes` and `groups_grace_hours` are the settings of the tenant, each absent when it takes the installation default. `default_groups_ttl_minutes` and `default_groups_grace_hours` are those defaults, `STATEGRAPH_OAUTH_GROUPS_TTL_MINUTES` and `STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS` on the server. `groups_ttl_configured` and `groups_grace_configured` are `true` when the server's configuration sets the setting.
+
+```json
+{
+  "groups_ttl_configured": false,
+  "groups_ttl_minutes": 15,
+  "default_groups_ttl_minutes": 60,
+  "groups_grace_configured": false,
+  "groups_grace_hours": 4,
+  "default_groups_grace_hours": 24
+}
+```
 
 ## Refresh tokens and access tokens
 

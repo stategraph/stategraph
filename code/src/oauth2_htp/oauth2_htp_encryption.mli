@@ -1,4 +1,5 @@
-(** The encryption the CSRF cookie uses: AES-CFB, and the signed cookie value format. *)
+(** The encryption the CSRF cookie uses (AES-CFB, and the signed cookie value format), and the
+    sealing of values stored at rest (AES-GCM). *)
 
 type err =
   [ `Invalid_key_size of int
@@ -14,6 +15,16 @@ val secret_bytes : string -> string
 val encrypt : secret:string -> string -> (string, [> err ]) result
 
 val decrypt : secret:string -> string -> (string, [> err ]) result
+
+(** [seal ~secret ~context plaintext] encrypts and authenticates [plaintext] and [context] under a
+    key derived from [secret], with AES-256-GCM. The result is URL-safe base64 text, for storage.
+    [context] is not in the result: {!unseal} must get the same one, so that a sealed value copied
+    to another context does not open. *)
+val seal : secret:string -> context:string -> string -> string
+
+(** The plaintext of a {!seal}ed value, or [None] when [secret] or [context] differ from the seal's,
+    or the value was changed. *)
+val unseal : secret:string -> context:string -> string -> string option
 
 (** [length] random bytes. *)
 val nonce : int -> string

@@ -136,3 +136,57 @@ val reopen : 'a t -> Pgsql_io.t -> ([ `Reopened | `Not_closed ], [> err ]) resul
     closed as an RFC 3339 timestamp. *)
 val list_closed_by_user :
   'a Sgs_user.t -> Pgsql_io.t -> ((Uuidm.t * string * string) list, [> err ]) result Abb.Future.t
+
+(** A group setting of a tenant. [configured]: the value the configuration sets for it, by id or
+    name, which the API cannot change. [stored]: the value stored for it, [None] for the
+    installation default; it applies when nothing is [configured]. *)
+type group_setting = {
+  configured : Duration.t option;
+  stored : int option;
+}
+
+(** The group settings of a tenant: its groups lifetime, stored in minutes
+    (STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES configures it), and its groups grace, stored in
+    hours (STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS). *)
+type group_settings = {
+  ttl_minutes : group_setting;
+  grace_hours : group_setting;
+}
+
+(** The group settings of the open tenant [t], given the lifetimes [ttls] and graces [graces] of the
+    configuration. [`Not_found] when [t] is absent or closed. *)
+val group_settings :
+  ttls:Sgs_config.Tenant_durations.t ->
+  graces:Sgs_config.Tenant_durations.t ->
+  'a t ->
+  Pgsql_io.t ->
+  ([ `Settings of group_settings | `Not_found ], [> err ]) result Abb.Future.t
+
+(** Store the groups lifetime and grace of the open tenant [t], [None] for the installation default.
+    The caller checks the bounds ({!Sgs_config.groups_ttl_minutes_bounds},
+    {!Sgs_config.groups_grace_hours_bounds}); the database refuses a value outside them. A user's
+    group grants take them at the next read of their groups. *)
+val set_group_settings :
+  ttl_minutes:int option ->
+  grace_hours:int option ->
+  'a t ->
+  Pgsql_io.t ->
+  ([ `Set | `Not_found ], [> err ]) result Abb.Future.t
+
+(** How long the group grants of a read of the groups hold: [ttl] until the next read, and [grace]
+    past it while the identity provider does not answer. *)
+type group_durations = {
+  ttl : Duration.t;
+  grace : Duration.t;
+}
+
+(** [group_durations ~ttls ~graces ~tenant_ids db] is the shortest groups lifetime among the open
+    tenants of [tenant_ids], and the shortest groups grace among them: each tenant's being the one
+    the configuration sets for it, else the one stored for it, else the default. With no tenant, the
+    defaults. These tenants are the ones whose rules grant a user something. *)
+val group_durations :
+  ttls:Sgs_config.Tenant_durations.t ->
+  graces:Sgs_config.Tenant_durations.t ->
+  tenant_ids:Sln_set.Uuidm.t ->
+  Pgsql_io.t ->
+  (group_durations, [> err ]) result Abb.Future.t

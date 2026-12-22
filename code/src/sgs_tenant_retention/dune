@@ -10,6 +10,7 @@
   pgsql_pool
   sgs_config
   sgs_storage
+  sln
   uuidm
   yojson)
  (preprocessor_deps

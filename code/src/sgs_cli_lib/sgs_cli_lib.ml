@@ -184,10 +184,23 @@ let run_server ~services ~orchestration_services mgr =
      every service is up. *)
   Sgs_svc_mngr.started mgr
   >>= fun () ->
-  Abbs_fc.Result.all2
+  Abbs_fc.Result.all3
     (Sgs_svc_mngr.load ~name:Sgs_service_config.name Sgs_service_config.Ty mgr)
     (Sgs_svc_mngr.load ~name:Sgs_service_storage.name Sgs_service_storage.Ty mgr)
-  >>= fun (config, storage) ->
+    (Sgs_svc_mngr.load ~name:Sgs_service_oauth2.name Sgs_service_oauth2.Ty mgr)
+  >>= fun (config, storage, oauth2) ->
+  (* With OAuth, a request whose user's group grants lapsed reads their groups again first. Without,
+     there is no identity provider to read them from. *)
+  let renew_groups =
+    match
+      CCOption.map2
+        (Sgs_service_auth_group_renewal.Renewer.of_oauth2 config)
+        (Sgs_config.oauth2 config)
+        (Sgs_service_oauth2.provider oauth2)
+    with
+    | Some renewer -> Sgs_service_auth_group_renewal.renew_on_use ~renewer storage
+    | None -> fun _user_id -> Abbs_fc.unit
+  in
   print_endline (Sgs_config.show config);
   (match Sgs_config.orchestration_enabled config with
     | true -> (
@@ -209,7 +222,8 @@ let run_server ~services ~orchestration_services mgr =
   Abbs_fc.Result.map_err
     ~f:(fun `Routes_err -> `Start_err "SERVICE_MANAGER : could not collect the routes")
     (Sgs_svc_mngr.routes mgr service_routes)
-  >>= fun routes -> Abb.Future.map (fun () -> Ok ()) (Sgs_server.run ~routes config storage)
+  >>= fun routes ->
+  Abb.Future.map (fun () -> Ok ()) (Sgs_server.run ~renew_groups ~routes config storage)
 
 (* A service whose stop never ends must not keep the process from exiting, so the stop is bounded. *)
 let stop_timeout = 10.0

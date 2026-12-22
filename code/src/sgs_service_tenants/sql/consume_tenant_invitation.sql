@@ -7,6 +7,9 @@
 --
 -- expires_at > now() here is the security boundary for expiry.  Do not rely on the 'expired' state
 -- being set, which is only ever a lazy bookkeeping update.
+--
+-- A closed tenant takes no new member: the invitation stays pending, and its accept works again
+-- once the tenant is reopened.
 update tenant_invitations
 set state = 'accepted',
     accepted_at = now(),
@@ -14,4 +17,7 @@ set state = 'accepted',
 where token_hash = $token_hash
   and state = 'pending'
   and expires_at > now()
+  and exists (
+      select 1 from tenants as t where t.id = tenant_invitations.tenant_id and t.ended_at is null
+  )
 returning id, tenant_id, email, role

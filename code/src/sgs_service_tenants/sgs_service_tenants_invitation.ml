@@ -69,6 +69,7 @@ type consume_err =
   | `Expired
   | `Revoked
   | `Already_accepted
+  | `Tenant_closed
   | Pgsql_io.err
   ]
 [@@deriving show]
@@ -135,6 +136,7 @@ type preview = {
   preview_expires_at : string;
   preview_expired : bool;
   preview_inviter_name : string;
+  preview_tenant_closed : bool;
 }
 
 module Sql = struct
@@ -218,6 +220,9 @@ module Sql = struct
       //
       (* inviter name *)
       Ret.text
+      //
+      (* tenant closed *)
+      Ret.boolean
       /^ select_by_token_sql
       /% Var.bytea "token_hash")
 
@@ -423,16 +428,17 @@ let consume ~token ~user_id db =
       Pgsql_io.Prepared_stmt.fetch
         db
         (Sql.select_by_token ())
-        ~f:(fun _ _ _ _ _ state _ expired _ -> (state, expired))
+        ~f:(fun _ _ _ _ _ state _ expired _ tenant_closed -> (state, expired, tenant_closed))
         token_hash
       >>? function
       | [] -> Error `Not_found
-      | (state, expired) :: _ -> (
+      | (state, expired, tenant_closed) :: _ -> (
           match State.of_string state with
           | Some State.Revoked -> Error `Revoked
           | Some State.Accepted -> Error `Already_accepted
           | Some State.Expired -> Error `Expired
           | Some State.Pending when expired -> Error `Expired
+          | Some State.Pending when tenant_closed -> Error `Tenant_closed
           | Some State.Pending | None -> Error `Not_found))
 
 let preview ~token db =
@@ -450,6 +456,7 @@ let preview ~token db =
         preview_expires_at
         preview_expired
         preview_inviter_name
+        preview_tenant_closed
       ->
       {
         preview_tenant_id;
@@ -460,6 +467,7 @@ let preview ~token db =
         preview_expires_at;
         preview_expired;
         preview_inviter_name;
+        preview_tenant_closed;
       })
     (hash_token token)
   >>| fun rows -> CCList.head_opt rows

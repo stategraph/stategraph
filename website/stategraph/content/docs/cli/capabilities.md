@@ -5,7 +5,7 @@ order: 14
 ---
 
 
-The `stategraph capabilities` commands set the system-wide default capabilities of new users, and manage group rules that grant capabilities to the members of an identity provider group at login. `stategraph caps` is an alias.
+The `stategraph capabilities` commands set the system-wide default capabilities of new users, and manage group rules that grant capabilities to the members of an identity provider group. `stategraph caps` is an alias.
 
 For the capability model, see [Access tokens and capabilities](/docs/admin/access-control/access-tokens). For identity provider groups, see [Group rules](/docs/admin/access-control/group-rules).
 
@@ -18,6 +18,9 @@ For the capability model, see [Access tokens and capabilities](/docs/admin/acces
 | `stategraph capabilities group create` | Create a group rule |
 | `stategraph capabilities group list` | List the group rules |
 | `stategraph capabilities group delete` | Delete a group rule by ID |
+| `stategraph capabilities group settings show` | Show the groups lifetime and grace of a tenant |
+| `stategraph capabilities group settings set-ttl-minutes` | Set the groups lifetime of a tenant |
+| `stategraph capabilities group settings set-grace-hours` | Set the groups grace of a tenant |
 
 Each command takes `--api-base` (or `STATEGRAPH_API_BASE`) and `--format` (`table` by default, `json`, or `simple`). The `group` commands also take `--tenant` (or `STATEGRAPH_TENANT_ID`).
 
@@ -164,6 +167,79 @@ stategraph capabilities group delete --tenant <tenant-id> <rule-id>
 ```
 
 The command prints the `id` of the deleted rule.
+
+## stategraph capabilities group settings show
+
+The groups lifetime of a tenant bounds how long the group grants of its rules hold after the identity provider last confirmed the groups of a user. Its groups grace is how much longer they hold while the provider does not answer. A user's lifetime is the shortest among the tenants whose rules grant them something, and so is their grace. See [When a change of groups takes effect](/docs/admin/access-control/group-rules#when-a-change-of-groups-takes-effect).
+
+```bash
+stategraph capabilities group settings show --tenant <tenant-id>
+```
+
+Output:
+
+```text
+field                       value
+--------------------------  ---------
+groups_ttl_minutes          (default)
+default_groups_ttl_minutes  60
+groups_ttl_configured       false
+groups_grace_hours          (default)
+default_groups_grace_hours  24
+groups_grace_configured     false
+```
+
+`(default)` means that the tenant sets no value and takes the installation default: `default_groups_ttl_minutes` (`STATEGRAPH_OAUTH_GROUPS_TTL_MINUTES` on the server) or `default_groups_grace_hours` (`STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS`). With `--format json`, the output leaves out `groups_ttl_minutes` or `groups_grace_hours` in that case. `groups_ttl_configured` is `true` when the server's configuration sets the lifetime of the tenant (`STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES`), and `groups_grace_configured` when it sets its grace (`STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS`): `settings set-ttl-minutes` or `settings set-grace-hours` cannot change it then.
+
+The admins of the tenant can show and set its group settings. An installation admin can do so for any tenant.
+
+## stategraph capabilities group settings set-ttl-minutes
+
+Sets the groups lifetime of a tenant, or makes it take the installation default again, and prints the new settings as `settings show` does.
+
+```bash
+stategraph capabilities group settings set-ttl-minutes --tenant <tenant-id> (<minutes> | --default)
+```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--tenant` | Yes | Tenant ID (UUID), or set `STATEGRAPH_TENANT_ID`. |
+| `<minutes>` | One of the two | The groups lifetime, in minutes, from `5` to `10080` (a week). The server refuses a value outside these bounds, and refuses any change to a tenant whose lifetime its configuration sets. |
+| `--default` | One of the two | Take the installation default lifetime. |
+
+A change applies at each user's next read of their groups: their next sign-in, or their first request after their current lifetime ends.
+
+```bash
+# Group grants of this tenant's rules hold for 15 minutes after the groups were last read
+stategraph caps group settings set-ttl-minutes --tenant "$TENANT" 15
+
+# Back to the installation default
+stategraph caps group settings set-ttl-minutes --tenant "$TENANT" --default
+```
+
+## stategraph capabilities group settings set-grace-hours
+
+Sets the groups grace of a tenant, or makes it take the installation default again, and prints the new settings as `settings show` does. The grace is how long past their lifetime the group grants of the tenant's rules hold while the identity provider does not answer. An answer of the provider ends it: a user it no longer vouches for loses the group grants at once.
+
+```bash
+stategraph capabilities group settings set-grace-hours --tenant <tenant-id> (<hours> | --default)
+```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--tenant` | Yes | Tenant ID (UUID), or set `STATEGRAPH_TENANT_ID`. |
+| `<hours>` | One of the two | The groups grace, in hours, from `0` to `168` (a week). `0` removes the group grants at the end of their lifetime when the provider does not answer. The server refuses a value outside these bounds, and refuses any change to a tenant whose grace its configuration sets. |
+| `--default` | One of the two | Take the installation default grace. |
+
+A change applies at each user's next read of their groups.
+
+```bash
+# Group grants of this tenant's rules go at the end of their lifetime if the provider does not answer
+stategraph caps group settings set-grace-hours --tenant "$TENANT" 0
+
+# Back to the installation default
+stategraph caps group settings set-grace-hours --tenant "$TENANT" --default
+```
 
 ## Next steps
 

@@ -44,6 +44,8 @@ type stored = {
   avatar_url : string option;
   auth_origin : string option;
   capabilities : Sg_caps.t;
+  api_token_capabilities : Sg_caps.t;
+  groups_renewal_due : bool;
 }
 [@@deriving show]
 
@@ -112,6 +114,12 @@ module Sql = struct
       //
       (* capability_trie *)
       caps_ret
+      //
+      (* api_token_capability_trie *)
+      caps_ret
+      //
+      (* groups_renewal_due *)
+      Ret.boolean
       /^ select_user_by_user_id_sql
       /% Var.uuid "user_id")
 
@@ -174,7 +182,12 @@ module Sql = struct
 
   let set_capabilities () =
     Pgsql_io.Typed_sql.(
-      sql /^ set_capabilities_sql /% Var.json "capability_trie" /% Var.uuid "user_id")
+      sql
+      /^ set_capabilities_sql
+      /% Var.json "capability_trie"
+      /% Var.(option (double "groups_renew_at"))
+      /% Var.(option (double "groups_valid_until"))
+      /% Var.uuid "user_id")
 
   let select_user_capabilities_sql = Mql_sql.read [%blob "./sql/select_user_capabilities.sql"]
 
@@ -210,6 +223,8 @@ let type_ t = t.v.type_
 let avatar_url t = t.v.avatar_url
 let auth_origin t = t.v.auth_origin
 let capabilities t = t.v.capabilities
+let api_token_capabilities t = t.v.api_token_capabilities
+let groups_renewal_due t = t.v.groups_renewal_due
 
 let default_capabilities =
   {
@@ -288,7 +303,20 @@ let store ?email ?(admin = `No) ?capabilities ?password_hash ~name ~type_ db =
   >>= function
   | id :: _ ->
       Abbs_fc.return_ok
-        { id; v = { name; email; type_; avatar_url = None; auth_origin = None; capabilities } }
+        {
+          id;
+          v =
+            {
+              name;
+              email;
+              type_;
+              avatar_url = None;
+              auth_origin = None;
+              capabilities;
+              api_token_capabilities = capabilities;
+              groups_renewal_due = false;
+            };
+        }
   | [] -> assert false
 
 let enrich t db =
@@ -296,8 +324,31 @@ let enrich t db =
   Pgsql_io.Prepared_stmt.fetch
     db
     (Sql.select_user_by_user_id ())
-    ~f:(fun id name email type_ avatar_url auth_origin capabilities ->
-      { id; v = { name; email; type_; avatar_url; auth_origin; capabilities } })
+    ~f:(fun
+        id
+        name
+        email
+        type_
+        avatar_url
+        auth_origin
+        capabilities
+        api_token_capabilities
+        groups_renewal_due
+      ->
+      {
+        id;
+        v =
+          {
+            name;
+            email;
+            type_;
+            avatar_url;
+            auth_origin;
+            capabilities;
+            api_token_capabilities;
+            groups_renewal_due;
+          };
+      })
     t.id
   >>? function
   | user :: _ -> Ok user
@@ -347,7 +398,12 @@ let grant_tenant ~grants ~tenant_id user db =
 let revoke_tenant ~grants ~tenant_id user db =
   edit_tenant_capabilities ~f:(edit_grants ~grants ~edit:Sg_caps_trie_scope.diff) ~tenant_id user db
 
-let recompute_login_capabilities ~group_caps db id =
+type groups_deadlines = {
+  renew_at : float;
+  valid_until : float;
+}
+
+let recompute_login_capabilities ~group_caps ~groups_deadlines db id =
   let open Abbs_fc.Infix_result_monad in
   Pgsql_io.Prepared_stmt.fetch db (Sql.select_base_capabilities ()) ~f:CCFun.id id
   >>= function
@@ -358,6 +414,8 @@ let recompute_login_capabilities ~group_caps db id =
         db
         (Sql.set_capabilities ())
         (Sg_caps_json.to_json effective)
+        (CCOption.map (fun { renew_at; valid_until = _ } -> renew_at) groups_deadlines)
+        (CCOption.map (fun { renew_at = _; valid_until } -> valid_until) groups_deadlines)
         id
       >>| fun () -> effective
 
