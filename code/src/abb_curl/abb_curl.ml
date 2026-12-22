@@ -335,11 +335,28 @@ module Headers = struct
   let of_list ls = M.of_list (CCList.map (fun (k, v) -> (CCString.lowercase_ascii k, v)) ls)
 end
 
+module Request_err = struct
+  type t =
+    [ `Closed_err
+    | `Cancelled_err
+    | `Curl_err of string
+    | `Body_limit_err
+    ]
+  [@@deriving show]
+end
+
 module Response = struct
   type t = {
     status : Status.t;
     headers : Headers.t;
   }
+
+  module Completion = struct
+    type t = {
+      result : [ `Completed | `Terminated of Request_err.t ];
+      trailers : Headers.t;
+    }
+  end
 
   let status t = t.status
   let headers t = t.headers
@@ -388,21 +405,36 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
   module Response = Response
   module Options = Options
 
-  type request_err =
-    [ `Closed
-    | `Cancelled
-    | `Curl_err of string
-    ]
-  [@@deriving show, eq]
+  type request_err = Request_err.t [@@deriving show]
+
+  module Stream_event = struct
+    type t =
+      | Headers of Response.t
+      | Terminal of Response.Completion.t
+  end
+
+  module Stream = struct
+    type t = {
+      events : Stream_event.t Abb.Chan.t;
+      body : string Abb.Chan.t;
+      completion : Response.Completion.t Abb.Future.Promise.t;
+    }
+  end
 
   module Connector = struct
-    module Id_map = CCMap.Make (CCString)
+    module Id_map = Sln_map.String
+
+    module Reply = struct
+      type t =
+        | Accepted
+        | Cancelled
+    end
 
     module Request = struct
       type t = {
         options : Options.t;
         headers : Headers.t;
-        body_reader : string -> unit Abb.Future.t;
+        stream : Stream.t;
         meth_ : Method.t;
         uri : Uri.t;
         id : Id.t;
@@ -418,9 +450,44 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
 
     module Out_event = struct
       type t =
-        | Ret of (Id.t * (Response.t, request_err) result)
         | Body of (Id.t * string)
+        | Headers of (Id.t * Response.t)
+        | Done of (Id.t * Response.Completion.t)
+        | Failed of (Id.t * request_err)
+        | Loop_failed of request_err
     end
+
+    (* Per-request HTTP parsing state for a streaming request. Owned by the curl loop domain:
+       the header and body callbacks run there and only there. *)
+    module Stream_state = struct
+      type t = {
+        follow_location : bool;
+        mutable pending_status : Status.t;
+        mutable pending_headers : Headers.t;
+        mutable initial_sent : bool;
+        mutable body_started : bool;
+        mutable trailers : Headers.t;
+      }
+    end
+
+    let is_informational status =
+      let code = Status.to_int status in
+      code >= 100 && code < 200
+
+    let is_redirect status =
+      let code = Status.to_int status in
+      code >= 300 && code < 400
+
+    (* Whether the pending header block is complete and is not an informational block. *)
+    let pending_block_is_final state =
+      let status = state.Stream_state.pending_status in
+      Status.to_int status <> 0 && not (is_informational status)
+
+    (* Whether curl will follow the pending redirect block and replace it with the next block. *)
+    let pending_block_is_followable_redirect state =
+      state.Stream_state.follow_location
+      && is_redirect state.Stream_state.pending_status
+      && CCOption.is_some (Headers.get "location" state.Stream_state.pending_headers)
 
     let trigger_bytes = Bytes.of_string "0"
 
@@ -452,48 +519,77 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
         mutable failed_fds : Unix.file_descr list;
         mutable polls : Luv.Poll.t Int_map.t;
         mutable requests : Request.t Id_map.t;
-        mutable responses : Response.t Id_map.t;
         mutable handles : Curl.t Id_map.t;
+        mutable streams : Stream_state.t Id_map.t;
         mutable shutdown : bool;
+        failed : bool Atomic.t;
       }
 
       let trigger_out_events t =
         Mutex.protect t.mutex (fun () ->
             if Queue.length t.out_event > 0 then trigger_eventfd t.trigger_eventfd)
 
+      (* Report a loop-domain failure to the server exactly once: log it, queue one internal
+         failure event under the existing mutex, and wake the server. An Atomic compare-and-set
+         makes the notification idempotent, and no curl call is made from the server domain. *)
+      let notify_loop_failure t exn =
+        if Atomic.compare_and_set t.failed false true then (
+          Logs.err (fun m ->
+              m "LOOP_FAILED : %s %s" (Printexc.to_string exn) (Printexc.get_backtrace ()));
+          let err = `Curl_err (Printf.sprintf "curl loop failed: %s" (Printexc.to_string exn)) in
+          Mutex.protect t.mutex (fun () -> Queue.add (Out_event.Loop_failed err) t.out_event);
+          trigger_out_events t)
+
+      (* Run a luv callback with an exception boundary: an escaping exception would make luv's
+         default handler exit the process. The failure is reported to the server and stops this
+         loop. *)
+      let protect_callback t f =
+        try f ()
+        with exn ->
+          notify_loop_failure t exn;
+          ignore (Luv.Loop.stop t.loop)
+
+      (* Queue the pending header block as the initial response. The callers own their eligibility
+         rules; this helper owns the test-and-set, the response construction and the queue
+         operation, so [initial_sent] flips in one place. *)
+      let queue_initial_head t id state =
+        state.Stream_state.initial_sent <- true;
+        Mutex.protect t.mutex (fun () ->
+            Queue.add
+              (Out_event.Headers
+                 ( id,
+                   {
+                     Response.status = state.Stream_state.pending_status;
+                     headers = state.Stream_state.pending_headers;
+                   } ))
+              t.out_event)
+
+      (* Terminal event of a streaming request: deliver a complete pending header block that was
+         never sent (a final response curl chose not to redirect), then queue Done when the
+         initial headers were delivered, or Failed when the transfer died before them. *)
+      let finish_stream t id state exit_code =
+        if
+          (not state.Stream_state.initial_sent)
+          && exit_code = Curl.CURLE_OK
+          && pending_block_is_final state
+        then queue_initial_head t id state;
+        let completion =
+          if exit_code = Curl.CURLE_OK then
+            { Response.Completion.result = `Completed; trailers = state.Stream_state.trailers }
+          else
+            {
+              Response.Completion.result = `Terminated (`Curl_err (Curl.strerror exit_code));
+              trailers = state.Stream_state.trailers;
+            }
+        in
+        let terminal =
+          if state.Stream_state.initial_sent then Out_event.Done (id, completion)
+          else Out_event.Failed (id, `Curl_err (Curl.strerror exit_code))
+        in
+        Mutex.protect t.mutex (fun () -> Queue.add terminal t.out_event)
+
       let rec process_finished t =
         match Curl.Multi.remove_finished t.mt with
-        | Some (handle, exit_code) when exit_code = Curl.CURLE_OK -> (
-            let id =
-              match Curl.getinfo handle Curl.CURLINFO_PRIVATE with
-              | Curl.CURLINFO_String id -> id
-              | Curl.CURLINFO_Long _ -> assert false
-              | Curl.CURLINFO_Double _ -> assert false
-              | Curl.CURLINFO_StringList _ -> assert false
-              | Curl.CURLINFO_StringListList _ -> assert false
-              | Curl.CURLINFO_Socket _ -> assert false
-              | Curl.CURLINFO_Version _ -> assert false
-            in
-            let status =
-              match Curl.getinfo handle Curl.CURLINFO_RESPONSE_CODE with
-              | Curl.CURLINFO_Long status -> Status.of_int status
-              | Curl.CURLINFO_String _ -> assert false
-              | Curl.CURLINFO_Double _ -> assert false
-              | Curl.CURLINFO_StringList _ -> assert false
-              | Curl.CURLINFO_StringListList _ -> assert false
-              | Curl.CURLINFO_Socket _ -> assert false
-              | Curl.CURLINFO_Version _ -> assert false
-            in
-            Curl.cleanup handle;
-            match Id_map.get id t.responses with
-            | Some resp ->
-                t.responses <- Id_map.remove id t.responses;
-                t.requests <- Id_map.remove id t.requests;
-                t.handles <- Id_map.remove id t.handles;
-                Mutex.protect t.mutex (fun () ->
-                    Queue.add (Out_event.Ret (id, Ok { resp with Response.status })) t.out_event);
-                process_finished t
-            | None -> assert false)
         | Some (handle, exit_code) -> (
             let id =
               match Curl.getinfo handle Curl.CURLINFO_PRIVATE with
@@ -506,15 +602,14 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
               | Curl.CURLINFO_Version _ -> assert false
             in
             Curl.cleanup handle;
-            match Id_map.get id t.responses with
-            | Some _resp ->
-                t.responses <- Id_map.remove id t.responses;
+            match Id_map.get id t.streams with
+            | Some state ->
+                (* Terminal per-request state is removed before the terminal event is queued, so a
+                   later cancel of a finished request is a no-op. *)
                 t.requests <- Id_map.remove id t.requests;
                 t.handles <- Id_map.remove id t.handles;
-                Mutex.protect t.mutex (fun () ->
-                    Queue.add
-                      (Out_event.Ret (id, Error (`Curl_err (Curl.strerror exit_code))))
-                      t.out_event);
+                t.streams <- Id_map.remove id t.streams;
+                finish_stream t id state exit_code;
                 process_finished t
             | None -> assert false)
         | None -> ()
@@ -572,19 +667,24 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
                  poll armed and no timer there is nothing left to complete the
                  request and the caller waits forever. *)
               t.failed_fds <- fd :: t.failed_fds;
-              ignore (Luv.Idle.start t.fail_idle (fun () -> drain_failed_fds t))
+              ignore
+                (Luv.Idle.start t.fail_idle (fun () ->
+                     protect_callback t (fun () -> drain_failed_fds t)))
           | Some poll_handle ->
               ignore
                 (Luv.Poll.start poll_handle events (fun result ->
-                     match result with
-                     | Ok events ->
-                         let has_readable = List.mem `READABLE events in
-                         let has_writable = List.mem `WRITABLE events in
-                         if has_readable then ignore (Curl.Multi.action t.mt fd Curl.Multi.EV_IN);
-                         if has_writable then ignore (Curl.Multi.action t.mt fd Curl.Multi.EV_OUT);
-                         process_finished t;
-                         trigger_out_events t
-                     | Error _ -> fail_socket t fd))
+                     protect_callback t (fun () ->
+                         match result with
+                         | Ok events ->
+                             let has_readable = CCList.mem `READABLE events in
+                             let has_writable = CCList.mem `WRITABLE events in
+                             if has_readable then
+                               ignore (Curl.Multi.action t.mt fd Curl.Multi.EV_IN);
+                             if has_writable then
+                               ignore (Curl.Multi.action t.mt fd Curl.Multi.EV_OUT);
+                             process_finished t;
+                             trigger_out_events t
+                         | Error _ -> fail_socket t fd)))
         in
         match poll with
         | Curl.Multi.POLL_NONE -> ()
@@ -678,46 +778,71 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
           handle
           (CCList.map (fun (k, v) -> k ^ ": " ^ v) (Headers.to_list headers))
 
-      let setup_response t handle id =
+      (* Status-line parsing: the code is the second space-separated token of
+         [HTTP/<version> <code> ...]. *)
+      let status_line_code line =
+        match CCString.split_on_char ' ' line with
+        | _version :: code :: _ -> CCInt.of_string (CCString.trim code)
+        | _ -> None
+
+      (* Streaming header and body callbacks. Header blocks before the body replace the pending
+         initial response; the first complete non-informational, non-redirected block is queued
+         as the initial Headers event, before any body event. Header lines after body data are
+         trailers and never touch the initial response. *)
+      let setup_stream_response t handle id state =
+        let queue_event event = Mutex.protect t.mutex (fun () -> Queue.add event t.out_event) in
+        let flush_initial state =
+          if
+            (not state.Stream_state.initial_sent)
+            && pending_block_is_final state
+            && not (pending_block_is_followable_redirect state)
+          then queue_initial_head t id state
+        in
+        let add_header_line headers s =
+          CCOption.map_or
+            ~default:headers
+            (fun (k, v) -> Headers.add (CCString.trim k) (CCString.trim v) headers)
+            (CCString.Split.left ~by:":" s)
+        in
+        let handle_trailer_line s =
+          state.Stream_state.trailers <- add_header_line state.Stream_state.trailers s
+        in
+        let handle_initial_line s =
+          let line = CCString.trim s in
+          if line = "" then (
+            if pending_block_is_final state && not (pending_block_is_followable_redirect state) then
+              flush_initial state)
+          else if CCString.prefix ~pre:"HTTP/" line then
+            match status_line_code line with
+            | Some code ->
+                state.Stream_state.pending_status <- Status.of_int code;
+                state.Stream_state.pending_headers <- Headers.empty;
+                state.Stream_state.body_started <- false
+            | None -> ()
+          else
+            state.Stream_state.pending_headers <-
+              add_header_line state.Stream_state.pending_headers line
+        in
         Curl.set_headerfunction handle (fun s ->
-            match CCString.Split.left ~by:":" s with
-            | Some (k, v) -> (
-                let k = CCString.trim k in
-                let v = CCString.trim v in
-                match Id_map.get id t.responses with
-                | Some ({ Response.headers; _ } as resp) ->
-                    t.responses <-
-                      Id_map.add
-                        id
-                        { resp with Response.headers = Headers.add k v headers }
-                        t.responses;
-                    CCString.length s
-                | None ->
-                    t.responses <-
-                      Id_map.add
-                        id
-                        {
-                          Response.status = `Internal_server_error;
-                          headers = Headers.of_list [ (k, v) ];
-                        }
-                        t.responses;
-                    CCString.length s)
-            | None -> CCString.length s);
+            let line = CCString.trim s in
+            if CCString.prefix ~pre:"HTTP/" line then handle_initial_line line
+            else if state.Stream_state.body_started then handle_trailer_line s
+            else handle_initial_line s;
+            CCString.length s);
         Curl.set_writefunction handle (fun s ->
-            Mutex.protect t.mutex (fun () -> Queue.add (Out_event.Body (id, s)) t.out_event);
+            (* A followed redirect without a Location header never gets another header block;
+               the pending block is the final initial response. An ineligible block keeps
+               [initial_sent] false, so its body is dropped and [body_started] stays false. *)
+            flush_initial state;
+            if state.Stream_state.initial_sent then (
+              state.Stream_state.body_started <- true;
+              queue_event (Out_event.Body (id, s)));
             CCString.length s)
 
-      let process_request
-          t
-          ({ Request.options; headers; body_reader = _; meth_; uri; id; _ } as request) =
+      let process_request t ({ Request.options; headers; meth_; uri; id; _ } as request) =
         Logs.debug (fun m -> m "process_request : id=%s : uri=%a" id Uri.pp uri);
         let handle = Curl.init () in
         t.requests <- Id_map.add id request t.requests;
-        t.responses <-
-          Id_map.add
-            id
-            { Response.status = `Internal_server_error; headers = Headers.empty }
-            t.responses;
         t.handles <- Id_map.add id handle t.handles;
         CCList.iter (fun opt -> Curl.setopt handle opt) t.curl_opts;
         CCList.iter
@@ -730,17 +855,45 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
         (* Use our id to track this *)
         Curl.setopt handle (Curl.CURLOPT_PRIVATE id);
         setup_request handle meth_ headers uri;
-        setup_response t handle id;
+        let state =
+          {
+            Stream_state.follow_location =
+              CCList.exists
+                (function
+                  | Options.Follow_location -> true
+                  | Options.Http_version _ | Options.Curlopts _ -> false)
+                options;
+            Stream_state.pending_status = Status.of_int 0;
+            Stream_state.pending_headers = Headers.empty;
+            Stream_state.initial_sent = false;
+            Stream_state.body_started = false;
+            Stream_state.trailers = Headers.empty;
+          }
+        in
+        t.streams <- Id_map.add id state t.streams;
+        setup_stream_response t handle id state;
         Curl.Multi.add t.mt handle
 
       let process_cancel t id =
         match Id_map.get id t.handles with
-        | Some handle ->
+        | Some handle -> (
             Curl.Multi.remove t.mt handle;
             Curl.cleanup handle;
             t.requests <- Id_map.remove id t.requests;
-            t.responses <- Id_map.remove id t.responses;
-            t.handles <- Id_map.remove id t.handles
+            t.handles <- Id_map.remove id t.handles;
+            match Id_map.get id t.streams with
+            | Some state ->
+                t.streams <- Id_map.remove id t.streams;
+                Mutex.protect t.mutex (fun () ->
+                    Queue.add
+                      (Out_event.Done
+                         ( id,
+                           {
+                             Response.Completion.result = `Terminated `Cancelled_err;
+                             trailers = state.Stream_state.trailers;
+                           } ))
+                      t.out_event)
+            | None -> ())
         | None -> ()
 
       let process_shutdown t =
@@ -756,6 +909,9 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
             process_request t request;
             process_in_events t
         | Some (In_event.Cancel id) ->
+            (* A finish curl already reported keeps its real terminal result; the cancel produces
+               the synthetic verdict only when the handle is still registered. *)
+            process_finished t;
             process_cancel t id;
             process_in_events t
         | Some In_event.Shutdown -> process_shutdown t
@@ -763,10 +919,7 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
 
       let curlopts_of_env () =
         CCList.filter_map
-          (fun (env, f) ->
-            match Sys.getenv_opt env with
-            | Some env -> f env
-            | None -> None)
+          (fun (env, f) -> CCOption.flat_map f (Sys.getenv_opt env))
           [
             ( "CURL_SSL_OPTS",
               function
@@ -789,33 +942,37 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
         | Ok wait_poll ->
             ignore
               (Luv.Poll.start wait_poll [ `READABLE ] (fun _result ->
-                   consume_eventfd t.wait_eventfd;
-                   process_in_events t;
-                   if t.shutdown then (
-                     ignore (Luv.Timer.stop t.timer);
-                     Luv.Handle.close t.timer CCFun.id;
-                     ignore (Luv.Idle.stop t.fail_idle);
-                     Luv.Handle.close t.fail_idle CCFun.id;
-                     t.failed_fds <- [];
-                     ignore (Luv.Poll.stop wait_poll);
-                     Luv.Handle.close wait_poll CCFun.id;
-                     Int_map.iter
-                       (fun _ p ->
-                         ignore (Luv.Poll.stop p);
-                         Luv.Handle.close p CCFun.id)
-                       t.polls;
-                     t.polls <- Int_map.empty)
-                   else (
-                     process_finished t;
-                     trigger_out_events t)));
+                   protect_callback t (fun () ->
+                       consume_eventfd t.wait_eventfd;
+                       process_in_events t;
+                       if t.shutdown then (
+                         ignore (Luv.Timer.stop t.timer);
+                         Luv.Handle.close t.timer CCFun.id;
+                         ignore (Luv.Idle.stop t.fail_idle);
+                         Luv.Handle.close t.fail_idle CCFun.id;
+                         t.failed_fds <- [];
+                         ignore (Luv.Poll.stop wait_poll);
+                         Luv.Handle.close wait_poll CCFun.id;
+                         Int_map.iter
+                           (fun _ p ->
+                             ignore (Luv.Poll.stop p);
+                             Luv.Handle.close p CCFun.id)
+                           t.polls;
+                         t.polls <- Int_map.empty)
+                       else (
+                         process_finished t;
+                         trigger_out_events t))));
             ignore (Curl.Multi.action_timeout' t.mt);
             ignore (Luv.Loop.run ~loop:t.loop ());
             ignore (Luv.Loop.close t.loop)
 
       let run_loop_domain t =
-        try run_loop_domain' t
-        with exn ->
-          Logs.err (fun m -> m "--- %s %s ---" (Printexc.to_string exn) (Printexc.get_backtrace ()))
+        try
+          run_loop_domain' t;
+          (* A graceful shutdown sets [t.shutdown]; any other normal return is a failure. *)
+          if not t.shutdown then
+            notify_loop_failure t (Failure "the curl loop domain returned unexpectedly")
+        with exn -> notify_loop_failure t exn
 
       let start () =
         let wait_loop_eventfd, trigger_server_eventfd = Unix.pipe ~cloexec:true () in
@@ -824,9 +981,9 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
         UnixLabels.set_nonblock trigger_loop_eventfd;
         UnixLabels.set_nonblock wait_server_eventfd;
         UnixLabels.set_nonblock trigger_server_eventfd;
-        let loop = Luv.Loop.init () |> Result.get_ok in
-        let timer = Luv.Timer.init ~loop () |> Result.get_ok in
-        let fail_idle = Luv.Idle.init ~loop () |> Result.get_ok in
+        let loop = Luv.Loop.init () |> CCResult.get_ok in
+        let timer = Luv.Timer.init ~loop () |> CCResult.get_ok in
+        let fail_idle = Luv.Idle.init ~loop () |> CCResult.get_ok in
         let t =
           {
             loop;
@@ -842,9 +999,10 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
             curl_opts = curlopts_of_env ();
             polls = Int_map.empty;
             requests = Id_map.empty;
-            responses = Id_map.empty;
             handles = Id_map.empty;
+            streams = Id_map.empty;
             shutdown = false;
+            failed = Atomic.make false;
           }
         in
         Curl.Multi.set_socket_function t.mt (socket_function t);
@@ -857,21 +1015,64 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
               ignore (Luv.Timer.stop t.timer);
               ignore
                 (Luv.Timer.start t.timer timeout_ms (fun () ->
-                     ignore (Curl.Multi.action_timeout' t.mt);
-                     process_finished t;
-                     trigger_out_events t)));
+                     protect_callback t (fun () ->
+                         ignore (Curl.Multi.action_timeout' t.mt);
+                         process_finished t;
+                         trigger_out_events t))));
         ignore (Domain.spawn (fun () -> run_loop_domain t));
         (wait_server_eventfd, trigger_server_eventfd, t.mutex, t.in_event, t.out_event)
     end
 
     module Server = struct
-      type response_envelope = (Request.t, (Response.t, request_err) result) Service_local.Request.t
+      (* The only reply a request gets on the envelope is the streaming acceptance
+         acknowledgement; the response itself travels on the request-owned stream channels. *)
+      type response_envelope = (Request.t, Reply.t) Service_local.Request.t
+
+      (* A pure two-list FIFO: the server loop keeps it immutable between messages. *)
+      module Pending = struct
+        type 'a t = {
+          front : 'a list;
+          rear : 'a list;
+        }
+
+        let empty = { front = []; rear = [] }
+        let push x t = { t with rear = x :: t.rear }
+
+        let pop t =
+          match t.front with
+          | x :: rest -> Some (x, { t with front = rest })
+          | [] -> (
+              match CCList.rev t.rear with
+              | [] -> None
+              | x :: rest -> Some (x, { front = rest; rear = [] }))
+      end
+
+      (* Per-request delivery state. One worker drains one event at a time and reports
+         [Msg.Delivered]; the server loop then applies the result and starts the next item, so
+         the order within a request is headers, body chunks, then the terminal event. *)
+      module Delivery = struct
+        type event =
+          | Body of string
+          | Headers of Response.t
+          | Terminal of Response.Completion.t
+
+        type result =
+          | Body_sent of (unit, [ `Chan_closed ]) Stdlib.result
+          | Headers_sent of (unit, [ `Chan_closed ]) Stdlib.result
+          | Terminal_sent
+
+        type t = {
+          pending : event Pending.t;
+          running : bool;
+        }
+      end
 
       module Msg = struct
         type t =
           | Request of response_envelope
           | Cancel of Id.t
           | Iterate
+          | Delivered of Id.t * Delivery.result
       end
 
       (* [wait_eventfd] and [iterate_fut] are kept on the record to anchor the resources
@@ -883,88 +1084,281 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
         in_event : In_event.t Queue.t;
         out_event : Out_event.t Queue.t;
         iterate_fut : unit Abb.Future.t;
-        body_readers : (string -> unit Abb.Future.t) Id_map.t;
+        streams : Stream.t Id_map.t;
+        cancelled : unit Id_map.t;
         responses : response_envelope Id_map.t;
+        loop_error : request_err option;
+        deliveries : Delivery.t Id_map.t;
       }
       [@@warning "-69"]
 
-      (* Send the curl result back to the caller via the reply chan
-         embedded in the request envelope.  The reply chan may be closed
-         already (caller aborted) -- the send returns [`Chan_closed] and
-         we drop the result.  Matches [Service_local.respond]'s
-         behaviour. *)
-      let send_reply (req : response_envelope) result =
+      (* Send the acceptance acknowledgement on the envelope's reply chan. The caller may have
+         aborted and closed the chan already; the failure is reported so the ack path can roll
+         the request back. *)
+      let send_reply (req : response_envelope) reply =
         let open Abb.Future.Infix_monad in
-        Abb.Chan.send (Service_local.Request.reply_chan req) (`Det result)
-        >>= function
-        | Ok () | Error `Chan_closed -> Abb.Future.return ()
+        Abb.Chan.send (Service_local.Request.reply_chan req) (`Det reply)
+        >>| function
+        | Ok () -> Ok ()
+        | Error `Chan_closed -> Error `Chan_closed
 
-      let rec process_events t =
+      (* Drop every per-request registration: the stream entry, the cancel mark, the response
+         envelope, and the delivery state. Every terminal path and the ack rollback prune through
+         this helper. *)
+      let prune_request t id =
+        {
+          t with
+          streams = Id_map.remove id t.streams;
+          cancelled = Id_map.remove id t.cancelled;
+          responses = Id_map.remove id t.responses;
+          deliveries = Id_map.remove id t.deliveries;
+        }
+
+      (* Deliver one event to one request's channels and report the result to the server loop.
+         The terminal event closes the body channel, attempts the pre-head terminal send, closes
+         the events channel, and resolves the private completion promise. *)
+      let flush_delivery chan id stream event =
+        let open Abb.Future.Infix_monad in
+        let result =
+          match event with
+          | Delivery.Body string ->
+              Abb.Chan.send stream.Stream.body string >>| fun sent -> Delivery.Body_sent sent
+          | Delivery.Headers response -> (
+              Abb.Chan.send stream.Stream.events (Stream_event.Headers response)
+              >>| fun sent ->
+              match sent with
+              | Ok () ->
+                  Abb.Chan.close stream.Stream.events;
+                  Delivery.Headers_sent (Ok ())
+              | Error `Chan_closed -> Delivery.Headers_sent (Error `Chan_closed))
+          | Delivery.Terminal completion ->
+              Abb.Chan.close stream.Stream.body;
+              Abb.Chan.send stream.Stream.events (Stream_event.Terminal completion)
+              >>= fun _send ->
+              Abb.Chan.close stream.Stream.events;
+              Abb.Future.Promise.set stream.Stream.completion completion
+              >>| fun () -> Delivery.Terminal_sent
+        in
+        result >>= fun result -> Fc.ignore (Abb.Chan.send chan (Msg.Delivered (id, result)))
+
+      (* Mark the request cancelled and mark it in the cancelled set, so late body and header
+         events are dropped while its terminal event is still delivered. *)
+      let cancel_stream t id =
+        Mutex.protect t.mutex (fun () -> Queue.add (In_event.Cancel id) t.in_event);
+        trigger_eventfd t.trigger_eventfd;
+        Abb.Future.return { t with cancelled = Id_map.add id () t.cancelled }
+
+      (* Start the next pending event for [id] unless a worker is already running. A cancelled
+         request drops its body and header items but still gets its terminal event. *)
+      let rec start_next_delivery chan t id =
+        let open Abb.Future.Infix_monad in
+        match Id_map.get id t.deliveries with
+        | None -> Abb.Future.return t
+        | Some d when d.Delivery.running -> Abb.Future.return t
+        | Some d -> (
+            match Pending.pop d.Delivery.pending with
+            | None -> Abb.Future.return t
+            | Some (event, pending) -> (
+                let drop =
+                  match event with
+                  | Delivery.Body _ | Delivery.Headers _ -> Id_map.mem id t.cancelled
+                  | Delivery.Terminal _ -> false
+                in
+                if drop then
+                  let t =
+                    { t with deliveries = Id_map.add id { d with Delivery.pending } t.deliveries }
+                  in
+                  start_next_delivery chan t id
+                else
+                  match Id_map.get id t.streams with
+                  | None -> Abb.Future.return { t with deliveries = Id_map.remove id t.deliveries }
+                  | Some stream ->
+                      let t =
+                        {
+                          t with
+                          deliveries =
+                            Id_map.add id { Delivery.pending; running = true } t.deliveries;
+                        }
+                      in
+                      Abb.Future.fork (flush_delivery chan id stream event) >>| fun _ -> t))
+
+      (* Append one event to a request's FIFO and start its worker when none is active. *)
+      let enqueue_delivery chan t id event =
+        let deliveries =
+          match Id_map.get id t.deliveries with
+          | None ->
+              Id_map.add
+                id
+                { Delivery.pending = Pending.push event Pending.empty; running = false }
+                t.deliveries
+          | Some d ->
+              Id_map.add
+                id
+                { d with Delivery.pending = Pending.push event d.Delivery.pending }
+                t.deliveries
+        in
+        start_next_delivery chan { t with deliveries } id
+
+      (* Apply the result of one delivery: a closed channel cancels the request, a terminal
+         delivery prunes it, and either success or cancel starts the next FIFO item. *)
+      let handle_delivered chan t id result =
+        let open Abb.Future.Infix_monad in
+        match Id_map.get id t.deliveries with
+        | None -> Abb.Future.return t
+        | Some d -> (
+            let t =
+              { t with deliveries = Id_map.add id { d with Delivery.running = false } t.deliveries }
+            in
+            match result with
+            | Delivery.Terminal_sent -> Abb.Future.return (prune_request t id)
+            | Delivery.Body_sent (Error `Chan_closed) | Delivery.Headers_sent (Error `Chan_closed)
+              -> cancel_stream t id >>= fun t -> start_next_delivery chan t id
+            | Delivery.Body_sent (Ok ()) | Delivery.Headers_sent (Ok ()) ->
+                start_next_delivery chan t id)
+
+      let rec process_events chan t =
         let event = Mutex.protect t.mutex (fun () -> Queue.take_opt t.out_event) in
+        let open Abb.Future.Infix_monad in
         match event with
-        | Some (Out_event.Ret (id, ret)) -> (
-            let open Abb.Future.Infix_monad in
-            match Id_map.get id t.responses with
-            | Some req ->
-                let request = Service_local.Request.payload req in
-                Logs.debug (fun m -> m "RET : id=%s : uri=%a" id Uri.pp request.Request.uri);
-                send_reply req ret
-                >>= fun () ->
-                process_events
-                  {
-                    t with
-                    body_readers = Id_map.remove id t.body_readers;
-                    responses = Id_map.remove id t.responses;
-                  }
-            | None -> process_events t)
         | Some (Out_event.Body (id, string)) -> (
-            let open Abb.Future.Infix_monad in
-            match Id_map.get id t.body_readers with
-            | Some body_reader -> body_reader string >>= fun () -> process_events t
-            | None -> process_events t)
+            match Id_map.get id t.streams with
+            | Some _ when not (Id_map.mem id t.cancelled) ->
+                enqueue_delivery chan t id (Delivery.Body string) >>= fun t -> process_events chan t
+            | Some _ | None -> process_events chan t)
+        | Some (Out_event.Headers (id, response)) -> (
+            match Id_map.get id t.streams with
+            | Some _ when not (Id_map.mem id t.cancelled) ->
+                enqueue_delivery chan t id (Delivery.Headers response)
+                >>= fun t -> process_events chan t
+            | Some _ | None -> process_events chan t)
+        | Some (Out_event.Done (id, completion)) ->
+            enqueue_delivery chan t id (Delivery.Terminal completion)
+            >>= fun t -> process_events chan t
+        | Some (Out_event.Failed (id, err)) ->
+            enqueue_delivery
+              chan
+              t
+              id
+              (Delivery.Terminal
+                 { Response.Completion.result = `Terminated err; trailers = Headers.empty })
+            >>= fun t -> process_events chan t
+        | Some (Out_event.Loop_failed err) ->
+            (* The curl loop domain died. Record the first error and broadcast it as the terminal
+               failure of every request still registered, through the delivery FIFO. *)
+            let first, t =
+              match t.loop_error with
+              | Some _ -> (false, t)
+              | None -> (true, { t with loop_error = Some err })
+            in
+            if not first then process_events chan t
+            else
+              let ids = Id_map.to_list t.streams |> CCList.map fst in
+              CCList.fold_left
+                (fun acc id ->
+                  acc
+                  >>= fun t ->
+                  enqueue_delivery
+                    chan
+                    t
+                    id
+                    (Delivery.Terminal
+                       { Response.Completion.result = `Terminated err; trailers = Headers.empty }))
+                (Abb.Future.return t)
+                ids
+              >>= fun t -> process_events chan t
         | None -> Abb.Future.return t
 
-      let handle_msg t = function
-        | Msg.Request req ->
-            let request = Service_local.Request.payload req in
-            let id = request.Request.id in
-            Logs.debug (fun m -> m "MSG : REQUEST : id=%s : uri=%a" id Uri.pp request.Request.uri);
-            let body_reader = request.Request.body_reader in
-            let t =
-              {
-                t with
-                body_readers = Id_map.add id body_reader t.body_readers;
-                responses = Id_map.add id req t.responses;
-              }
-            in
+      (* Register the request, queue it for the curl loop, then send the acceptance ack. On ack
+         failure the caller never received the acceptance, so the request must not run: queue the
+         cancel after the already-queued request, release the private channels, and drop the
+         registration. *)
+      let handle_request chan t req =
+        let open Abb.Future.Infix_monad in
+        let request = Service_local.Request.payload req in
+        let id = request.Request.id in
+        let stream = request.Request.stream in
+        Logs.debug (fun m -> m "MSG : REQUEST : id=%s : uri=%a" id Uri.pp request.Request.uri);
+        let t =
+          {
+            t with
+            streams = Id_map.add id stream t.streams;
+            responses = Id_map.add id req t.responses;
+          }
+        in
+        let queue_failure_on_ack_failure () =
+          (* The caller never received the acceptance, so the request must not run: queue the
+             cancel after the already-queued request (when the loop is alive), release the
+             private channels, and drop the registration. *)
+          (match t.loop_error with
+          | Some _ -> ()
+          | None ->
+              Mutex.protect t.mutex (fun () -> Queue.add (In_event.Cancel id) t.in_event);
+              trigger_eventfd t.trigger_eventfd);
+          Abb.Chan.close stream.Stream.body;
+          Abb.Chan.close stream.Stream.events
+        in
+        (match t.loop_error with
+        | Some err ->
+            (* The loop is dead: do not queue the request. The accepted stream immediately fails
+               through the existing terminal path. *)
+            Mutex.protect t.mutex (fun () -> Queue.add (Out_event.Failed (id, err)) t.out_event)
+        | None ->
             Mutex.protect t.mutex (fun () -> Queue.add (In_event.Request request) t.in_event);
-            trigger_eventfd t.trigger_eventfd;
+            trigger_eventfd t.trigger_eventfd);
+        (* The only reply a streaming request sends on the envelope: the acceptance
+           acknowledgement. Stream events travel on the request-owned channels. *)
+        send_reply req Reply.Accepted
+        >>= function
+        | Ok () ->
+            if CCOption.is_some t.loop_error then process_events chan t else Abb.Future.return t
+        | Error `Chan_closed ->
+            queue_failure_on_ack_failure ();
+            Abb.Future.return (prune_request t id)
+
+      (* Mark the request cancelled and answer the envelope with [Cancelled]. A streaming request
+         keeps its stream entry so the terminal event from the curl domain still reaches the
+         completion future; late body and header events are dropped through the cancelled set. *)
+      let handle_cancel t id =
+        let open Abb.Future.Infix_monad in
+        Logs.debug (fun m -> m "MSG : CANCEL : id=%s" id);
+        match t.loop_error with
+        | Some _ ->
+            (* The loop is dead: a cancel must not write to it or replace the recorded error. *)
             Abb.Future.return t
-        | Msg.Cancel id ->
-            let open Abb.Future.Infix_monad in
-            Logs.debug (fun m -> m "MSG : CANCEL : id=%s" id);
+        | None ->
             Mutex.protect t.mutex (fun () -> Queue.add (In_event.Cancel id) t.in_event);
             trigger_eventfd t.trigger_eventfd;
-            (match Id_map.get id t.responses with
-              | Some req -> send_reply req (Error `Cancelled)
-              | None -> Fc.unit)
+            CCOption.map_or
+              ~default:Fc.unit
+              (fun req -> Fc.ignore (send_reply req Reply.Cancelled))
+              (Id_map.get id t.responses)
             >>= fun () ->
-            Abb.Future.return
-              {
-                t with
-                body_readers = Id_map.remove id t.body_readers;
-                responses = Id_map.remove id t.responses;
-              }
-        | Msg.Iterate -> process_events t
+            let cancelled =
+              CCOption.map_or
+                ~default:t.cancelled
+                (fun _ -> Id_map.add id () t.cancelled)
+                (Id_map.get id t.streams)
+            in
+            Abb.Future.return { t with responses = Id_map.remove id t.responses; cancelled }
+
+      let handle_msg chan t = function
+        | Msg.Request req -> handle_request chan t req
+        | Msg.Cancel id -> handle_cancel t id
+        | Msg.Iterate -> process_events chan t
+        | Msg.Delivered (id, result) -> handle_delivered chan t id result
 
       let rec loop t chan =
         let open Abb.Future.Infix_monad in
         Abb.Chan.recv chan
         >>= function
-        | Ok msg -> handle_msg t msg >>= fun t -> loop t chan
+        | Ok msg -> handle_msg chan t msg >>= fun t -> loop t chan
         | Error `Chan_closed ->
-            Mutex.protect t.mutex (fun () -> Queue.add In_event.Shutdown t.in_event);
-            trigger_eventfd t.trigger_eventfd;
+            (* Service shutdown: do not write to a dead curl loop. *)
+            (match t.loop_error with
+            | Some _ -> ()
+            | None ->
+                Mutex.protect t.mutex (fun () -> Queue.add In_event.Shutdown t.in_event);
+                trigger_eventfd t.trigger_eventfd);
             Abb.Future.return ()
 
       let rec iterate_loop eventfd buf chan =
@@ -993,8 +1387,11 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
             in_event;
             out_event;
             iterate_fut;
-            body_readers = Id_map.empty;
+            streams = Id_map.empty;
+            cancelled = Id_map.empty;
             responses = Id_map.empty;
+            loop_error = None;
+            deliveries = Id_map.empty;
           }
         in
         loop t chan
@@ -1021,73 +1418,205 @@ module Make (Abb : Abb_intf.S with type Native.t = Unix.file_descr) = struct
       Abb.Chan.send chan msg
       >>| function
       | Ok () -> Ok ()
-      | Error `Chan_closed -> Error `Closed
-
-    let request t options headers body_reader meth_ uri =
-      let id, id_gen = Id.Gen.next t.id_gen in
-      t.id_gen <- id_gen;
-      let curl_req = { Request.options; headers; body_reader; meth_; uri; id } in
-      (* [Service_local.call] handles reply-chan allocation, send,
-         recv, and re-materialization on the caller's State.t.  The
-         returned future carries the response result; if the service
-         is closed the call yields [Error `Chan_closed] which we
-         surface as [Error `Closed] to match the existing API. *)
-      let response_fut =
-        let open Abb.Future.Infix_monad in
-        Service_local.call t.w (fun req -> Server.Msg.Request req) curl_req
-        >>= function
-        | Ok res -> Abb.Future.return res
-        | Error `Chan_closed -> Fc.return_err `Closed
-      in
-      Fc.return_ok (id, response_fut)
+      | Error `Chan_closed -> Error `Closed_err
 
     let cancel t id = send_to_chan t.w (Server.Msg.Cancel id)
+
+    (* Run [fut] and cancel the request when it ends in an abort or an exception. A determined
+       result never cancels. The wrapper promise owns the abort hook, because the combinators
+       that run a callback on failure do not fire it for an abort. The dependency makes an abort
+       of the wrapper spread to [fut]; the forked mirror copies [fut]'s outcome onto the wrapper. *)
+    let cancel_on_failure t id fut =
+      let open Abb.Future.Infix_monad in
+      let p = Abb.Future.Promise.create ~abort:(fun () -> Fc.ignore (cancel t id)) () in
+      let wrapped = Abb.Future.Promise.future p in
+      Abb.Future.add_dep ~dep:fut wrapped;
+      Abb.Future.fork
+        (Abb.Future.await_bind
+           (function
+             | `Det v -> Abb.Future.Promise.set p v
+             | `Exn (exn, bt) -> Abb.Future.Promise.set_exn p (exn, bt)
+             | `Aborted -> Abb.Future.abort wrapped)
+           fut)
+      >>= fun _ -> wrapped
+
+    (* Open a streaming request. The envelope reply is only the acceptance acknowledgement; the
+       response itself arrives on the request-owned stream channels. *)
+    let request_stream t options headers meth_ uri =
+      let id, id_gen = Id.Gen.next t.id_gen in
+      t.id_gen <- id_gen;
+      let stream =
+        {
+          Stream.events = Abb.Chan.create ~capacity:2 ();
+          Stream.body = Abb.Chan.create ~capacity:1 ();
+          completion =
+            (* Aborting the completion future cancels the request: the promise owns the abort
+               hook, because a wrapper future's abort hook does not fire for a direct abort of
+               the leaf the consumer holds. A normal resolution never runs the hook. *)
+            Abb.Future.Promise.create ~abort:(fun () -> Fc.ignore (cancel t id)) ();
+        }
+      in
+      let curl_req = { Request.options; headers; stream; meth_; uri; id } in
+      let open Abb.Future.Infix_monad in
+      let accepted = Service_local.call t.w (fun req -> Server.Msg.Request req) curl_req in
+      cancel_on_failure t id accepted
+      >>= function
+      | Ok Reply.Accepted -> Fc.return_ok (id, stream)
+      | Ok Reply.Cancelled | Error `Chan_closed ->
+          (* No usable acceptance: cancel the request and release the private channels. The
+             cancel is a no-op when the server never registered the request. *)
+          Fc.ignore (cancel t id)
+          >>= fun () ->
+          Abb.Chan.close stream.Stream.events;
+          Abb.Chan.close stream.Stream.body;
+          Fc.return_err `Closed_err
   end
 
   let default_connector = Connector.create ()
 
-  let call ?connector ?(options = Options.default) ?(headers = Headers.empty) meth_ uri =
+  (* Rebuild a closed [request_err] as an open row so the primed verbs keep the [> request_err ]
+     return type the buffered verbs have. *)
+  let widen_err err : [> request_err ] =
+    match err with
+    | `Closed_err -> `Closed_err
+    | `Cancelled_err -> `Cancelled_err
+    | `Curl_err e -> `Curl_err e
+    | `Body_limit_err -> `Body_limit_err
+
+  (* Open a streaming request and await its initial headers. Returns the connector and request id
+     alongside the streaming triple so the buffered call can cancel the request in its finally. *)
+  let call'_with_id ?connector ?(options = Options.default) ?(headers = Headers.empty) meth_ uri =
+    let open Abb.Future.Infix_monad in
+    let connector =
+      CCOption.map_or
+        ~default:default_connector
+        (fun connector -> Abb.Future.return connector)
+        connector
+    in
+    connector
+    >>= fun connector ->
+    Connector.request_stream connector options headers meth_ uri
+    >>= function
+    | Error (#request_err as err) -> Fc.return_err err
+    | Ok (id, stream) -> (
+        Connector.cancel_on_failure connector id (Abb.Chan.recv stream.Stream.events)
+        >>= function
+        | Error `Chan_closed ->
+            (* The events channel closed without a terminal: a rollback or a shutdown. Release
+               the request and the private channels. *)
+            Fc.ignore (Connector.cancel connector id)
+            >>= fun () ->
+            Abb.Chan.close stream.Stream.events;
+            Abb.Chan.close stream.Stream.body;
+            Fc.return_err `Closed_err
+        | Ok (Stream_event.Headers response) ->
+            let completion = Abb.Future.Promise.future stream.Stream.completion in
+            Fc.return_ok (connector, id, response, completion, stream.Stream.body)
+        | Ok (Stream_event.Terminal completion) -> (
+            (* Cancelled or failed before any header block completed. *)
+            Fc.ignore (Connector.cancel connector id)
+            >>= fun () ->
+            Abb.Chan.close stream.Stream.events;
+            Abb.Chan.close stream.Stream.body;
+            match completion.Response.Completion.result with
+            | `Terminated err -> Fc.return_err (widen_err err)
+            | `Completed -> Fc.return_err `Closed_err))
+
+  let call' ?connector ?options ?headers meth_ uri =
+    let open Fc.Infix_result_monad in
+    call'_with_id ?connector ?options ?headers meth_ uri
+    >>| fun (_, _, response, completion, body) -> (response, completion, body)
+
+  let get' ?connector ?options ?headers uri = call' ?connector ?options ?headers `GET uri
+
+  let put' ?connector ?options ?headers ?body uri =
+    call' ?connector ?options ?headers (`PUT body) uri
+
+  let post' ?connector ?options ?headers ?body uri =
+    call' ?connector ?options ?headers (`POST body) uri
+
+  let delete' ?connector ?options ?headers uri =
+    call' ?connector ?options ?headers (`DELETE None) uri
+
+  (* The largest body the buffered verbs accumulate by default. *)
+  let default_max_body_size = 64 * 1024 * 1024
+
+  (* Accumulate the body channel of a streamed response into one string. The channel close is the
+     end of the body. A chunk that would push the buffer past [max_body_size] ends the drain with
+     [Body_limit_err]: the buffer is dropped, the channel closes, and no later chunk is read. *)
+  let drain_body ?(max_body_size = default_max_body_size) body =
+    let open Abb.Future.Infix_monad in
+    let buf = Buffer.create 16 in
+    let rec loop () =
+      Abb.Chan.recv body
+      >>= function
+      | Ok chunk ->
+          if Buffer.length buf + String.length chunk > max_body_size then (
+            Buffer.clear buf;
+            Abb.Chan.close body;
+            Fc.return_err `Body_limit_err)
+          else (
+            Buffer.add_string buf chunk;
+            loop ())
+      | Error `Chan_closed -> Fc.return_ok (Buffer.contents buf)
+    in
+    loop ()
+
+  (* The buffered verbs drain the body channel of a streaming request and keep HTTP error statuses
+     as [Ok]. The request id stays live for the [finally] cancel: an abort of the caller, including
+     one before the first body chunk, cancels the curl handle at once. On success the cancel is a
+     no-op because the terminal per-request state is removed before the terminal event resolves.
+     The completion is awaited after the drain whatever it returned, so a body-cap overflow is
+     reported as [Body_limit_err] even when the close-driven cancellation wins the verdict. *)
+  let call
+      ?connector
+      ?(options = Options.default)
+      ?(headers = Headers.empty)
+      ?(max_body_size = default_max_body_size)
+      meth_
+      uri =
     let open Abb.Future.Infix_monad in
     Fc.protect_finally
-      ~setup:(fun () ->
-        let open Abb.Future.Infix_monad in
-        let connector =
-          match connector with
-          | None -> default_connector
-          | Some connector -> Abb.Future.return connector
-        in
-        connector
-        >>= fun connector ->
-        let open Fc.Infix_result_monad in
-        let buf = Buffer.create 10 in
-        let body s =
-          Buffer.add_string buf s;
-          Abb.Future.return ()
-        in
-        Connector.request connector options headers body meth_ uri
-        >>| fun (id, p) -> (connector, id, buf, p))
+      ~setup:(fun () -> call'_with_id ?connector ~options ~headers meth_ uri)
       (fun res ->
-        let open Fc.Infix_result_monad in
-        Abb.Future.return res >>= fun (_, _, buf, p) -> p >>| fun resp -> (resp, Buffer.contents buf))
+        let open Abb.Future.Infix_monad in
+        Abb.Future.return res
+        >>= function
+        | Error err -> Fc.return_err err
+        | Ok (_, _, response, completion, body) ->
+            drain_body ~max_body_size body
+            >>= fun drained -> completion >>| fun completion -> Ok (response, completion, drained))
       ~finally:(fun res ->
         Fc.ignore
           (let open Fc.Infix_result_monad in
            Abb.Future.return res
-           >>= fun (connector, id, _, _) ->
+           >>= fun (connector, id, _, _, _) ->
            (* We don't know if we are really destroying a connector or not, so
               however we got to this [finally], then cancel the request.  If we
               are in the [finally] because the request ended successfully, then
               this is a noop. *)
            Connector.cancel connector id))
     >>= function
-    | Ok res -> Fc.return_ok res
     | Error (#request_err as err) -> Fc.return_err err
+    | Ok (_, _, Error (#request_err as err)) -> Fc.return_err err
+    | Ok (response, { Response.Completion.result = `Completed; _ }, Ok body) ->
+        Fc.return_ok (response, body)
+    | Ok (_, { Response.Completion.result = `Terminated err; _ }, Ok _) ->
+        Fc.return_err (widen_err err)
+    | Ok (_, { Response.Completion.result = `Completed; _ }, Error _) ->
+        Fc.return_err `Body_limit_err
+    | Ok (_, { Response.Completion.result = `Terminated _; _ }, Error _) ->
+        Fc.return_err `Body_limit_err
 
-  let get ?connector ?options ?headers uri = call ?connector ?options ?headers `GET uri
-  let put ?connector ?options ?headers ?body uri = call ?connector ?options ?headers (`PUT body) uri
+  let get ?connector ?options ?headers ?max_body_size uri =
+    call ?connector ?options ?headers ?max_body_size `GET uri
 
-  let post ?connector ?options ?headers ?body uri =
-    call ?connector ?options ?headers (`POST body) uri
+  let put ?connector ?options ?headers ?max_body_size ?body uri =
+    call ?connector ?options ?headers ?max_body_size (`PUT body) uri
 
-  let delete ?connector ?options ?headers uri = call ?connector ?options ?headers (`DELETE None) uri
+  let post ?connector ?options ?headers ?max_body_size ?body uri =
+    call ?connector ?options ?headers ?max_body_size (`POST body) uri
+
+  let delete ?connector ?options ?headers ?max_body_size uri =
+    call ?connector ?options ?headers ?max_body_size (`DELETE None) uri
 end

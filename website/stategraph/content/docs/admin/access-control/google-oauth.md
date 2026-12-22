@@ -113,7 +113,7 @@ Look for OAuth messages. A missing or invalid OAuth variable stops Stategraph at
 
 ### Google Groups
 
-With an admin email and a service account, Stategraph reads each user's Google Groups at sign-in, and [group rules](/docs/admin/access-control/group-rules) grant capabilities from them. To also limit access to the members of some groups, set `STATEGRAPH_OAUTH_GOOGLE_GROUP` to one group or a comma-separated list:
+With an admin email and a service account, Stategraph reads each user's Google Groups at sign-in, and again at their first request after the groups lifetime, and [group rules](/docs/admin/access-control/group-rules) grant capabilities from them. A change of groups takes effect within the groups lifetime. To also limit access to the members of some groups, set `STATEGRAPH_OAUTH_GOOGLE_GROUP` to one group or a comma-separated list:
 
 ```bash
 # Google Groups whose members can sign in (optional)

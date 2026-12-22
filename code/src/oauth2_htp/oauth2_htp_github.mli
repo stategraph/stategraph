@@ -1,8 +1,10 @@
 (** Sign-in with GitHub. GitHub sign-in is OAuth2 without OIDC: it issues no ID token, so the user
     is read from the GitHub API with the access token. *)
 
+(** [`Bad_credentials_err] is GitHub refusing the access token of an API request (HTTP 401). *)
 type err =
   [ Oauth2_htp_requests.err
+  | `Bad_credentials_err
   | `Provider_err of string
   | `Unverified_email of string
   ]
@@ -105,6 +107,26 @@ val authorize : t -> Redeemed.t -> bool
 
 (** The session of a sign-in. Its [groups] are {!Groups.to_github_prefixed_list} of the groups. *)
 val session : Redeemed.t -> Oauth2_htp_session.t
+
+(** The credential that reads again the groups of [session]'s user: its access token. A token of a
+    GitHub OAuth App does not expire. *)
+val renewal_credential :
+  t -> Oauth2_htp_session.t -> Oauth2_htp_secret.plain Oauth2_htp_secret.t option
+
+(** Read again, with the access token [credential] of an earlier sign-in, the groups of the user who
+    signed in, as {!Groups.to_github_prefixed_list} gives them. [Refused] when GitHub no longer
+    vouches for the user: it refuses the token, or the user is not an active member of the
+    authorized orgs of [t] any more, so {!authorize} would refuse a sign-in.
+
+    Unlike {!groups}, a team or an ancestor that cannot be read is an [Error]: groups with fewer
+    teams than the user is in would remove their grants. The token is never replaced. [user] is for
+    logging only. *)
+val renew_groups :
+  now:Ptime.t ->
+  user:Oauth2_htp_subject.t ->
+  credential:Oauth2_htp_secret.plain Oauth2_htp_secret.t ->
+  t ->
+  (Oauth2_htp_secret.plain Oauth2_htp_renewed.t, [> err ]) result Abb.Future.t
 
 module Tests : sig
   (** [team ~org ~slug] is the team [slug] of the organization [org]. *)

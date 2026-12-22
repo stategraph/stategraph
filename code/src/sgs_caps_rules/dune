@@ -10,6 +10,7 @@
   sg_caps_json
   sg_caps_match
   sgs_user
+  sln
   uuidm
   yojson)
  (preprocessor_deps

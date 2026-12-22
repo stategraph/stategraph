@@ -84,6 +84,14 @@ let respond_consume_err ctx = function
         ~id:"INVITATION_ALREADY_ACCEPTED"
         ~data:"That invitation has already been accepted"
         ctx
+  | `Tenant_closed ->
+      Sgs_eplib.respond_error
+        ~status:`Conflict
+        ~id:"TENANT_CLOSED"
+        ~data:
+          "The tenant of this invitation is closed. Ask one of its administrators to reopen it, \
+           then use this link again."
+        ctx
 
 let respond_act_err ctx = function
   | `Not_found ->

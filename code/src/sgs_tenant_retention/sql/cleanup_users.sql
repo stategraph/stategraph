@@ -1,6 +1,7 @@
 -- The members of a deleted tenant that belong to no tenant any more.  A user that the history of
 -- another tenant still names keeps its row with its personal data blanked; any other one goes,
--- with its tokens.  Runs after delete_tenant.sql, in its transaction.
+-- with its tokens.  Either way its stored OAuth credential goes.  Runs after delete_tenant.sql, in
+-- its transaction.
 with
 orphans as (
     select u.id
@@ -25,7 +26,12 @@ referenced as (
         or exists (select 1 from states as s where s.deleted_by = o.id)
 ),
 delete_access_tokens as (
-    delete from access_tokens as a using orphans as o where a.user_id = o.id returning 1
+    delete from access_tokens as a
+    where a.user_id = any(array(select o.id from orphans as o))
+    returning 1
+),
+delete_oauth2_credentials as (
+    delete from user_oauth2_credentials as c using orphans as o where c.user_id = o.id returning 1
 ),
 blank_users as (
     update users as u
@@ -50,6 +56,7 @@ delete_users as (
 )
 select jsonb_build_object(
     'access_tokens', (select count(*) from delete_access_tokens),
+    'oauth2_credentials', (select count(*) from delete_oauth2_credentials),
     'users_blanked', (select count(*) from blank_users),
     'users_deleted', (select count(*) from delete_users)
 )

@@ -4,11 +4,14 @@
   abb
   abbs
   containers
+  duration
   mql_sql
   pgsql_io
   sg_caps_ops
   sgs_api
+  sgs_config
   sgs_user
+  sln
   uuidm)
  (preprocessor_deps
   (glob_files_rec sql/*))

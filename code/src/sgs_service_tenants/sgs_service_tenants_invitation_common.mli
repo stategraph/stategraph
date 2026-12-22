@@ -25,10 +25,11 @@ val respond_json :
   status:Cohttp.Code.status_code -> string -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
 
 (** Answer a failed lookup. Expiry is 410 Gone rather than 404: the link was real, and "expired, ask
-    for a new one" is a different instruction than "this was never valid". *)
+    for a new one" is a different instruction than "this was never valid". A closed tenant is 409
+    [TENANT_CLOSED]: the link still works once the tenant is reopened. *)
 val respond_consume_err :
   ('a, 'b) Brtl_ctx.t ->
-  [< `Not_found | `Expired | `Revoked | `Already_accepted ] ->
+  [< `Not_found | `Expired | `Revoked | `Already_accepted | `Tenant_closed ] ->
   ('a, Brtl_rspnc.t) Brtl_ctx.t
 
 val respond_act_err :

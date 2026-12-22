@@ -54,20 +54,48 @@ val type_ : stored t -> Type_.t
 val avatar_url : stored t -> string option
 val auth_origin : stored t -> string option
 
-(** What this user is allowed to do (the [capability_trie] column on the user row). Admin status is
-    derived from it: a user administers a whole installation when their [admin] scope reaches every
-    tenant, and one tenant when it reaches that tenant. *)
+(** What this user is allowed to do through a browser session (the [capability_trie] column on the
+    user row, or the baseline once the user's group grants lapsed). Admin status is derived from it:
+    a user administers a whole installation when their [admin] scope reaches every tenant, and one
+    tenant when it reaches that tenant. *)
 val capabilities : stored t -> Sg_caps.t
+
+(** What this user is allowed to do through an API token: {!capabilities} until the user's group
+    grants lapse (one groups lifetime after the identity provider last confirmed the user's groups,
+    plus the groups grace while it does not answer), the baseline otherwise. An API token outlives
+    the sign-in that read the groups, so it gets the group grants only while they can be read again
+    without the user. *)
+val api_token_capabilities : stored t -> Sg_caps.t
+
+(** Whether the user's groups should be read again before the user is served: one groups lifetime
+    passed since their last read, a stored credential can read the groups without the user, no
+    failed read asks to wait, and some group rule exists. *)
+val groups_renewal_due : stored t -> bool
 
 val enrich : 'a t -> Pgsql_io.t -> (stored t, [> enrich_err ]) result Abb.Future.t
 
-(** Recompute-and-persist the user's effective capabilities at login: overwrite the
-    [capability_trie] column with [base_capability_trie] joined with [group_caps] (what the user's
-    IdP group rules grant — nothing when there are none), and return the result to mint the session
-    from. Login is the sole recompute point for the [capability_trie] column. [`User_not_found_err]
-    if the user row is absent. *)
+(** The deadlines of a read of a user's groups, as Unix times. [renew_at]: the first request after
+    it reads the groups again (the start of the read plus the groups lifetime). [valid_until]: the
+    group grants lapse then, unless a read answers before ([renew_at] plus the groups grace). *)
+type groups_deadlines = {
+  renew_at : float;
+  valid_until : float;
+}
+
+(** Recompute-and-persist the user's effective capabilities from a read of their groups, at a
+    sign-in or at a renewal of the groups: overwrite the [capability_trie] column with
+    [base_capability_trie] joined with [group_caps] (what the user's IdP group rules grant — nothing
+    when there are none), and return the result to mint the session from. [groups_deadlines] is when
+    the groups are read again and when the group grants lapse, [None] when the groups cannot be read
+    again without the user: see {!capabilities} and {!api_token_capabilities}. Sign-ins and renewals
+    are the only recompute points for the [capability_trie] column. [`User_not_found_err] if the
+    user row is absent. *)
 val recompute_login_capabilities :
-  group_caps:Sg_caps.t -> Pgsql_io.t -> Uuidm.t -> (Sg_caps.t, [> enrich_err ]) result Abb.Future.t
+  group_caps:Sg_caps.t ->
+  groups_deadlines:groups_deadlines option ->
+  Pgsql_io.t ->
+  Uuidm.t ->
+  (Sg_caps.t, [> enrich_err ]) result Abb.Future.t
 
 (** Hardcoded default user capabilities, used as a fallback when the [default_user_caps] system
     setting is absent or unparseable. Matches the value seeded by the database migration. *)

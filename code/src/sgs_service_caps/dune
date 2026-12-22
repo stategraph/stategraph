@@ -8,6 +8,7 @@
   brtl_ep
   cohttp
   containers
+  duration
   json_schema
   logs
   mql_sql

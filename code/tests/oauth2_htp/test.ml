@@ -146,6 +146,44 @@ let signed_value_test =
       Oth_abb.Assert.none_pp ~pp:(fun _ _ -> ()) (validate "not|signed");
       Abb.Future.return ())
 
+let seal_test =
+  Oth_abb.test ~name:"encryption.seal" (fun () ->
+      let context = "user-1" in
+      CCList.iter
+        (fun secret ->
+          CCList.iter
+            (fun value ->
+              let sealed = Enc.seal ~secret ~context value in
+              Oth_abb.Assert.Eq.string
+                ~expected:value
+                ~actual:(Oth_abb.Assert.some (Enc.unseal ~secret ~context sealed)))
+            [ ""; "gho_token"; "a refresh token with spaces and \x00 bytes" ])
+        [ secret_16; secret_24; secret_32; "a secret of another length" ];
+      let sealed = Enc.seal ~secret:secret_16 ~context "gho_token" in
+      (* Two seals of one value differ: each has a nonce of its own. *)
+      Oth_abb.Assert.not_true
+        (CCString.equal sealed (Enc.seal ~secret:secret_16 ~context "gho_token"));
+      (* Another context, another secret, or a changed value do not open. *)
+      Oth_abb.Assert.none_pp
+        ~pp:(fun _ _ -> ())
+        (Enc.unseal ~secret:secret_16 ~context:"user-2" sealed);
+      Oth_abb.Assert.none_pp ~pp:(fun _ _ -> ()) (Enc.unseal ~secret:secret_32 ~context sealed);
+      let flipped =
+        CCString.mapi
+          (fun i c ->
+            (* Every bit of a character in the middle is significant. *)
+            match i = 20 with
+            | true -> if Char.equal c 'A' then 'B' else 'A'
+            | false -> c)
+          sealed
+      in
+      Oth_abb.Assert.none_pp ~pp:(fun _ _ -> ()) (Enc.unseal ~secret:secret_16 ~context flipped);
+      Oth_abb.Assert.none_pp ~pp:(fun _ _ -> ()) (Enc.unseal ~secret:secret_16 ~context "short");
+      Oth_abb.Assert.none_pp
+        ~pp:(fun _ _ -> ())
+        (Enc.unseal ~secret:secret_16 ~context "not base64 $$");
+      Abb.Future.return ())
+
 let nonce_test =
   Oth_abb.test ~name:"encryption.nonce" (fun () ->
       let nonce = Enc.nonce 32 in
@@ -466,6 +504,7 @@ let () =
           secret_bytes_test;
           cipher_test;
           signed_value_test;
+          seal_test;
           nonce_test;
           jwk_test;
           json_test;

@@ -1,6 +1,9 @@
 "use client";
 
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { CopyButton } from "@/components/ui/copy-button";
+import { useTheme } from "@/contexts";
 import type { Capabilities } from "@/lib/api/capabilities";
 
 /**
@@ -18,6 +21,7 @@ import type { Capabilities } from "@/lib/api/capabilities";
  */
 export function PermissionInfo({ capabilities }: { capabilities: Capabilities | undefined }) {
   const json = JSON.stringify(capabilities ?? {}, null, 2);
+  const { resolvedTheme } = useTheme();
 
   return (
     <div className="space-y-4">
@@ -34,9 +38,25 @@ export function PermissionInfo({ capabilities }: { capabilities: Capabilities | 
       {capabilities === undefined ? (
         <div className="text-sm text-[var(--sg-text-muted)]">Loading...</div>
       ) : (
-        <pre className="text-xs font-mono bg-[var(--sg-bg-0)] border border-[var(--sg-border)] rounded p-3 overflow-x-auto text-[var(--sg-text)]">
-          {json}
-        </pre>
+        <div className="bg-[var(--sg-bg-0)] border border-[var(--sg-border)] rounded overflow-x-auto">
+          <SyntaxHighlighter
+            language="json"
+            style={resolvedTheme === "dark" ? vscDarkPlus : vs}
+            wrapLongLines={false}
+            customStyle={{
+              margin: 0,
+              padding: "0.75rem",
+              border: "none",
+              background: "transparent",
+              backgroundColor: "transparent",
+              fontSize: "0.75rem",
+              lineHeight: "1.5",
+            }}
+            codeTagProps={{ style: { fontFamily: "var(--font-mono, ui-monospace, monospace)" } }}
+          >
+            {json}
+          </SyntaxHighlighter>
+        </div>
       )}
     </div>
   );

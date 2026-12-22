@@ -44,6 +44,39 @@ type github_oauth = {
 }
 [@@deriving show]
 
+module Tenant_durations = struct
+  module Tenant = struct
+    type t =
+      | Id of Uuidm.t
+      | Name of string
+    [@@deriving show, eq]
+  end
+
+  type t = {
+    default : Duration.t;
+    tenants : (Tenant.t * Duration.t) list;
+  }
+  [@@deriving show]
+
+  let make ?(tenants = []) default = { default; tenants }
+  let default t = t.default
+  let tenants t = t.tenants
+
+  (* An entry by id wins over an entry by name. *)
+  let of_tenant t ~id ~name =
+    let find matches =
+      CCList.find_map
+        (fun (tenant, duration) ->
+          match matches tenant with
+          | true -> Some duration
+          | false -> None)
+        t.tenants
+    in
+    CCOption.or_lazy
+      ~else_:(fun () -> find (Tenant.equal (Tenant.Name name)))
+      (find (Tenant.equal (Tenant.Id id)))
+end
+
 type t = {
   db : string;
   db_connect_timeout : float;
@@ -105,6 +138,8 @@ type t = {
   magic_link_secret : string option;
   (* STATEGRAPH_INVITATION_TTL_HOURS: how long a tenant invitation link stays valid. *)
   invitation_ttl_hours : int;
+  groups_ttl : Tenant_durations.t;
+  groups_grace : Tenant_durations.t;
   (* STATEGRAPH_TENANT_RETENTION: [off] runs no task, [schedule] puts each closed tenant on the
      deletion schedule and deletes nothing, [delete] also deletes the tenants whose deletion is
      due. *)
@@ -167,6 +202,89 @@ let compute_oauth2_config_hash ~provider_type ~client_id ~email_domain ~provider
   let combined = CCString.concat "|" parts in
   (* Simple hash using Digest - produces hex string *)
   Digest.string combined |> Digest.to_hex
+
+type bounds = {
+  min : int;
+  max : int;
+}
+
+let groups_ttl_minutes_bounds = { min = 5; max = 10080 }
+let groups_grace_hours_bounds = { min = 0; max = 168 }
+
+(* A duration, counted in [unit] ([minutes] or [hours]) by [of_count]. *)
+type duration_unit = {
+  unit : string;
+  of_count : int -> Duration.t;
+}
+
+let minutes = { unit = "minutes"; of_count = Duration.of_min }
+let hours = { unit = "hours"; of_count = Duration.of_hour }
+
+let tenants_default ~key ~bounds ~unit ~default () =
+  let { min = low; max = high } = bounds in
+  match CCOption.map CCString.trim (Sys.getenv_opt key) with
+  | None | Some "" -> Ok (unit.of_count default)
+  | Some value -> (
+      match CCInt.of_string value with
+      | Some count when count >= low && count <= high -> Ok (unit.of_count count)
+      | Some _ | None ->
+          Error
+            (`Key_error (Printf.sprintf "%s: must be an integer between %d and %d" key low high)))
+
+(* [<tenant id or name>=<count>], separated by whitespace. The last [=] separates the count, so a
+   name may hold one. *)
+let tenants_entries ~key ~bounds ~unit () =
+  let { min = low; max = high } = bounds in
+  let entry text =
+    match CCString.Split.right ~by:"=" text with
+    | Some (tenant, count) when Sln_string.is_non_empty tenant -> (
+        match CCInt.of_string count with
+        | Some count when count >= low && count <= high ->
+            let tenant =
+              CCOption.map_or
+                ~default:(Tenant_durations.Tenant.Name tenant)
+                (fun id -> Tenant_durations.Tenant.Id id)
+                (Uuidm.of_string tenant)
+            in
+            Ok (tenant, unit.of_count count)
+        | Some _ | None ->
+            Error
+              (`Key_error
+                 (Printf.sprintf
+                    "%s: %s: the %s must be an integer between %d and %d"
+                    key
+                    text
+                    unit.unit
+                    low
+                    high)))
+    | Some _ | None ->
+        Error
+          (`Key_error (Printf.sprintf "%s: %s is not <tenant id or name>=<%s>" key text unit.unit))
+  in
+  let open CCResult.Infix in
+  CCResult.map_l entry (CCOption.map_or ~default:[] Sln_string.words (Sys.getenv_opt key))
+  >>= fun tenants ->
+  match
+    CCList.find_opt
+      (fun (tenant, _) ->
+        CCList.count (fun (other, _) -> Tenant_durations.Tenant.equal tenant other) tenants > 1)
+      tenants
+  with
+  | Some (tenant, _) ->
+      let tenant =
+        match tenant with
+        | Tenant_durations.Tenant.Id id -> Uuidm.to_string id
+        | Tenant_durations.Tenant.Name name -> name
+      in
+      Error (`Key_error (Printf.sprintf "%s: Tenant \"%s\" is specified more than once" key tenant))
+  | None -> Ok tenants
+
+let tenant_durations ~default_key ~tenants_key ~bounds ~unit ~default () =
+  let open CCResult.Infix in
+  tenants_default ~key:default_key ~bounds ~unit ~default ()
+  >>= fun default ->
+  tenants_entries ~key:tenants_key ~bounds ~unit ()
+  >|= fun tenants -> Tenant_durations.make ~tenants default
 
 (* Parse OAuth2 configuration from environment variables *)
 let parse_oauth2_config () =
@@ -373,6 +491,22 @@ let create ?(github_app_managed = false) () =
   (* Parse OAuth2 configuration if present *)
   parse_oauth2_config ()
   >>= fun oauth2 ->
+  tenant_durations
+    ~default_key:"STATEGRAPH_OAUTH_GROUPS_TTL_MINUTES"
+    ~tenants_key:"STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES"
+    ~bounds:groups_ttl_minutes_bounds
+    ~unit:minutes
+    ~default:60
+    ()
+  >>= fun groups_ttl ->
+  tenant_durations
+    ~default_key:"STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS"
+    ~tenants_key:"STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS"
+    ~bounds:groups_grace_hours_bounds
+    ~unit:hours
+    ~default:24
+    ()
+  >>= fun groups_grace ->
   (* OAuth redirect base URL - where Google redirects after auth.
      In development, this needs to be the backend URL (e.g., http://localhost:8080)
      since the frontend dev server doesn't handle /oauth2/* routes.
@@ -535,6 +669,8 @@ let create ?(github_app_managed = false) () =
       gitlab_api_base;
       magic_link_secret;
       invitation_ttl_hours;
+      groups_ttl;
+      groups_grace;
       tenant_retention_mode;
       tenant_retention_days;
       tenant_retention_notice_days;
@@ -608,6 +744,8 @@ let aegis_api_base t = t.aegis_api_base
 let aegis_service_token t = t.aegis_service_token
 let magic_link_secret t = t.magic_link_secret
 let invitation_ttl_hours t = t.invitation_ttl_hours
+let groups_ttl t = t.groups_ttl
+let groups_grace t = t.groups_grace
 let tenant_retention_mode t = t.tenant_retention_mode
 let tenant_retention_days t = t.tenant_retention_days
 let tenant_retention_notice_days t = t.tenant_retention_notice_days

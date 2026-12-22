@@ -83,7 +83,9 @@ The organizations and teams are the user's groups for [group rules](/docs/admin/
 
 A rule must name the group with its prefix: `{"group": "github:Acme/platform"}` matches the members of the team, while `{"group": "Acme/platform"}` matches no GitHub user. `{"group": "github:*"}` matches every user who signs in with GitHub.
 
-A change of teams takes effect at the user's next sign-in. If Stategraph cannot read the teams at a sign-in, it logs an error and the user's groups are their organizations only, until the next sign-in.
+Stategraph keeps the user's token, encrypted, and reads their organizations and teams again at their first request after their group grants expire, so a change of teams takes effect within the groups lifetime (60 minutes by default), without a new sign-in. A user who leaves the organizations of `STATEGRAPH_OAUTH_GITHUB_ORG`, or revokes the token, loses the group grants at the next read. See [When a change of groups takes effect](/docs/admin/access-control/group-rules#when-a-change-of-groups-takes-effect). If Stategraph cannot read the teams at a sign-in, it logs an error and the user's groups are their organizations only, until the next sign-in or read of their groups.
+
+Use a GitHub OAuth App, as in step 1: the user tokens of a GitHub App expire after eight hours, and the group grants of its users then go at the next read.
 
 ### GitHub Enterprise Server
 

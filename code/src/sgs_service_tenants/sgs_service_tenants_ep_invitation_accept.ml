@@ -127,6 +127,10 @@ let run _config storage body =
           | Error `Revoked -> Abb.Future.return (Common.respond_consume_err ctx `Revoked)
           | Error `Already_accepted ->
               Abb.Future.return (Common.respond_consume_err ctx `Already_accepted)
+          | Error `Tenant_closed ->
+              Logs.warn (fun m ->
+                  m "%s : INVITATION_ACCEPT_FAILED : tenant_closed" (Brtl_ctx.token ctx));
+              Abb.Future.return (Common.respond_consume_err ctx `Tenant_closed)
           | Error (`Tenant_missing_err tenant_id) ->
               (* Unreachable in a consistent database (see [accept]): a 500 rather than a blank name. *)
               Logs.err (fun m ->

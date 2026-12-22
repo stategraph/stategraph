@@ -22,6 +22,7 @@ module Status = struct
     | `String "expired" -> Ok `Expired
     | `String "pending" -> Ok `Pending
     | `String "revoked" -> Ok `Revoked
+    | `String "tenant_closed" -> Ok `Tenant_closed
     | json -> Error ("Unknown value: " ^ Yojson.Safe.pretty_to_string json)
 
   let t_to_yojson = function
@@ -29,12 +30,14 @@ module Status = struct
     | `Expired -> `String "expired"
     | `Pending -> `String "pending"
     | `Revoked -> `String "revoked"
+    | `Tenant_closed -> `String "tenant_closed"
 
   type t =
     ([ `Accepted
      | `Expired
      | `Pending
      | `Revoked
+     | `Tenant_closed
      ]
     [@of_yojson t_of_yojson] [@to_yojson t_to_yojson])
   [@@deriving yojson { strict = false; meta = true }, show, eq]

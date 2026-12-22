@@ -5,6 +5,7 @@ module Json = Oauth2_htp_json
 
 type err =
   [ Oauth2_htp_requests.err
+  | `Bad_credentials_err
   | `Provider_err of string
   | `Unverified_email of string
   ]
@@ -149,6 +150,7 @@ let get ~access_token ~api_base path params =
       ]
     (api_base ^ path ^ suffix)
   >>| CCResult.map_err (function
+    | `Unexpected_status (401, _) -> `Bad_credentials_err
     | `Unexpected_status (status, body) ->
         let message = github_error_message body in
         let detail = if message = "" then "" else ": " ^ message in
@@ -335,12 +337,15 @@ let redeem ~redirect_uri ~code t =
       access_token;
     }
 
+let member_of_authorized_org t organizations =
+  CCList.exists
+    (fun org -> CCList.mem ~eq:CCString.equal_caseless org organizations)
+    (Sln_list.Non_empty.to_list t.authorized_orgs)
+
 let authorize t { Redeemed.user = _; email; groups; avatar_url = _; access_token = _ } =
   let authorized_orgs = Sln_list.Non_empty.to_list t.authorized_orgs in
-  let member organizations org = CCList.mem ~eq:CCString.equal_caseless org organizations in
   match groups with
-  | Some { Groups.organizations; teams = _ }
-    when CCList.exists (member organizations) authorized_orgs -> true
+  | Some { Groups.organizations; teams = _ } when member_of_authorized_org t organizations -> true
   | Some _ ->
       Logs.warn (fun m ->
           m
@@ -358,7 +363,42 @@ let session { Redeemed.user; email; groups; avatar_url; access_token } =
     groups = CCOption.map Groups.to_github_prefixed_list groups;
     avatar_url;
     access_token;
+    refresh_token = None;
   }
+
+let renewal_credential _t session =
+  Some (Oauth2_htp_secret.plain session.Oauth2_htp_session.access_token)
+
+let renew_groups ~now:_ ~user ~credential t =
+  let open Abb.Future.Infix_monad in
+  let access_token = Oauth2_htp_secret.reveal credential in
+  (let open Abbs_fc.Infix_result_monad in
+   org_logins ~access_token ~api_base:t.api_base
+   >>= fun organizations ->
+   user_teams ~access_token ~api_base:t.api_base ~authorized_orgs:t.authorized_orgs
+   >>| fun teams -> { Groups.organizations; teams })
+  >>| function
+  | Ok ({ Groups.organizations; teams = _ } as groups) when member_of_authorized_org t organizations
+    ->
+      Ok
+        (Oauth2_htp_renewed.Groups
+           { groups = Groups.to_github_prefixed_list groups; credential = None })
+  | Ok { Groups.organizations = _; teams = _ } ->
+      Logs.info (fun m ->
+          m
+            "%a is no longer an active member of %s"
+            Oauth2_htp_subject.pp
+            user
+            (CCString.concat ", " (Sln_list.Non_empty.to_list t.authorized_orgs)));
+      Ok Oauth2_htp_renewed.Refused
+  | Error `Bad_credentials_err ->
+      Logs.info (fun m ->
+          m
+            {|GitHub refused the stored token of %a: revoked, or the client is a GitHub App, whose user tokens expire|}
+            Oauth2_htp_subject.pp
+            user);
+      Ok Oauth2_htp_renewed.Refused
+  | Error err -> Error err
 
 (* Constructors that only a test needs; the provider builds its values from GitHub's answers. *)
 module Tests = struct

@@ -7,7 +7,12 @@
 -- $user_id given : that one user, whatever their type -- the endpoints take a user id from the
 --                  caller and must answer about exactly it -- or no row at all when no active user
 --                  has that id, which they answer with 404.
-select capability_trie
+-- Both without the group grants that lapsed: a group grant that lapsed does not count.
+select
+    case
+        when groups_valid_until < now() then base_capability_trie
+        else capability_trie
+    end
 from users
 where state = 'active'
   and ($user_id::uuid is null or id = $user_id::uuid)

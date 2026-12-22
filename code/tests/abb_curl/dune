@@ -1,0 +1,21 @@
+(executable
+ (name test)
+ (modules abb_curl_test_server test)
+ (libraries
+  abb_curl
+  abb_fc
+  abb_intf
+  abb_scheduler_luv
+  containers
+  oth
+  oth_abb
+  sln
+  uri))
+
+; One handle builds the gated suite. It is deliberately not a (test) stanza, so `dune runtest
+; code/tests` never promotes it and the ungated run stays free of a scheduler. Run it explicitly
+; with `dune exec code/tests/abb_curl/test.exe`.
+
+(alias
+ (name abb-curl)
+ (deps test.exe))

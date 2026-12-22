@@ -215,6 +215,67 @@ val magic_link_secret : t -> string option
     main mitigation for an invitation sent to the wrong address. *)
 val invitation_ttl_hours : t -> int
 
+(** A duration that the configuration sets for every tenant, with entries for some tenants: the
+    groups lifetime, and the groups grace. *)
+module Tenant_durations : sig
+  module Tenant : sig
+    (** A tenant, by its id or by its name. *)
+    type t =
+      | Id of Uuidm.t
+      | Name of string
+    [@@deriving show, eq]
+  end
+
+  type t [@@deriving show]
+
+  val make : ?tenants:(Tenant.t * Duration.t) list -> Duration.t -> t
+
+  (** The duration of a tenant that sets none. *)
+  val default : t -> Duration.t
+
+  (** The durations of some tenants, which neither the API nor the CLI can change. *)
+  val tenants : t -> (Tenant.t * Duration.t) list
+
+  (** The duration the configuration sets for the tenant of [id] and [name], if any: an entry by id
+      wins over an entry by name. *)
+  val of_tenant : t -> id:Uuidm.t -> name:string -> Duration.t option
+end
+
+(** The groups lifetimes. The group grants of a user hold for a groups lifetime after the identity
+    provider last confirmed the user's groups; the first request after it reads them again. It
+    bounds how long a group grant survives the revocation of its membership.
+
+    STATEGRAPH_OAUTH_GROUPS_TTL_MINUTES, 60 when unset or empty, is the default.
+    STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES sets the lifetimes of some tenants: for example
+    [Default=30 3f2a6c9e-4b1d-4e8a-9c7f-1d2e3f4a5b6c=120] gives 30 minutes to the tenant named
+    [Default], and 120 to the tenant of that id. Each lifetime is from 5 to 10080 minutes (a week);
+    an entry that is not [<tenant id or name>=<minutes>], or names a tenant twice, is a
+    configuration error. A tenant name with whitespace is named by its id. *)
+val groups_ttl : t -> Tenant_durations.t
+
+(** The groups graces. While the identity provider does not answer, the group grants of a user hold
+    for a groups grace past their lifetime, so that an outage of the provider does not take them
+    away; an answer of the provider ends it.
+
+    STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS, 24 when unset or empty, is the default.
+    STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS sets the graces of some tenants, as
+    STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES does the lifetimes, in hours. Each grace is from 0
+    to 168 hours (a week). *)
+val groups_grace : t -> Tenant_durations.t
+
+(** Inclusive bounds. *)
+type bounds = {
+  min : int;
+  max : int;
+}
+
+(** The bounds of a groups lifetime, in minutes: [{ min = 5; max = 10080 }]. [min] is the time a
+    failed read of the groups waits before the next one. *)
+val groups_ttl_minutes_bounds : bounds
+
+(** The bounds of a groups grace, in hours: [{ min = 0; max = 168 }]. *)
+val groups_grace_hours_bounds : bounds
+
 (** STATEGRAPH_TENANT_RETENTION (default [off]): [off] runs no tenant retention task, [schedule]
     puts each closed tenant on the deletion schedule and deletes nothing, [delete] also deletes the
     tenants whose deletion is due. Another value is a config error. *)

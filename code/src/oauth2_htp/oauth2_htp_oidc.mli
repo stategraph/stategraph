@@ -20,6 +20,7 @@ type err =
   | `Invalid_discovery of string
   | `Missing_claim of string
   | `Invalid_claim of string
+  | `Groups_claim_missing_err of string
   ]
 [@@deriving show]
 
@@ -48,7 +49,9 @@ val login_url : t -> string
     or a number, and an email. The email must be verified unless [email_verified] is absent;
     [email_verified] is a boolean or the string ["true"] or ["false"]. The groups claim, when
     present, is a string or an array of strings; without it the user is in no group. A claim of
-    another shape is [`Invalid_claim claim]. *)
+    another shape is [`Invalid_claim claim]. The session keeps the refresh token of the token
+    response, when there is one: the provider issues it when the sign-in asked for [offline_access].
+*)
 val redeem :
   now:float ->
   redirect_uri:string ->
@@ -63,3 +66,28 @@ val redeem :
     ahead. A missing claim is [`Missing_claim claim], and a claim of another shape
     [`Invalid_claim claim]. Returns its claims. *)
 val verify : now:float -> t -> Jwt.decoded Jwt.t -> (Yojson.Safe.t, [> err ]) result Abb.Future.t
+
+(** The credential that reads again the groups of [session]'s user: its refresh token, which the
+    provider issues when the sign-in asked for [offline_access]; [None] without. *)
+val renewal_credential :
+  t -> Oauth2_htp_session.t -> Oauth2_htp_secret.plain Oauth2_htp_secret.t option
+
+(** Read again the groups of the user [user] (the [sub] of their sign-in) with their refresh token
+    [credential], without the user: a [refresh_token] grant at the token endpoint, then the claims
+    of its ID token and userinfo, as {!redeem} reads them. The [Groups] answer carries the
+    replacement refresh token the provider issued, when it rotated the token.
+
+    - [Refused] when the provider no longer vouches for the user: it answers [invalid_grant] (the
+      user signed out, was deactivated, or the token expired), or the claims are of another [sub].
+    - [`Groups_claim_missing_err claim] when neither the ID token nor userinfo has the groups claim:
+      a provider that sends it only at a sign-in would otherwise remove every group grant.
+
+    The token is sent with the client credentials in the form only when HTTP Basic is refused
+    ([invalid_client] or HTTP 401): a token already spent by a failed request is never sent again.
+*)
+val renew_groups :
+  now:Ptime.t ->
+  user:Oauth2_htp_subject.t ->
+  credential:Oauth2_htp_secret.plain Oauth2_htp_secret.t ->
+  t ->
+  (Oauth2_htp_secret.plain Oauth2_htp_renewed.t, [> err ]) result Abb.Future.t

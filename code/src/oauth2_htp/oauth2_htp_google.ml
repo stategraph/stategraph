@@ -208,7 +208,7 @@ let admin_token ~endpoints ~now group =
       | Error _ as err -> Abb.Future.return err)
 
 (* Use the [hasMember] API to check for the user's presence in the group or its nested
-   subgroups. *)
+   subgroups. A group that does not exist has no member. *)
 let user_in_group ~endpoints ~access_token group email =
   let open Abb.Future.Infix_monad in
   let headers = [ ("Authorization", "Bearer " ^ access_token) ] in
@@ -222,41 +222,27 @@ let user_in_group ~endpoints ~access_token group email =
   in
   Oauth2_htp_requests.unmarshal ~headers (url "hasMember")
   >>= function
-  | Ok json -> (
-      match decode "hasMember" Has_member.of_yojson json with
-      | Ok { Has_member.is_member } -> Abb.Future.return is_member
-      | Error err ->
-          Logs.err (fun m -> m "checking membership in group %s: %a" group pp_err err);
-          Abb.Future.return false)
+  | Ok json ->
+      Abb.Future.return
+        (CCResult.map
+           (fun { Has_member.is_member } -> is_member)
+           (decode "hasMember" Has_member.of_yojson json))
   | Error (`Unexpected_status (404, _)) ->
       Logs.err (fun m -> m "error checking membership in group %s: group does not exist" group);
-      Abb.Future.return false
+      Abbs_fc.return_ok false
   | Error (`Unexpected_status (400, _)) -> (
       (* hasMember can say no for a member whose email is from a different domain than the group's.
-         The member object answers for those. *)
+         The member object answers for those, and is absent for a user who is not a member. *)
       Oauth2_htp_requests.unmarshal ~headers (url "members")
-      >>= function
+      >>| function
       (* Only count the user as belonging to the group if they are ACTIVE. *)
-      | Ok json -> (
-          match decode "members" Member.of_yojson json with
-          | Ok { Member.status } -> Abb.Future.return (CCString.equal "ACTIVE" status)
-          | Error err ->
-              Logs.err (fun m -> m "checking member %s of group %s: %a" email group pp_err err);
-              Abb.Future.return false)
-      | Error _ ->
-          Logs.err (fun m ->
-              m
-                "error using get API to check member %s of google group %s: user not in the group"
-                email
-                group);
-          Abb.Future.return false)
-  | Error err ->
-      Logs.err (fun m ->
-          m
-            "error checking group membership: %a"
-            Oauth2_htp_requests.pp_err
-            (err :> Oauth2_htp_requests.err));
-      Abb.Future.return false
+      | Ok json ->
+          CCResult.map
+            (fun { Member.status } -> CCString.equal "ACTIVE" status)
+            (decode "members" Member.of_yojson json)
+      | Error (`Unexpected_status (404, _)) -> Ok false
+      | Error err -> Error err)
+  | Error err -> Abbs_fc.return_err err
 
 (* Every group the user is a member of, read page by page. *)
 let user_groups ~endpoints ~access_token email =
@@ -312,7 +298,14 @@ let groups_of ~endpoints ~now group email =
           Abbs_fc.return_some []
       | Ok access_token ->
           Abbs_fc.List.filter
-            ~f:(fun group -> user_in_group ~endpoints ~access_token group email)
+            ~f:(fun group ->
+              user_in_group ~endpoints ~access_token group email
+              >>| function
+              | Ok is_member -> is_member
+              | Error err ->
+                  Logs.err (fun m ->
+                      m "checking member %s of google group %s: %a" email group pp_err err);
+                  false)
             groups
           >>| CCOption.return)
 
@@ -341,9 +334,13 @@ let redeem ~now ~redirect_uri ~code t =
          CCResult.map (fun claims -> (claims, access_token)) (claims_from_id_token id_token))
        (decode "the token response" Token_response.of_yojson json))
   >>= fun ((user, email, avatar_url), access_token) ->
-  let session = { Oauth2_htp_session.user; email; groups = Some []; avatar_url; access_token } in
+  let session =
+    let groups = Some [] in
+    let refresh_token = None in
+    { Oauth2_htp_session.user; email; groups; avatar_url; access_token; refresh_token }
+  in
   match t.group with
-  | None -> Abb.Future.return (Ok session)
+  | None -> Abbs_fc.return_ok session
   | Some group ->
       let open Abb.Future.Infix_monad in
       groups_of ~endpoints:t.endpoints ~now group email
@@ -354,3 +351,30 @@ let authorize t session =
   | None, _ | Some { Group.groups = []; _ }, _ -> true
   | Some _, Some (_ :: _) -> true
   | Some _, (Some [] | None) -> false
+
+let renewal_credential t session =
+  let email = Oauth2_htp_secret.plain session.Oauth2_htp_session.email in
+  CCOption.map (CCFun.const email) t.group
+
+let renew_groups ~now ~user:_ ~credential t =
+  let now = Ptime.to_float_s now in
+  let open Abbs_fc.Infix_result_monad in
+  let email = Oauth2_htp_secret.reveal credential in
+  let renewed groups = Oauth2_htp_renewed.Groups { groups; credential = None } in
+  match t.group with
+  | None -> Abbs_fc.return_ok (renewed [])
+  | Some group -> (
+      admin_token ~endpoints:t.endpoints ~now group
+      >>= fun access_token ->
+      match group.Group.groups with
+      | [] -> user_groups ~endpoints:t.endpoints ~access_token email >>| renewed
+      | groups -> (
+          Abbs_fc.List_result.filter
+            ~f:(fun group -> user_in_group ~endpoints:t.endpoints ~access_token group email)
+            groups
+          >>| function
+          | [] ->
+              Logs.info (fun m ->
+                  m "%s is no longer a member of %s" email (CCString.concat ", " groups));
+              Oauth2_htp_renewed.Refused
+          | member_of -> renewed member_of))

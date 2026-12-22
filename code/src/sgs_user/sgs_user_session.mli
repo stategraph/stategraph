@@ -75,9 +75,10 @@ module Session : sig
   val metadata : 'a t -> Metadata.t option
 
   (** What the session may do: what its credential allows ({!Expiration.Duration}'s capabilities, or
-      an ['api'] access token row's), intersected with what user's current capabilities allow. A
-      browser sign-in (a ['login'] row) has no ceiling of its own: it gets exactly its user's
-      current capabilities. *)
+      an ['api'] access token row's), intersected with what the user's current capabilities allow
+      ({!Sgs_user.api_token_capabilities} for an ['api'] row, {!Sgs_user.capabilities} for a
+      duration session). A browser sign-in (a ['login'] row) has no ceiling of its own: it gets
+      exactly its user's current {!Sgs_user.capabilities}. *)
   val capabilities : stored t -> Sg_caps.t
 
   (** Signing material for session JWTs: the RSA key that mints, every public half that still
@@ -124,7 +125,26 @@ module Session : sig
   val fetch_key : Pgsql_io.t -> (Keys.t, [> fetch_key_err ]) result Abb.Future.t
 end
 
-val create : secure_cookies:bool -> Sgs_storage.t -> Brtl_mw.Mw.t Abb.Future.t
+(** The session of a cookie or bearer [token] that this installation signed, [None] for any other
+    token. When the user's groups are due to be read again ({!Sgs_user.groups_renewal_due}),
+    [renew_groups] is awaited with the user's id, without a connection held, and the session is
+    resolved once more: it gets what the read wrote. Without an identity provider to read them from,
+    [renew_groups] does nothing. *)
+val session_of_token :
+  renew_groups:(Uuidm.t -> unit Abb.Future.t) ->
+  Sgs_storage.t ->
+  Session.Keys.t ->
+  string ->
+  Session.stored Session.t option Abb.Future.t
+
+(** The session middleware: the session of each request's cookie or bearer token, as
+    {!session_of_token} resolves it with [renew_groups]. *)
+val create :
+  renew_groups:(Uuidm.t -> unit Abb.Future.t) ->
+  secure_cookies:bool ->
+  Sgs_storage.t ->
+  Brtl_mw.Mw.t Abb.Future.t
+
 val set : Session.stored Session.t -> ('a, 'b) Brtl_ctx.t -> ('a, 'b) Brtl_ctx.t
 
 val rem :

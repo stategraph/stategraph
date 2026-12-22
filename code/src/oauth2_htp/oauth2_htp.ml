@@ -272,3 +272,34 @@ let oauth_callback ~now t req =
                 "Invalid authentication via OAuth2 for %s: unauthorized"
                 session.Oauth2_htp_session.email);
           Abb.Future.return (Error `Unauthorized))
+
+module Secret = Oauth2_htp_secret
+module Subject = Oauth2_htp_subject
+module Renewed = Oauth2_htp_renewed
+
+let renewal_credential t session =
+  match t.provider with
+  | Github provider -> Oauth2_htp_github.renewal_credential provider session
+  | Oidc provider -> Oauth2_htp_oidc.renewal_credential provider session
+  | Google provider -> Oauth2_htp_google.renewal_credential provider session
+
+let renew_groups ~now ~user ~credential t =
+  match t.provider with
+  | Github provider -> Oauth2_htp_github.renew_groups ~now ~user ~credential provider
+  | Oidc provider -> Oauth2_htp_oidc.renew_groups ~now ~user ~credential provider
+  | Google provider -> Oauth2_htp_google.renew_groups ~now ~user ~credential provider
+
+let seal ~user_id t secret =
+  Secret.of_stored
+    (Oauth2_htp_encryption.seal
+       ~secret:t.config.Config.cookie_secret
+       ~context:(Uuidm.to_string user_id)
+       (Secret.reveal secret))
+
+let unseal ~user_id t sealed =
+  CCOption.map
+    Secret.plain
+    (Oauth2_htp_encryption.unseal
+       ~secret:t.config.Config.cookie_secret
+       ~context:(Uuidm.to_string user_id)
+       (Secret.to_stored sealed))

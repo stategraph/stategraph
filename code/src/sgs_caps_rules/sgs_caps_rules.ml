@@ -32,6 +32,19 @@ let eval rules ~groups =
     Sg_caps.empty
     rules
 
+let matching_tenants rules ~groups =
+  CCList.filter_map
+    (fun rule ->
+      (* A member of [groups] activates [rule] *)
+      let match_ = matches rule.condition ~groups in
+      let grants_something = not @@ Sg_caps.equivalent rule.grant Sg_caps.empty in
+      if match_ && grants_something then
+        (* And the rule is not numb, so the rule's tenant_id will be returned *)
+        Some rule.tenant_id
+      else None)
+    rules
+  |> Sln_set.Uuidm.of_list
+
 (* Manually defined, so that the JSON is more intuitive. Admins may have to write it by hand. *)
 let rec cond_to_yojson = function
   | Group p -> `Assoc [ ("group", `String p) ]

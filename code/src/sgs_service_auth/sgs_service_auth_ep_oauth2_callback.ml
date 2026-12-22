@@ -212,25 +212,66 @@ let find_or_create_user
           Logs.err (fun m -> m "%s : Failed to create user for %s" token email);
           Abbs_fc.return_err `User_create_failed)
 
-(* Recompute-and-persist the effective capabilities of a sign-in: the user's manual baseline unioned
-   with the grants of every group rule matching their IdP groups. Login is the sole recompute point
-   for the [capability_trie] column, which the login session reads at each request. When the groups
-   could not be read, the user keeps the capabilities of their last sign-in. *)
-let sign_in_capabilities ~token ~email session user db =
+(* Advice an operator on what to changes so that a sign-in comes with a refresh token *)
+let refresh_token_advice config =
+  match CCOption.map (fun c -> c.Sgs_config.oauth2_provider) (Sgs_config.oauth2 config) with
+  | Some (Sgs_config.Oidc { oidc_extra_scopes; _ })
+    when Sln_list.String.mem "offline_access" oidc_extra_scopes ->
+      {|The sign-in requested offline_access: enable refresh tokens for this application in the identity provider|}
+  | Some (Sgs_config.Oidc _ | Sgs_config.Google _ | Sgs_config.Github _) | None ->
+      "Add offline_access to STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE"
+
+(* The deadlines of the group grants of a sign-in, counted from [now], which is before the provider
+   read the groups, when [renewal] can read them again; [None] otherwise, the group grants then
+   reaching browser sessions only. *)
+let groups_deadlines ~token ~config ~now ~email ~group_caps renewal rules ~groups db =
   let open Fc.Infix_result_monad in
-  match session.Oauth2_htp_session.groups with
-  | Some groups ->
-      Sgs_caps_rules.list_alive db
-      >>= fun rules ->
-      let group_caps = Sgs_caps_rules.eval rules ~groups in
-      Sgs_user.recompute_login_capabilities ~group_caps db (Sgs_user.id user)
-  | None ->
-      Logs.warn (fun m ->
-          m
-            "%s : OAUTH2_GROUPS_UNKNOWN : %s keeps the capabilities of their last sign-in"
-            token
-            email);
-      Abbs_fc.return_ok (Sgs_user.capabilities user)
+  match renewal with
+  | `Renewable ->
+      Sgs_service_auth_group_renewal.durations
+        ~ttls:(Sgs_config.groups_ttl config)
+        ~graces:(Sgs_config.groups_grace config)
+        rules
+        ~groups
+        db
+      >>| fun durations -> Some (Sgs_service_auth_group_renewal.deadlines ~start:now durations)
+  | `Not_renewable ->
+      if not (Sg_caps.equivalent group_caps Sg_caps.empty) then
+        Logs.warn (fun m ->
+            m
+              {|%s : OAUTH2_GROUPS_NOT_RENEWABLE : %s : the identity provider issued no refresh token, so the group grants reach browser sessions only, not API tokens. %s|}
+              token
+              email
+              (refresh_token_advice config));
+      Abbs_fc.return_ok None
+
+(* Store the credential that reads the groups again, then recompute-and-persist the effective
+   capabilities: the user's manual baseline unioned with the grants of every group rule matching
+   their IdP groups. When the groups could not be read, the user keeps the capabilities of their
+   last sign-in. *)
+let sign_in_capabilities ~token ~config ~config_hash ~now ~email authenticator session user db =
+  let open Fc.Infix_result_monad in
+  let user_id = Sgs_user.id user in
+  Pgsql_io.tx db ~f:(fun () ->
+      Sgs_service_auth_group_renewal.store_credential ~config_hash ~user_id authenticator session db
+      >>= fun renewal ->
+      match session.Oauth2_htp_session.groups with
+      | Some groups ->
+          Sgs_caps_rules.list_alive db
+          >>= fun rules ->
+          let group_caps = Sgs_caps_rules.eval rules ~groups in
+          groups_deadlines ~token ~config ~now ~email ~group_caps renewal rules ~groups db
+          >>= fun groups_deadlines ->
+          (* The sign-in sets [groups_valid_until] afresh: now + lifetime + grace, or null when no
+             credential can read the groups again. *)
+          Sgs_user.recompute_login_capabilities ~group_caps ~groups_deadlines db user_id
+      | None ->
+          Logs.warn (fun m ->
+              m
+                "%s : OAUTH2_GROUPS_UNKNOWN : %s keeps the capabilities of their last sign-in"
+                token
+                email);
+          Abbs_fc.return_ok (Sgs_user.capabilities user))
 
 (* In hosted (Communism) mode a sign-up and a login are the same OAuth action,
    so the only authoritative "brand-new account" signal is the user INSERT in
@@ -325,7 +366,14 @@ module Make (Cloud : Sgs_cloud.S) = struct
                       Logs.warn (fun m -> m "%s : UNSAFE_REDIRECT : %s" token rd);
                       "/"
                 in
-                let { Oauth2_htp_session.email; user; groups = _; avatar_url; access_token = _ } =
+                let {
+                  Oauth2_htp_session.email;
+                  user;
+                  groups = _;
+                  avatar_url;
+                  access_token = _;
+                  refresh_token = _;
+                } =
                   session
                 in
                 let external_id = if CCString.is_empty user then email else user in
@@ -362,7 +410,16 @@ module Make (Cloud : Sgs_cloud.S) = struct
                         Sgs_user.enrich (Sgs_user.make ~id:user_id ()) db
                         >>| fun user -> (user, is_new))
                     >>= fun (user, is_new) ->
-                    sign_in_capabilities ~token ~email session user db
+                    sign_in_capabilities
+                      ~token
+                      ~config
+                      ~config_hash
+                      ~now
+                      ~email
+                      (Sgs_service_oauth2.Provider.authenticator oauth2)
+                      session
+                      user
+                      db
                     >>= fun capabilities ->
                     (* DB-backed login session. It may do what the user row allows at each request,
                        so a later capability change reaches it without a new sign-in. [capabilities]

@@ -30,7 +30,7 @@ let rtng ~routes config storage =
   let all_routes = base_routes @ routes in
   Brtl_rtng.create ~default:response_404 all_routes
 
-let run ~routes config storage =
+let run ~renew_groups ~routes config storage =
   let open Abb.Future.Infix_monad in
   let one_min = Duration.of_min 1 in
   let five_min = Duration.of_min 5 in
@@ -38,7 +38,7 @@ let run ~routes config storage =
     Brtl_cfg.create ~read_header_timeout:one_min ~handler_timeout:five_min (Sgs_config.port config)
   in
   let mw_log = Brtl_mw_log.(create (Config.make ~remote_ip_header:"X-Forwarded-For" ())) in
-  Sgs_user_session.create ~secure_cookies:(Sgs_config.secure_cookies config) storage
+  Sgs_user_session.create ~renew_groups ~secure_cookies:(Sgs_config.secure_cookies config) storage
   >>= fun mw_session ->
   let middlewares =
     if Sgs_config.enable_cors config then

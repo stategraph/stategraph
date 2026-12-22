@@ -20,8 +20,8 @@ type cond =
 (** A stored rule: its identity/audit metadata, the [tenant_id] that owns it, the [condition] that
     selects users, and the [grant] it contributes to a matching user. [created_at] is an ISO-8601
     timestamp string. A rule belongs to one tenant -- its [grant] is bounded to that tenant and only
-    that tenant's admins manage it -- but every alive rule is still evaluated at login regardless of
-    tenant (see {!eval}). *)
+    that tenant's admins manage it -- but every alive rule is still evaluated at each sign-in and
+    renewal of the user's groups regardless of tenant (see {!eval}). *)
 type rule = {
   id : Uuidm.t;
   tenant_id : Uuidm.t;
@@ -44,6 +44,10 @@ val matches : cond -> groups:string list -> bool
     matching grant allows, and does not depend on the order the rules come in. *)
 val eval : rule list -> groups:string list -> Sg_caps.t
 
+(** [matching_tenants rules ~groups] is the set of tenants that own a non-numb rule of [rules] (the
+    rule being triggered by a member of [groups]). *)
+val matching_tenants : rule list -> groups:string list -> Sln_set.Uuidm.t
+
 (** JSON (de)serialization for {!cond} as single-operator-key objects: [{ "group": <pattern> }],
     [{ "any": [ <cond>, ... ] }], [{ "all": [ <cond>, ... ] }]. [cond_of_yojson] returns [Error]
     with a human-readable message for any other shape. *)
@@ -57,8 +61,8 @@ val cond_of_yojson : Yojson.Safe.t -> (cond, string) result
 val validate_cond : cond -> (unit, string) result
 
 (** [list_alive db] reads every rule that has not been soft-deleted ([deleted_at is null]), across
-    all tenants. This is the login recompute's view: a matching rule applies to a user whatever
-    tenant owns it. *)
+    all tenants. This is the view of the recompute at a sign-in or a renewal of the groups: a
+    matching rule applies to a user whatever tenant owns it. *)
 val list_alive : Pgsql_io.t -> (rule list, [> err ]) result Abb.Future.t
 
 (** [list_alive_by_tenant ~tenant_id db] reads the alive rules owned by [tenant_id] -- the view a

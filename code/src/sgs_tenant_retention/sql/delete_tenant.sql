@@ -1,210 +1,279 @@
--- Deletes every row of one tenant and answers the number of rows it deleted from each table.  The
--- caller holds the lock of lock_due.sql, which is what decides that the tenant may go.
+-- Deletes every row of the tenants of a batch (select_batch.sql) and answers the number of rows it
+-- deleted from each table.  The caller holds the locks of lock_due.sql, which is what decides that
+-- the tenants may go.
 --
 -- One statement deletes all of them, so the foreign keys, which are checked at the end of the
--- statement, never see a child row without its parent.  The users of the tenant stay: a user can
--- belong to other tenants, and cleanup_users.sql decides about the ones left without one.  A state
--- of another tenant whose HCL names a state of this tenant as a remote state fails the statement,
--- and nothing is deleted.
+-- statement, never see a child row without its parent.  A state of a tenant of the batch that the
+-- HCL of another tenant of the batch names as a remote state goes in the same statement as that
+-- HCL.  A state that the HCL of a tenant outside the batch names fails the statement, and nothing
+-- is deleted.  The users of the tenants stay: a user can belong to other tenants, and
+-- cleanup_users.sql decides about the ones left without one.
+--
+-- Each delete takes its ids as an array, `= any(array(select ...))`, so that the planner looks
+-- them up in the index of the table.
 with
 tenant_states as (
-    select id from states where tenant_id = $tenant_id
+    select id from states where tenant_id = any($tenant_ids)
 ),
 tenant_txs as (
-    select id, apply_task_id from transactions where tenant_id = $tenant_id
+    select id, apply_task_id from transactions where tenant_id = any($tenant_ids)
 ),
 delete_check_entries as (
-    delete from check_entries where state_id in (select id from tenant_states) returning 1
+    delete from check_entries
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_check_results as (
-    delete from check_results where state_id in (select id from tenant_states) returning 1
+    delete from check_results
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_instances as (
-    delete from instances where state_id in (select id from tenant_states) returning 1
+    delete from instances
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_resources as (
-    delete from resources where state_id in (select id from tenant_states) returning 1
+    delete from resources
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_providers as (
-    delete from providers where state_id in (select id from tenant_states) returning 1
+    delete from providers
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_outputs as (
-    delete from outputs where state_id in (select id from tenant_states) returning 1
+    delete from outputs
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_states_metadata as (
-    delete from states_metadata where id in (select id from tenant_states) returning 1
+    delete from states_metadata
+    where id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_transaction_logs as (
     delete from transaction_logs
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_filepath_refs as (
-    delete from filepath_refs where state_id in (select id from tenant_states) returning 1
+    delete from filepath_refs
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_files as (
-    delete from files where state_id in (select id from tenant_states) returning 1
+    delete from files
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_hcl_refs as (
-    delete from hcl_refs where state_id in (select id from tenant_states) returning 1
+    delete from hcl_refs
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_hcl_tainted as (
-    delete from hcl_tainted where state_id in (select id from tenant_states) returning 1
+    delete from hcl_tainted
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_hcl as (
-    delete from hcl where state_id in (select id from tenant_states) returning 1
+    delete from hcl
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tf_module_hcl_refs as (
-    delete from tf_module_hcl_refs where state_id in (select id from tenant_states) returning 1
+    delete from tf_module_hcl_refs
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tf_module_hcl as (
-    delete from tf_module_hcl where state_id in (select id from tenant_states) returning 1
+    delete from tf_module_hcl
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tf_module_revision_node_hashes as (
     delete from tf_module_revision_node_hashes
-    where state_id in (select id from tenant_states)
+    where state_id = any(array(select x.id from tenant_states as x))
     returning 1
 ),
 delete_tf_module_revision_hashes as (
-    delete from tf_module_revision_hashes where state_id in (select id from tenant_states) returning 1
+    delete from tf_module_revision_hashes
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tf_module_revision_tx_node_hashes as (
     delete from tf_module_revision_tx_node_hashes
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_tf_module_revision_tx_hashes as (
     delete from tf_module_revision_tx_hashes
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_tf_modules as (
-    delete from tf_modules where state_id in (select id from tenant_states) returning 1
+    delete from tf_modules
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_revision_hashes as (
     delete from revision_hashes
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_revision_tx_hashes as (
     delete from revision_tx_hashes
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_transaction_subgraphs as (
     delete from transaction_subgraphs
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_transaction_subgraph_nodes as (
     delete from transaction_subgraph_nodes
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_transaction_hints as (
     delete from transaction_hints
-    where state_id in (select id from tenant_states) or tx_id in (select id from tenant_txs)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
     returning 1
 ),
 delete_hcl_hints as (
-    delete from hcl_hints where state_id in (select id from tenant_states) returning 1
+    delete from hcl_hints
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tf_module_hcl_hints as (
-    delete from tf_module_hcl_hints where state_id in (select id from tenant_states) returning 1
+    delete from tf_module_hcl_hints
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tfvars as (
-    delete from tfvars where state_id in (select id from tenant_states) returning 1
+    delete from tfvars
+    where state_id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 tenant_cost_snapshots as (
     select id from cost_snapshots
-    where tenant_id = $tenant_id or state_id in (select id from tenant_states)
+    where tenant_id = any($tenant_ids)
+        or state_id = any(array(select x.id from tenant_states as x))
 ),
 delete_cost_snapshot_resources as (
     delete from cost_snapshot_resources
-    where snapshot_id in (select id from tenant_cost_snapshots)
+    where snapshot_id = any(array(select x.id from tenant_cost_snapshots as x))
     returning 1
 ),
 delete_cost_snapshots as (
-    delete from cost_snapshots where id in (select id from tenant_cost_snapshots) returning 1
+    delete from cost_snapshots
+    where id = any(array(select x.id from tenant_cost_snapshots as x))
+    returning 1
 ),
 delete_schedules as (
     delete from schedules
-    where data ->> 'state_id' in (select id::text from tenant_states)
-        or data ->> 'tenant_id' = $tenant_id::text
+    where data ->> 'state_id' = any(array(select x.id::text from tenant_states as x))
+        or data ->> 'tenant_id' = any(array(select x.id::text from unnest($tenant_ids) as x(id)))
     returning 1
 ),
 tenant_security_scans as (
     select id from security_scans
-    where tenant_id = $tenant_id
-        or state_id in (select id from tenant_states)
-        or tx_id in (select id from tenant_txs)
+    where tenant_id = any($tenant_ids)
+        or state_id = any(array(select x.id from tenant_states as x))
+        or tx_id = any(array(select x.id from tenant_txs as x))
 ),
 delete_security_scan_findings as (
     delete from security_scan_findings
-    where state_id in (select id from tenant_states)
-        or scan_id in (select id from tenant_security_scans)
-        or first_seen_scan_id in (select id from tenant_security_scans)
-        or resolved_scan_id in (select id from tenant_security_scans)
+    where state_id = any(array(select x.id from tenant_states as x))
+        or scan_id = any(array(select x.id from tenant_security_scans as x))
+        or first_seen_scan_id = any(array(select x.id from tenant_security_scans as x))
+        or resolved_scan_id = any(array(select x.id from tenant_security_scans as x))
     returning 1
 ),
 delete_security_scans as (
-    delete from security_scans where id in (select id from tenant_security_scans) returning 1
+    delete from security_scans
+    where id = any(array(select x.id from tenant_security_scans as x))
+    returning 1
 ),
 delete_resource_cloud_ids as (
     delete from resource_cloud_ids
-    where tenant_id = $tenant_id or state_id in (select id from tenant_states)
+    where tenant_id = any($tenant_ids)
+        or state_id = any(array(select x.id from tenant_states as x))
     returning 1
 ),
 delete_focus_billing_attribution as (
     delete from focus_billing_attribution
-    where state_id in (select id from tenant_states)
+    where state_id = any(array(select x.id from tenant_states as x))
     returning 1
 ),
 delete_focus_billing as (
-    delete from focus_billing where tenant_id = $tenant_id returning 1
+    delete from focus_billing where tenant_id = any($tenant_ids) returning 1
 ),
 delete_focus_billing_sources as (
-    delete from focus_billing_sources where tenant_id = $tenant_id returning 1
+    delete from focus_billing_sources where tenant_id = any($tenant_ids) returning 1
 ),
 delete_gap_analysis_jobs as (
-    delete from gap_analysis_jobs where tenant_id = $tenant_id returning 1
+    delete from gap_analysis_jobs where tenant_id = any($tenant_ids) returning 1
 ),
 delete_caps_group_rules as (
-    delete from caps_group_rules where tenant_id = $tenant_id returning 1
+    delete from caps_group_rules where tenant_id = any($tenant_ids) returning 1
 ),
 delete_transaction_plan_operations as (
-    delete from transaction_plan_operations where tx_id in (select id from tenant_txs) returning 1
+    delete from transaction_plan_operations
+    where tx_id = any(array(select x.id from tenant_txs as x))
+    returning 1
 ),
 delete_transaction_previews as (
-    delete from transaction_previews where tx_id in (select id from tenant_txs) returning 1
+    delete from transaction_previews
+    where tx_id = any(array(select x.id from tenant_txs as x))
+    returning 1
 ),
 delete_task_results as (
     delete from task_results
-    where task_id in (select apply_task_id from tenant_txs where apply_task_id is not null)
+    where task_id = any(array(
+        select x.apply_task_id from tenant_txs as x where x.apply_task_id is not null
+    ))
     returning 1
 ),
 delete_tasks as (
     delete from tasks
-    where id in (select apply_task_id from tenant_txs where apply_task_id is not null)
+    where id = any(array(
+        select x.apply_task_id from tenant_txs as x where x.apply_task_id is not null
+    ))
     returning 1
 ),
 delete_transactions as (
-    delete from transactions where id in (select id from tenant_txs) returning 1
+    delete from transactions
+    where id = any(array(select x.id from tenant_txs as x))
+    returning 1
 ),
 delete_tenant_invitations as (
-    delete from tenant_invitations where tenant_id = $tenant_id returning 1
+    delete from tenant_invitations where tenant_id = any($tenant_ids) returning 1
 ),
 delete_tenant_users as (
-    delete from tenant_users where tenant_id = $tenant_id returning 1
+    delete from tenant_users where tenant_id = any($tenant_ids) returning 1
 ),
 delete_tenant_vcs_installations as (
-    delete from tenant_vcs_installations where tenant_id = $tenant_id returning 1
+    delete from tenant_vcs_installations where tenant_id = any($tenant_ids) returning 1
 ),
 delete_states as (
-    delete from states where id in (select id from tenant_states) returning 1
+    delete from states
+    where id = any(array(select x.id from tenant_states as x))
+    returning 1
 ),
 delete_tenant as (
-    delete from tenants where id = $tenant_id returning 1
+    delete from tenants where id = any($tenant_ids) returning 1
 )
 select jsonb_build_object(
     'check_entries', (select count(*) from delete_check_entries),
