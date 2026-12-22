@@ -69,6 +69,10 @@ let on_evict fn () = Prmths.Counter.inc_one (Metrics.cache_fn_call_count ~l:"glo
 let cache_path =
   Filename.concat (CCOption.get_or ~default:"/tmp" @@ Sys.getenv_opt "TERRAT_CACHE_DIR") "tenv"
 
+(* The proxy relays release binaries. A terragrunt binary is larger than the 64 MiB default body
+   cap of the buffered HTTP verbs, so the proxy allows up to 4 GiB. *)
+let max_body_size = 4 * 1024 * 1024 * 1024
+
 let tenv_cache =
   Tenv_cache.create
     {
@@ -98,7 +102,7 @@ let get _config storage _origin work_manifest_id path ctx =
       let fetch () =
         let open Abbs_fc.Infix_result_monad in
         let url = Uri.with_path (Uri.of_string "https://github.com") path in
-        Http.get url
+        Http.get ~max_body_size url
         >>= function
         | resp, body when Http.(Status.is_success @@ Response.status resp) ->
             let headers = Http.Response.headers resp in
