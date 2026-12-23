@@ -134,14 +134,6 @@ val store :
   Pgsql_io.t ->
   (stored t, [> store_err ]) result Abb.Future.t
 
-(** Which tenant-scoped grant an edit is about. *)
-type tenant_grant =
-  [ `Admin
-  | `Freeze
-  | `Users_manage
-  ]
-[@@deriving show]
-
 (** Whether a user administers the whole installation. [`No_admin] is the absence of that grant, not
     of a tenant-scoped one. *)
 type instance_admin =
@@ -168,7 +160,7 @@ type tenant_grant_err =
     ([Sgs_user_session.Session.capabilities]). Other credential types remain bounded by their own
     capability ceilings, so a grant reaches them only when their ceiling allows it. *)
 val grant_tenant :
-  grants:tenant_grant list ->
+  grants:Sg_caps_ops.tenant_grant list ->
   tenant_id:Uuidm.t ->
   'a t ->
   Pgsql_io.t ->
@@ -189,7 +181,7 @@ val grant_tenant :
 
     The effective (i.e. the one unioned with the group rules) updated capability is returned. *)
 val revoke_tenant :
-  grants:tenant_grant list ->
+  grants:Sg_caps_ops.tenant_grant list ->
   tenant_id:Uuidm.t ->
   'a t ->
   Pgsql_io.t ->

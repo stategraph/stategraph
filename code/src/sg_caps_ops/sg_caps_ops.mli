@@ -24,12 +24,12 @@ end
 (** The grants that are scoped to tenants. *)
 type tenant_grant =
   [ `Admin
-  | `Freeze
   | `Users_manage
+  | `Freeze
   ]
 [@@deriving show, eq]
 
-(** Every [tenant_grant]. *)
+(** Every [tenant_grant], in the order of the declaration. *)
 val all_tenant_grants : tenant_grant list
 
 (** [tenant_coverage caps grant ~tenant] is how much of [tenant] that grant of [caps] covers. *)

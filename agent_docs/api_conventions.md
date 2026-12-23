@@ -72,7 +72,7 @@ Common identifiers: `LOGIN_SUCCESS`, `LOGIN_FAILED`, `OAUTH_MODE_ACTIVE`, `ACCES
 
 Verify all logs have identifiers:
 ```bash
-grep -n 'Logs\.(info\|warn\|err)' code/src/sgs/sgs_ep_*.ml | grep -v '[A-Z_]\{2,\}'
+grep -nE 'Logs\.(info|warn|err)' code/src/sgs/sgs_ep_*.ml | grep -v '[A-Z_]\{2,\}'
 ```
 
 ## API Type Generation

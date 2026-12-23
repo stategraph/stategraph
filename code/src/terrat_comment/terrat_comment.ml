@@ -114,6 +114,16 @@ let parse_dispatch command rest =
       | "gate" :: [] -> Error (`Unknown_action command)
       | alias_name :: alias_arguments -> alias alias_name alias_arguments)
 
+(* [strip_html_comments s] removes every closed [<!-- ... -->] block from [s]. An unclosed [<!--]
+   stays part of the text. *)
+let rec strip_html_comments s =
+  match CCString.Split.left ~by:"<!--" s with
+  | None -> s
+  | Some (before, rest) -> (
+      match CCString.Split.left ~by:"-->" rest with
+      | None -> s
+      | Some (_, after) -> before ^ strip_html_comments after)
+
 let parse s =
   let s =
     (* In GitLab, the automatic copy of a triple backtick text adds the single
@@ -122,6 +132,7 @@ let parse s =
        We trim twice, once for outside the single backticks and once for
        inside. *)
     s
+    |> strip_html_comments
     |> CCString.trim
     |> CCString.drop_while (( = ) '`')
     |> CCString.rdrop_while (( = ) '`')
