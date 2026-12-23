@@ -45,6 +45,26 @@ make stategraph
 ## Prefer Containers Over Stdlib
 
 Use `CCList`, `CCString`, `CCMap`, `CCSet`, `CCOption`, `CCResult` instead of Stdlib equivalents.
+A call that is qualified with `Stdlib.` is deliberate: leave it.
+
+## Prefer `sln` Over Lower-Level Helpers
+
+`sln` is this repository's own layer over Containers and Stdlib. Where it already names the operation, use it:
+
+- **String-keyed lists** - `Sln_list.String.{mem,sort,sort_uniq,equal,uniq,remove,assoc_opt,mem_assoc,sort_assoc}`
+  instead of the same call with `~eq:CCString.equal` or `~cmp:CCString.compare`. `Sln_list.Uuidm.mem` for `Uuidm.t`.
+- **String-keyed maps and sets** - `Sln_map.String` instead of `CCMap.Make (CCString)`, `Sln_set.String` instead of a
+  string `CCSet`.
+- **Splitting on whitespace** - `Sln_string.words` and `Sln_string.take_words`.
+- **Cutting stored text at a byte bound** - `Sln_utf8.split` for raw UTF-8, `Sln_json_text.split` for JSON text.
+- **Base64** - `Sln_base64.encode` and `Sln_base64.decode`. Its result type is the point: `Base64.decode_exn` silently
+  pads malformed input.
+- **Paths** - `Sln_fs.concat_many` to join a list of segments, `Sln_fs.normalize_path` instead of a hand-written walk of
+  `.` and `..`, `Sln_fs.has_no_parent_escape` for a containment check, which `Filename.is_relative` does not answer.
+
+Match on the shape of the operation, not on the name of the function: the `~eq` or `~cmp` variant of a list or set
+function, a fold that joins path segments, or a dedup of strings is a `sln` call, even when the current code is correct.
+Add `sln` or `sln_fs` to the `(libraries …)` list of the package when it is missing.
 
 ## File Naming Convention
 
@@ -330,7 +350,7 @@ match some_option with
 Instead do:
 
 ```ocaml
-let opt = Oth.Assert.ok_pp ~pp some_option in
+let opt = Oth.Assert.some some_option in
 contine the test
 ```
 

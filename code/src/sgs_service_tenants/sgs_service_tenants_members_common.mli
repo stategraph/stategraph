@@ -1,11 +1,12 @@
 (** Shared pieces of the tenant membership endpoints: the capability gate, the [tenant-member]
     projection, and the failure vocabulary they answer with. *)
 
-(** [wider_grant member] is a grant of [member] that covers more than the tenant it was read for, if
-    there is one — whether it also reaches some other tenants or covers every tenant. Such a grant
-    is not a tenant-scoped endpoint's to change: narrowing it would rewrite authority the caller
-    does not own, and an installation-wide [admin] grant would be demoted without the guard that
-    keeps the last administrator of the installation. *)
+(** [wider_grant member] is the first grant of [member], in the order of
+    {!Sg_caps_ops.all_tenant_grants}, that covers more than the tenant it was read for, if there is
+    one — whether it also reaches some other tenants or covers every tenant. Such a grant is not a
+    tenant-scoped endpoint's to change: narrowing it would rewrite authority the caller does not
+    own, and an installation-wide [admin] grant would be demoted without the guard that keeps the
+    last administrator of the installation. *)
 val wider_grant : Sgs_tenant.Member.t -> Sg_caps_ops.tenant_grant option
 
 (** A refusal that is specific to membership management, as opposed to a capability denial (which

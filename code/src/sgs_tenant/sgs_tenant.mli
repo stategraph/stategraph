@@ -44,6 +44,9 @@ module Member : sig
     freeze : Sg_caps_ops.Tenant_scope.coverage;
   }
   [@@deriving show]
+
+  (** [coverage member grant] is how much of the tenant that grant of [member] covers. *)
+  val coverage : t -> Sg_caps_ops.tenant_grant -> Sg_caps_ops.Tenant_scope.coverage
 end
 
 (** The longest a tenant name may be. The column is unconstrained [text], so this is the endpoint's

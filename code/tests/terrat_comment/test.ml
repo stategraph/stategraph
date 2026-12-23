@@ -158,6 +158,42 @@ let parameters_on_other_verbs_stay_unknown =
           | _ -> failwith (command ^ " did not stay the unknown action"))
         [ "terrateam mode=DEBUG help"; "terrateam mode=DEBUG" ])
 
+(* Linear closes the body of a comment with a hidden HTML comment on a line of its own. *)
+let html_comments_are_ignored =
+  Oth.test ~name:"html comments are ignored" (fun _ ->
+      let marker = "<!-- linear:isThreadRoot -->" in
+      CCList.iter
+        (fun command ->
+          let expected = Terrat_comment.to_string (Oth.Assert.ok (Terrat_comment.parse command)) in
+          CCList.iter
+            (fun body ->
+              Oth.Assert.eq
+                ~eq:CCString.equal
+                ~pp:Format.pp_print_string
+                expected
+                (Terrat_comment.to_string (Oth.Assert.ok (Terrat_comment.parse body))))
+            [
+              command ^ "\n\n" ^ marker;
+              command ^ "\r\n\r\n" ^ marker ^ "\r\n";
+              command ^ "\n\n" ^ marker ^ "\n<!-- two\nlines -->";
+              marker ^ "\n" ^ command;
+              "`" ^ command ^ "`\n\n" ^ marker;
+            ])
+        [
+          "terrateam apply";
+          "terrateam plan dir:staging";
+          "terrateam mode=DEBUG plan dir:staging";
+          "terrateam unlock 12 13";
+          "terrateam help";
+          "terrateam debug dir:staging";
+        ])
+
+let html_comment_alone_is_not_a_command =
+  Oth.test ~name:"an html comment alone is not a command" (fun _ ->
+      match Terrat_comment.parse "<!-- terrateam apply -->" with
+      | Error `Not_terrateam -> ()
+      | _ -> failwith "a hidden command was accepted")
+
 let test =
   Oth.parallel
     [
@@ -196,6 +232,8 @@ let test =
       unknown_verb_parses_as_alias;
       alias_takes_no_parameters;
       parameters_on_other_verbs_stay_unknown;
+      html_comments_are_ignored;
+      html_comment_alone_is_not_a_command;
     ]
 
 let () =

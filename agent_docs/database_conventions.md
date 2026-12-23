@@ -38,7 +38,7 @@ That pattern is for internal cursors (a server-side walk over a table). An HTTP 
 ## Migrations
 
 Files in `code/src/sgs_migrations/migrations/` and updates to `sgs_migrations.ml`:
-- Land in the same commit as the code change that needs them
+- Are their own commit, in the same pull request as the code change that needs them
 - Must be backwards compatible
   - A table whose rows the next evaluation reconstructs may be dropped and recreated, provided the
     migration header argues the rebuild cost and bounds the window. A tree cache qualifies: a sha

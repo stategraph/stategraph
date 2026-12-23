@@ -24,6 +24,7 @@
   ppx_deriving
   sg_caps
   sg_caps_json
+  sg_caps_ops
   sg_caps_trie
   sg_caps_wire
   sgs_api

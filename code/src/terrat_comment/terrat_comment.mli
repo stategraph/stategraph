@@ -38,7 +38,10 @@ type err =
     [Apply], [Apply_force] and [Apply_autoapprove] accept them: on any other verb the parameter
     tokens stay part of the text, so [mode=DEBUG help] names no verb at all. A first word that is no
     built-in verb parses as an {!Alias}, and an alias takes no parameters of its own, so
-    [debug mode=DEBUG] is a tag query error. *)
+    [debug mode=DEBUG] is a tag query error.
+
+    HTML comments in [s] are ignored. Tools that post on behalf of a person, such as Linear, close
+    the body with one. *)
 val parse : string -> (t, [> err ]) result
 
 (** [to_string c] writes [c] back as one command. A run command re-emits its parameters before the

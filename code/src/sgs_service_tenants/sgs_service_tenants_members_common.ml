@@ -60,18 +60,12 @@ type err =
    administrator of the installation. *)
 let wider_grant member =
   let module Scope = Sg_caps_ops.Tenant_scope in
-  let wider grant coverage =
-    match coverage with
-    | Scope.Wider | Scope.Instance -> Some grant
-    | Scope.Exact | Scope.Not_covered -> None
-  in
-  CCList.find_map
-    (fun (grant, coverage) -> wider grant coverage)
-    [
-      (`Admin, member.Sgs_tenant.Member.admin);
-      (`Users_manage, member.Sgs_tenant.Member.users_manage);
-      (`Freeze, member.Sgs_tenant.Member.freeze);
-    ]
+  CCList.find_opt
+    (fun grant ->
+      match Sgs_tenant.Member.coverage member grant with
+      | Scope.Wider | Scope.Instance -> true
+      | Scope.Exact | Scope.Not_covered -> false)
+    Sg_caps_ops.all_tenant_grants
 
 (* The membership endpoints share a failure vocabulary.  Statuses follow the API conventions: a
    refusal the caller could have avoided by asking differently is 400, a target that is not a member

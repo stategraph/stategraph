@@ -24,8 +24,8 @@ end
 
 type tenant_grant =
   [ `Admin
-  | `Freeze
   | `Users_manage
+  | `Freeze
   ]
 [@@deriving show, eq, enum]
 

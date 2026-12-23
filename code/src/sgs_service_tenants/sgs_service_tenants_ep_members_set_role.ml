@@ -70,13 +70,7 @@ let run' storage tenant user target_id body =
                   (fun grant ->
                     match want_of_grant grant body with
                     | `Revoke -> (
-                        let coverage =
-                          match grant with
-                          | `Admin -> member.Sgs_tenant.Member.admin
-                          | `Users_manage -> member.Sgs_tenant.Member.users_manage
-                          | `Freeze -> member.Sgs_tenant.Member.freeze
-                        in
-                        match coverage with
+                        match Sgs_tenant.Member.coverage member grant with
                         | Scope.Wider | Scope.Instance -> true
                         | Scope.Exact | Scope.Not_covered -> false)
                     | `Noop | `Grant -> false)

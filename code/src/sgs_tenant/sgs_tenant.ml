@@ -42,6 +42,11 @@ module Member = struct
     freeze : Sg_caps_ops.Tenant_scope.coverage;
   }
   [@@deriving show]
+
+  let coverage t = function
+    | `Admin -> t.admin
+    | `Freeze -> t.freeze
+    | `Users_manage -> t.users_manage
 end
 
 (* A tenant name is the display label for a whole workspace and is resolved by [find_or_create], so a
