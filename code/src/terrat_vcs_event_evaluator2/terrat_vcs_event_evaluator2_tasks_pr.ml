@@ -856,7 +856,7 @@ struct
                         ~repo
                         ~missing_tree:`Unknown
                         ~config
-                        ~repo_config_raw
+                        ~tree_builder_at:(fun _ -> Abbs_fc.return_ok script_only)
                         ~account
                         ~from_ref:(S.Api.Ref.of_string from_sha)
                         ~to_ref:(S.Api.Ref.of_string to_sha)

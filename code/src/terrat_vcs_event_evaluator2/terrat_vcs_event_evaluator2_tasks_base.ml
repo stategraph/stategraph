@@ -411,13 +411,11 @@ struct
       ~repo
       ~missing_tree
       ~config
-      ~repo_config_raw
+      ~tree_builder_at
       ~account
       ~from_ref
       ~to_ref =
-    let module V1 = Terrat_base_repo_config_v1 in
     let open Abbs_fc.Infix_result_monad in
-    let tree_builder = (V1.tree_builder repo_config_raw).V1.Tree_builder.enabled in
     let not_compared side =
       Logs.info (fun m ->
           m
@@ -430,22 +428,28 @@ struct
     in
     if S.Api.Ref.equal from_ref to_ref then Abbs_fc.return_ok (Some Terrat_data.Dirspace_set.empty)
     else
-      ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account from_ref
-      >>= function
-      | Repo_tree_gate.Give_up -> not_compared "from"
-      (* [ensure_repo_tree] answers [Use] once a fetch has stored the tree, thus it never answers
+      tree_builder_at from_ref
+      >>= fun tree_builder ->
+      tree_builder_at to_ref
+      >>= fun to_tree_builder ->
+      if not (Bool.equal tree_builder to_tree_builder) then not_compared "producer"
+      else
+        ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account from_ref
+        >>= function
+        | Repo_tree_gate.Give_up -> not_compared "from"
+        (* [ensure_repo_tree] answers [Use] once a fetch has stored the tree, thus it never answers
          [Fetch]: the arm names the constructor and asserts the invariant instead of hiding it
          under [_]. *)
-      | Repo_tree_gate.Fetch -> assert false
-      | Repo_tree_gate.Use -> (
-          ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account to_ref
-          >>= function
-          | Repo_tree_gate.Give_up -> not_compared "to"
-          | Repo_tree_gate.Fetch -> assert false
-          | Repo_tree_gate.Use ->
-              Builder.run_db s ~f:(fun db ->
-                  query_repo_tree_changes ~base_ref:from_ref s db account to_ref)
-              >>| fun paths -> Some (dirspaces_of_paths config paths))
+        | Repo_tree_gate.Fetch -> assert false
+        | Repo_tree_gate.Use -> (
+            ensure_repo_tree s ~client ~repo ~missing_tree ~tree_builder ~account to_ref
+            >>= function
+            | Repo_tree_gate.Give_up -> not_compared "to"
+            | Repo_tree_gate.Fetch -> assert false
+            | Repo_tree_gate.Use ->
+                Builder.run_db s ~f:(fun db ->
+                    query_repo_tree_changes ~base_ref:from_ref s db account to_ref)
+                >>| fun paths -> Some (dirspaces_of_paths config paths))
 
   module Kept = struct
     type t = {

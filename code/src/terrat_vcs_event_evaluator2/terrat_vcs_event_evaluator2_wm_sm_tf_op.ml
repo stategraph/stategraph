@@ -629,10 +629,36 @@ struct
         | Terrat_pull_request.State.Merged _ -> Abbs_fc.return_ok None)
     | P2.Target.Drift _ -> Abbs_fc.return_ok None
 
+  (* Whether the tree builder makes the tree of [ref_], read from the configuration of [ref_]: a
+     start or a result stores no tree of the other producer for a commit.  The configuration of the
+     commit of this evaluation is already read, and the one of another commit is read from the
+     forge. *)
+  let tree_builder_at s { Bs.Fetcher.fetch } ref_ =
+    let open Irm in
+    let module V1 = Terrat_base_repo_config_v1 in
+    fetch Keys.branch_ref
+    >>= fun branch_ref ->
+    (if S.Api.Ref.equal ref_ branch_ref then fetch Keys.repo_config_raw' >>| snd
+     else
+       Ee2_fc.all3 (fetch Keys.client) (fetch Keys.repo) (fetch Keys.repo_config_system_defaults)
+       >>= fun (client, repo, system_defaults) ->
+       time_it
+         s
+         (fun m log_id time ->
+           m
+             "%s : STALENESS : REPO_CONFIG : ref = %s : time=%f"
+             log_id
+             (S.Api.Ref.to_string ref_)
+             time)
+         (fun () ->
+           S.Repo_config.fetch_with_provenance ~system_defaults (Builder.log_id s) client repo ref_)
+       >>| snd)
+    >>| fun repo_config_raw -> (V1.tree_builder repo_config_raw).V1.Tree_builder.enabled
+
   (* The config that names the dirspaces is the one of this evaluation, and not one of either
      commit: a dirspace that only one of them names is not found, which errs on the side of the
      old config the run used. *)
-  let impact_since s { Bs.Fetcher.fetch } ~from_ref ~to_ref work_manifest =
+  let impact_since s ({ Bs.Fetcher.fetch } as fetcher) ~from_ref ~to_ref work_manifest =
     let open Irm in
     Ee2_fc.all4
       (fetch Keys.client)
@@ -640,15 +666,13 @@ struct
       (fetch Keys.repo)
       (fetch Keys.synthesized_config)
     >>= fun (client, account, repo, config) ->
-    fetch Keys.repo_config_raw'
-    >>= fun (_, repo_config_raw) ->
     Tasks_base.changed_between
       s
       ~client
       ~repo
       ~missing_tree:`Fetch
       ~config
-      ~repo_config_raw
+      ~tree_builder_at:(tree_builder_at s fetcher)
       ~account
       ~from_ref
       ~to_ref

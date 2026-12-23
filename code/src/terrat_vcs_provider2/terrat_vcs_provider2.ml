@@ -826,7 +826,18 @@ module type Shared = sig
         read from the forge did not, and the ids of the two do not compare. The store writes every
         row at [cache_day] of today: the day a row was last stored is its retention clock, so a
         re-store of a tree extends the lifetime of the whole tree, whatever [created_at] its first
-        build row carries. *)
+        build row carries.
+
+        A store keeps the rows of the commit stored today and locks none of them, whichever producer
+        stored them, and adds only the paths that are not stored: the first store of a commit on a
+        day decides its producer and its ids for that day. Two stores of one producer store the same
+        tree, as a tree builder script gives the same output for one commit. Both producers can
+        store a tree of one commit, though: a pull request builds the tree of its destination commit
+        with the tree builder setting of its working branch, which the configuration of the
+        destination commit can contradict. The tree stored first then stays for the day, the pull
+        request compares its tree with a tree of the other producer, whose ids do not compare, and
+        every path counts as changed. With the tree builder on, a later job of the pull request
+        builds the script tree again, as none is stored. *)
     val store_repo_tree :
       request_id:string ->
       built_by_script:bool ->
