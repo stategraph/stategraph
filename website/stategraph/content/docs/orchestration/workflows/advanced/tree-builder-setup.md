@@ -56,6 +56,8 @@ tree_builder:
 
 The `id` is an opaque string that identifies the file contents, usually a hash. Orchestration compares the `id` of each path in the source branch with the `id` in the destination branch. If they differ, the file changed. The output is a bare array, not an object with a `files` key. An empty array is valid, and means that there are no files to track.
 
+The output must depend only on the commit. Run on the same commit, the script must print the same paths and the same IDs every time, also when it reads data from outside the repository, because Orchestration stores the tree of each commit and reuses it.
+
 3. Test the script locally, and make sure that it produces valid JSON:
 
 ```bash

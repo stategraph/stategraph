@@ -55,8 +55,10 @@ promoted_trees as (
          and rt.cache_day = a.cache_day
     where a.cache_day <> current_date
     on conflict (installation, sha, cache_day, path)
-    -- The write path's upsert: refresh the payload in place.  The created_at of the source row
-    -- rides along, so a promoted row names the time its rows entered their day.
+    -- A row of today that the promotion meets takes the payload of the answering day, which is the
+    -- day the read asked for: a script-built day over a forge-built today under $script_only.  The
+    -- created_at of the source row rides along, so a promoted row names the time its rows entered
+    -- their day.
     do update set (
        changed,
        id
@@ -85,9 +87,9 @@ promoted_builds as (
                     and rt.cache_day = a.cache_day
           )
     on conflict (installation, sha, cache_day)
-    -- The write path's upsert: a tree the script made stays the tree of that commit -- a later
-    -- promotion over a forge-built row lifts the producer to true, and a promotion of a
-    -- forge-built day never lowers a script-built one.  The created_at of the row stays.
+    -- The producer is the OR of the two rows: a promotion of a script-built day over a forge-built
+    -- row of today lifts it to true, and a promotion of a forge-built day never lowers a
+    -- script-built one.  The created_at of the row stays.
     do update set built_by_script = coalesce(repo_tree_builds.built_by_script, false)
                                 or coalesce(excluded.built_by_script, false)
 )

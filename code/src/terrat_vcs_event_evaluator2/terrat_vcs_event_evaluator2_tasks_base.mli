@@ -155,9 +155,14 @@ module Make
       again, thus a wider range can report fewer changes and a narrower range can miss one. An
       answer that is not exact would therefore be able to hide a change.
 
-      [missing_tree] says what to do with a tree that is not stored. With [`Fetch], and the tree
-      builder off, the tree is read from the forge and stored. With [`Unknown], or with the tree
-      builder on, no tree is read.
+      [tree_builder_at] tells whether the tree builder makes the tree of a commit that this
+      comparison reads, thus a comparison stores no tree of the other producer for it. Two commits
+      whose trees have different producers answer [None]: the ids of a script and the ids of the
+      forge do not compare.
+
+      [missing_tree] says what to do with a tree that is not stored. With [`Fetch], when the tree
+      builder does not make the tree of that commit, the tree is read from the forge and stored.
+      With [`Unknown], or when the tree builder makes it, no tree is read.
 
       A tree that is not stored answers [None], and every caller turns [None] into a stale verdict.
       A later plan or apply builds the tree, and a comparison after that can prove the change fresh
@@ -169,7 +174,7 @@ module Make
     repo:S.Api.Repo.t ->
     missing_tree:[ `Fetch | `Unknown ] ->
     config:Terrat_change_match3.Config.t ->
-    repo_config_raw:Terrat_base_repo_config_v1.raw Terrat_base_repo_config_v1.t ->
+    tree_builder_at:(S.Api.Ref.t -> (bool, Builder.err) result Abb.Future.t) ->
     account:S.Api.Account.t ->
     from_ref:S.Api.Ref.t ->
     to_ref:S.Api.Ref.t ->

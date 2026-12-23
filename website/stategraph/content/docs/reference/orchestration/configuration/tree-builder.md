@@ -42,6 +42,7 @@ The script must write a JSON array of file objects to stdout:
 
 - The output is a bare array, not an object with a `files` key. A script that writes `{"files": [...]}` fails with `TypeError: string indices must be integers`.
 - An empty array is valid. It means that the repository has no files to track.
+- The output must depend only on the commit. On a given commit, the script must write the same paths and the same IDs every time it runs, also when it reads data from outside the repository. Orchestration stores the tree of a commit and reuses it for every later event on that commit.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
