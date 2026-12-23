@@ -245,9 +245,10 @@ let default_user_caps db =
 let set_default_user_caps caps db =
   Pgsql_io.Prepared_stmt.execute db (Sql.upsert_default_user_caps ()) (Sg_caps_json.to_json caps)
 
-(* Which of the two tenant-scoped grants an edit is about. *)
+(* Which tenant-scoped grant an edit is about. *)
 type tenant_grant =
   [ `Admin
+  | `Freeze
   | `Users_manage
   ]
 [@@deriving show]
@@ -384,6 +385,7 @@ let edit_grants ~grants ~edit ~tenant caps =
   CCList.fold_left
     (fun caps -> function
       | `Admin -> { caps with Sg_caps.admin = edit caps.Sg_caps.admin tenant }
+      | `Freeze -> { caps with Sg_caps.freeze = edit caps.Sg_caps.freeze tenant }
       | `Users_manage -> { caps with Sg_caps.users_manage = edit caps.Sg_caps.users_manage tenant })
     caps
     grants

@@ -100,6 +100,7 @@ let to_wire caps =
     Sg_caps_wire_capabilities.access_token_create = caps.Sg_caps.access_token_create;
     access_token_refresh = caps.Sg_caps.access_token_refresh;
     admin = Scope.to_strings caps.Sg_caps.admin;
+    freeze = Some (Scope.to_strings caps.Sg_caps.freeze);
     users_manage = Scope.to_strings caps.Sg_caps.users_manage;
     sudo = Scope.to_strings caps.Sg_caps.sudo;
     commit = actions_to_wire caps.Sg_caps.commit;
@@ -111,6 +112,10 @@ let of_wire wire =
   let open CCResult.Infix in
   scope_of_wire ~what:"admin rules" wire.Sg_caps_wire_capabilities.admin
   >>= fun admin ->
+  scope_of_wire
+    ~what:"freeze rules"
+    (CCOption.get_or ~default:[] wire.Sg_caps_wire_capabilities.freeze)
+  >>= fun freeze ->
   scope_of_wire ~what:"users-manage rules" wire.Sg_caps_wire_capabilities.users_manage
   >>= fun users_manage ->
   scope_of_wire ~what:"sudo rules" wire.Sg_caps_wire_capabilities.sudo
@@ -131,6 +136,7 @@ let of_wire wire =
     Sg_caps.access_token_create = wire.Sg_caps_wire_capabilities.access_token_create;
     access_token_refresh = wire.Sg_caps_wire_capabilities.access_token_refresh;
     admin;
+    freeze;
     users_manage;
     sudo;
     commit;

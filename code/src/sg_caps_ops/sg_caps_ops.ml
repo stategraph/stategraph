@@ -2,6 +2,7 @@ module Scope = Sg_caps_trie_scope
 
 let grant_scope caps = function
   | `Admin -> caps.Sg_caps.admin
+  | `Freeze -> caps.Sg_caps.freeze
   | `Users_manage -> caps.Sg_caps.users_manage
 
 module Tenant_scope = struct
@@ -23,9 +24,13 @@ end
 
 type tenant_grant =
   [ `Admin
+  | `Freeze
   | `Users_manage
   ]
-[@@deriving show, eq]
+[@@deriving show, eq, enum]
+
+let all_tenant_grants =
+  CCList.filter_map tenant_grant_of_enum CCList.(min_tenant_grant -- max_tenant_grant)
 
 let tenant_coverage caps grant ~tenant = Tenant_scope.coverage (grant_scope caps grant) tenant
 let grants_tenant caps grant ~tenant = Scope.mem (grant_scope caps grant) tenant
@@ -165,6 +170,8 @@ let scoped_to_tenant ~tenant caps =
   check_tenant_only "admin" caps.Sg_caps.admin
   >>= fun () ->
   check_tenant_only "users-manage" caps.Sg_caps.users_manage
+  >>= fun () ->
+  check_tenant_only "freeze" caps.Sg_caps.freeze
   >>= fun () ->
   check_action "commit" caps.Sg_caps.commit
   >>= fun commit_states ->

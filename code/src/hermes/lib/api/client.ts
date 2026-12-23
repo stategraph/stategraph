@@ -33,6 +33,9 @@ export type State = components["schemas"]["state"] & {
   updated_at?: string;
 };
 export type StateSummary = components["schemas"]["state-summary"];
+export type StateFreeze = components["schemas"]["state-freeze"];
+export type StateFreezesResponse = components["schemas"]["state-freezes"];
+export type StateFreezeCreate = components["schemas"]["state-freeze-create"];
 export type ResourcesSummary = components["schemas"]["resources-summary"];
 export type Instance = components["schemas"]["instance"] & {
   attributes?: InstanceAttributes;
@@ -1701,6 +1704,42 @@ export async function setUserInstanceAdmin(
   return fetchAPI<UserSetInstanceAdminResponse>(`/api/v1/users/set-instance-admin?user_id=${userId}`, {
     method: 'POST',
     body: JSON.stringify({ is_instance_admin: isAdmin }),
+  });
+}
+
+/**
+ * GET /api/v1/states/freezes/{group_id}: the freezes of a group that stand, and with
+ * [includeRemoved] the removed ones too.
+ */
+export async function listStateFreezes(
+  groupId: string,
+  includeRemoved = false
+): Promise<StateFreeze[]> {
+  const query = includeRemoved ? "?include_unfrozen=true" : "";
+  const result = await fetchAPI<StateFreezesResponse>(
+    `/api/v1/states/freezes/${encodeURIComponent(groupId)}${query}`
+  );
+  return result.freezes;
+}
+
+/** POST /api/v1/states/freezes/{group_id}: freeze the group, or one workspace of it. */
+export async function createStateFreeze(groupId: string, body: StateFreezeCreate): Promise<StateFreeze> {
+  return fetchAPI<StateFreeze>(`/api/v1/states/freezes/${encodeURIComponent(groupId)}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    noRetry: true,
+  });
+}
+
+/**
+ * DELETE /api/v1/states/freezes/{group_id}: remove the standing freeze on [workspace], or the freeze on
+ * every workspace of the group when [workspace] is omitted.
+ */
+export async function deleteStateFreeze(groupId: string, workspace?: string): Promise<StateFreeze> {
+  const query = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
+  return fetchAPI<StateFreeze>(`/api/v1/states/freezes/${encodeURIComponent(groupId)}${query}`, {
+    method: "DELETE",
+    noRetry: true,
   });
 }
 

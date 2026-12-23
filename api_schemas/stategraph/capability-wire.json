@@ -21,7 +21,7 @@
     },
     "capabilities": {
       "additionalProperties": false,
-      "description": "What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field but [read-sensitive] is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key, and an absent [read-sensitive] reads as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them.",
+      "description": "What a user or a token is allowed to do. [admin], [freeze] and [users-manage] scope over tenants, [sudo] over user names. [freeze] names the tenants whose state groups the holder may freeze and unfreeze; an admin grant over a tenant allows that too. Writers write every field but [read-sensitive]: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key. Readers take an absent [freeze] as a scope that allows nothing, and an absent [read-sensitive] as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them.",
       "properties": {
         "access-token-create": {
           "type": "boolean"
@@ -34,6 +34,9 @@
         },
         "commit": {
           "$ref": "#/definitions/actions"
+        },
+        "freeze": {
+          "$ref": "#/definitions/scope"
         },
         "preview": {
           "$ref": "#/definitions/actions"

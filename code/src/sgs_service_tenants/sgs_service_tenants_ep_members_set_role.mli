@@ -38,4 +38,10 @@ module Tests : sig
     Uuidm.t ->
     Sgs_api_components_tenant_member_set_role_request.t ->
     (Sgs_tenant.Member.t, [> run_prime_err ]) result Abb.Future.t
+
+  (** The capabilities {!run} requires of the caller for [body]. *)
+  val required_caps :
+    'a Sgs_tenant.t ->
+    Sgs_api_components_tenant_member_set_role_request.t ->
+    Sgs_user_session.Caps.t
 end

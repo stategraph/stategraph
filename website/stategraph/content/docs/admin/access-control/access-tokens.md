@@ -21,6 +21,7 @@ A token also never exceeds its user: each request gets only what both the token 
 | `plan` | Plan changes through transactions. | Per-tenant, per-state, and per-subgraph |
 | `apply` | Apply changes through transactions. | Per-tenant, per-state, and per-subgraph |
 | `read-sensitive` | Read the values of sensitive attributes, outputs, and variables in place of the mask. `admin` over a tenant also covers it, for every state of that tenant. | Per-tenant and per-state |
+| `freeze` | Freeze and unfreeze state groups. An `admin` grant over a tenant also allows this. See [`stategraph states freeze`](/docs/cli/states). | Installation-wide or per-tenant |
 | `users-manage` | Create, update, and delete users. Reset the passwords of users with less authority. Never grants `admin`. See [Who can act on whom](/docs/admin/access-control/tenants). | Installation-wide or per-tenant |
 | `sudo` | Act on behalf of specific users. | Per-user |
 | `access-token-create` | Issue new access tokens. | Global |
@@ -50,6 +51,8 @@ stategraph user access-tokens create --name <name> [capability flags]
 | `--apply-tenant <TENANT>` | Restrict apply to these tenants (repeatable). |
 | `--apply-modified <STATE_ID=PATTERN>` | Restrict apply to the directly modified resources in a state that match PATTERN (repeatable). |
 | `--apply-pulled-in <STATE_ID=PATTERN>` | Restrict what apply can pull in: the resources pulled in as cone or blast dependencies in that state must match PATTERN (repeatable). |
+| `--freeze` | Grant freeze. Unrestricted unless scoped with `--freeze-tenant`. |
+| `--freeze-tenant <TENANT>` | Restrict freeze to these tenants (repeatable). |
 | `--users-manage` | Grant users-manage. Unrestricted unless scoped with `--users-manage-tenant`. |
 | `--users-manage-tenant <TENANT>` | Restrict users-manage to these tenants (repeatable). |
 | `--read-sensitive` | Grant read-sensitive. Unrestricted unless scoped with `--read-sensitive-tenant` or `--read-sensitive-state`. |

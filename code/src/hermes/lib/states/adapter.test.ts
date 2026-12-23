@@ -100,7 +100,7 @@ const mockLargeOverview: StateOverview = {
   last_tx_status: null,
 };
 
-// Open (incomplete) transaction >1 hour ago -> Locked
+// Open (incomplete) transaction >1 hour ago -> Healthy
 const mockOverviewOldOpen: StateOverview = {
   instances: 52,
   edges: 120,
@@ -205,10 +205,10 @@ const tests: TestCase[] = [
     },
   },
   {
-    name: 'stateToTableRow - Status locked when old incomplete transaction',
+    name: 'stateToTableRow - Status healthy when old incomplete transaction',
     fn: () => {
       const row = stateToTableRow(mockState, mockOverviewOldOpen);
-      return row.status === 'Locked';
+      return row.status === 'Healthy';
     },
   },
   {

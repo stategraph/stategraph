@@ -51,6 +51,7 @@ let scopes_only =
     C.access_token_create = true;
     admin = scope [ "prod-*"; "!prod-secret" ];
     users_manage = scope [ "t1" ];
+    freeze = scope [ "t2" ];
     sudo = scope [ "svc-*" ];
   }
 
@@ -81,6 +82,7 @@ let writes_examples =
   "access-token-refresh": false,
   "admin": [],
   "commit": { "modified": [], "pulled-in": [] },
+  "freeze": [],
   "preview": { "modified": [], "pulled-in": [] },
   "read-sensitive": [],
   "sudo": [],
@@ -110,6 +112,7 @@ let writes_examples =
   "access-token-refresh": false,
   "admin": [],
   "commit": { "modified": [], "pulled-in": [] },
+  "freeze": [],
   "preview": {
     "modified": [
       {
@@ -134,6 +137,7 @@ let writes_examples =
   "access-token-refresh": false,
   "admin": [ "prod-*", "!prod-secret" ],
   "commit": { "modified": [], "pulled-in": [] },
+  "freeze": [ "t2" ],
   "preview": { "modified": [], "pulled-in": [] },
   "read-sensitive": [],
   "sudo": [ "svc-*" ],
@@ -164,6 +168,7 @@ let writes_examples =
       { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" }
     ]
   },
+  "freeze": [],
   "preview": { "modified": [], "pulled-in": [] },
   "read-sensitive": [],
   "sudo": [],
@@ -212,6 +217,7 @@ let to_rules_examples =
         ~expected:[ "prod-*"; "!prod-secret" ]
         ~actual:(scope_rules scopes_only.C.admin);
       Oth.Assert.String_list.eq ~expected:[ "t1" ] ~actual:(scope_rules scopes_only.C.users_manage);
+      Oth.Assert.String_list.eq ~expected:[ "t2" ] ~actual:(scope_rules scopes_only.C.freeze);
       Oth.Assert.String_list.eq ~expected:[ "svc-*" ] ~actual:(scope_rules scopes_only.C.sudo);
       Oth.Assert.String_list.eq
         ~expected:[ "prod-* -> [* -> *]"; "prod-secret -> []"; "t1 -> [s1 -> a.*]" ]
@@ -223,7 +229,8 @@ let to_rules_examples =
 
 let reads_examples =
   Oth.test ~name:"reads_examples" (fun _ ->
-      (* A preview over one state of one tenant, with a refusal inside what it allows. *)
+      (* A preview over one state of one tenant, with a refusal inside what it allows. The text has
+         no [freeze] key, which reads as a freeze grant that allows nothing. *)
       let written_by_hand =
         {|{"access-token-create": false, "access-token-refresh": false,
            "admin": [], "users-manage": [], "sudo": [],
@@ -298,6 +305,7 @@ let read_sensitive_examples =
   "access-token-refresh": false,
   "admin": [],
   "commit": { "modified": [], "pulled-in": [] },
+  "freeze": [],
   "preview": { "modified": [], "pulled-in": [] },
   "read-sensitive": [ { "states": [ "*" ], "tenant": "prod-*" } ],
   "sudo": [],
@@ -320,6 +328,7 @@ let read_sensitive_examples =
   "access-token-refresh": false,
   "admin": [],
   "commit": { "modified": [], "pulled-in": [] },
+  "freeze": [],
   "preview": { "modified": [], "pulled-in": [] },
   "read-sensitive": [ { "states": [ "*", "!secret" ], "tenant": "prod-*" } ],
   "sudo": [],
@@ -378,6 +387,7 @@ let round_trip_examples =
         {
           C.empty with
           C.admin = scope [ "t1"; "prod-*"; "!prod-secret" ];
+          freeze = scope [ "t3" ];
           sudo = scope [ "svc-*" ];
           commit =
             {

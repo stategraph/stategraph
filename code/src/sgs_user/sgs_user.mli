@@ -134,9 +134,10 @@ val store :
   Pgsql_io.t ->
   (stored t, [> store_err ]) result Abb.Future.t
 
-(** Which of the two tenant-scoped grants an edit is about. *)
+(** Which tenant-scoped grant an edit is about. *)
 type tenant_grant =
   [ `Admin
+  | `Freeze
   | `Users_manage
   ]
 [@@deriving show]

@@ -10,6 +10,7 @@ type t = {
   access_token_create : bool;
   access_token_refresh : bool;
   admin : Scope.t;
+  freeze : Scope.t;
   users_manage : Scope.t;
   sudo : Scope.t;
   commit : actions;
@@ -22,6 +23,7 @@ type atom =
   | Access_token_create
   | Access_token_refresh
   | Admin of string
+  | Freeze of string
   | Users_manage of string
   | Sudo of string
   | Act of {
@@ -44,6 +46,7 @@ let empty =
     access_token_create = false;
     access_token_refresh = false;
     admin = Scope.empty;
+    freeze = Scope.empty;
     users_manage = Scope.empty;
     sudo = Scope.empty;
     commit = no_actions;
@@ -58,6 +61,7 @@ let everything =
     access_token_create = true;
     access_token_refresh = true;
     admin = Scope.full;
+    freeze = Scope.full;
     users_manage = Scope.full;
     sudo = Scope.full;
     commit = all_actions;
@@ -88,6 +92,10 @@ let implied_read_sensitive admin =
 let effective_read_sensitive caps =
   Sg_caps_read_sensitive_grant.union caps.read_sensitive (implied_read_sensitive caps.admin)
 
+(* What [authorizes] answers a [Freeze] atom with: the stored grant joined with the tenants the
+   [admin] grant names. *)
+let effective_freeze caps = Scope.union caps.freeze caps.admin
+
 let reaches caps action axis ~tenant ~state ~address =
   Sg_caps_reach.mem (along axis (grant caps action)) ~tenant ~state ~address
 
@@ -95,6 +103,7 @@ let authorizes caps = function
   | Access_token_create -> caps.access_token_create
   | Access_token_refresh -> caps.access_token_refresh
   | Admin tenant -> Scope.mem caps.admin tenant
+  | Freeze tenant -> Scope.mem (effective_freeze caps) tenant
   | Users_manage tenant -> Scope.mem caps.users_manage tenant
   | Sudo user -> Scope.mem caps.sudo user
   | Act { action; axis; tenant; state; address } ->
@@ -110,6 +119,7 @@ let union a b =
     access_token_create = a.access_token_create || b.access_token_create;
     access_token_refresh = a.access_token_refresh || b.access_token_refresh;
     admin = Scope.union a.admin b.admin;
+    freeze = Scope.union a.freeze b.freeze;
     users_manage = Scope.union a.users_manage b.users_manage;
     sudo = Scope.union a.sudo b.sudo;
     commit = map_actions Sg_caps_reach.union a.commit b.commit;
@@ -152,6 +162,7 @@ let inter a b =
     access_token_create = a.access_token_create && b.access_token_create;
     access_token_refresh = a.access_token_refresh && b.access_token_refresh;
     admin;
+    freeze = Scope.diff (Scope.inter (effective_freeze a) (effective_freeze b)) admin;
     users_manage = Scope.inter a.users_manage b.users_manage;
     sudo = Scope.inter a.sudo b.sudo;
     commit = meet `Commit;
@@ -171,6 +182,7 @@ type capability =
   | `Access_token_refresh
   | `Admin
   | `Commit
+  | `Freeze
   | `Read_sensitive
   | `Preview
   | `Sudo
@@ -191,6 +203,7 @@ let missing a b =
       ((not b.access_token_refresh) || a.access_token_refresh, `Access_token_refresh);
       (Scope.entails a.admin b.admin, `Admin);
       (allows_action `Commit, `Commit);
+      (Scope.entails (effective_freeze a) (effective_freeze b), `Freeze);
       (allows_read_sensitive a b, `Read_sensitive);
       (allows_action `Preview, `Preview);
       (Scope.entails a.sudo b.sudo, `Sudo);

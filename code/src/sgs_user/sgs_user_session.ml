@@ -504,6 +504,12 @@ module Caps = struct
         | Allowed -> Allowed
         | Denied r2 -> Denied (CCList.uniq ~eq:equal_denial_reason (r1 @ r2)))
 
+  let and_ p q caps user =
+    match (p caps user, q caps user) with
+    | Allowed, Allowed -> Allowed
+    | Denied r, Allowed | Allowed, Denied r -> Denied r
+    | Denied r1, Denied r2 -> Denied (CCList.uniq ~eq:equal_denial_reason (r1 @ r2))
+
   (* A [~caps] predicate that matches every session: it imposes no requirement. *)
   let allow_all _caps _user = Allowed
 
@@ -526,6 +532,7 @@ module Caps = struct
     | `Access_token_refresh -> "requires the access-token-refresh capability"
     | `Admin -> "requires the admin capability for the requested tenants"
     | `Commit -> "requires the commit capability for the requested tenants/states"
+    | `Freeze -> "requires the freeze capability for the requested tenants"
     | `Read_sensitive -> "requires the read-sensitive grant for the requested tenants/states"
     | `Preview -> "requires the preview capability for the requested tenants/states"
     | `Sudo -> "requires the sudo capability for the requested users"
@@ -578,6 +585,9 @@ module Caps = struct
 
   let users_manage_tenant tenant_id =
     satisfies { Sg_caps.empty with Sg_caps.users_manage = tenant_scope tenant_id }
+
+  let freeze_tenant tenant_id =
+    satisfies { Sg_caps.empty with Sg_caps.freeze = tenant_scope tenant_id }
 
   let manages_tenant_members tenant_id =
     or_ (admin_tenant tenant_id) (users_manage_tenant tenant_id)

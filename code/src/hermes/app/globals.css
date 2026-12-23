@@ -165,9 +165,9 @@
   --sg-status-drift-bg: #b4530914;
   --sg-status-drift-text: #b45309;
   --sg-status-drift-border: #b4530940;
-  --sg-status-locked-bg: #c2410c14;
-  --sg-status-locked-text: #c2410c;
-  --sg-status-locked-border: #c2410c40;
+  --sg-status-frozen-bg: #c2410c14;
+  --sg-status-frozen-text: #c2410c;
+  --sg-status-frozen-border: #c2410c40;
   --sg-status-failed-bg: #dc262614;
   --sg-status-failed-text: #dc2626;
   --sg-status-failed-border: #dc262640;
@@ -218,9 +218,9 @@
   --sg-status-drift-bg: rgba(234, 179, 8, 0.12);
   --sg-status-drift-text: #facc15;
   --sg-status-drift-border: #713f12;
-  --sg-status-locked-bg: rgba(249, 115, 22, 0.12);
-  --sg-status-locked-text: #fb923c;
-  --sg-status-locked-border: #7c2d12;
+  --sg-status-frozen-bg: rgba(249, 115, 22, 0.12);
+  --sg-status-frozen-text: #fb923c;
+  --sg-status-frozen-border: #7c2d12;
   --sg-status-failed-bg: rgba(239, 68, 68, 0.12);
   --sg-status-failed-text: #f87171;
   --sg-status-failed-border: #7f1d1d;

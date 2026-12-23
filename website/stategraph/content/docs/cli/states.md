@@ -22,6 +22,9 @@ The `stategraph states` commands create, import, export, list, inspect, and dele
 | `stategraph states instances` | Blast radius and queries of instances |
 | `stategraph states modules list` | List the modules of a state |
 | `stategraph states anonymize` | Anonymize a Terraform state JSON file, locally |
+| `stategraph states freeze` | Freeze the states of a group, or one workspace of it |
+| `stategraph states unfreeze` | Remove a freeze |
+| `stategraph states freezes` | List the freezes of a group |
 
 Common options:
 
@@ -353,6 +356,64 @@ stategraph states anonymize <state-file> [--seed <n>]
 ```bash
 stategraph states anonymize terraform.tfstate --seed 42 > anonymized.tfstate
 ```
+
+## stategraph states freeze
+
+A freeze stops every change to the states it covers. A plan that changes a frozen state is refused, and so is the apply of a plan made before the freeze. A plan that only reads a frozen state, for example through `terraform_remote_state`, is not refused.
+
+A freeze also refuses the other ways to write a state it covers: `stategraph import` over the state, a state write through the Terraform HTTP backend, and `stategraph states delete`. A new state cannot be created or imported into a workspace that a freeze covers.
+
+Through the Terraform HTTP backend, a freeze refuses the state write that ends an apply, after the infrastructure has changed. Terraform and OpenTofu then save the new state in a local `errored.tfstate` file. That file is the only record of what the apply did. To store it:
+
+1. Keep `errored.tfstate`, and do not run another apply. On a CI runner, save the file before the runner is removed.
+2. Remove the freeze with [`stategraph states unfreeze`](#stategraph-states-unfreeze).
+3. Run `terraform state push errored.tfstate`, or `tofu state push errored.tfstate`.
+
+```bash
+stategraph states freeze [--group <group-id>] [--workspace <workspace>] [--reason <text>]
+```
+
+### Options
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--group` | No | Group ID of the states. Default: the group in `stategraph.json` |
+| `--workspace` | No | The one workspace to freeze. It must have a state. Without it, the freeze covers every workspace of the group, including workspaces created later |
+| `--reason` | No | Shown to anyone the freeze refuses |
+
+You need the `freeze` capability over your tenant, or admin rights on it. See [Access tokens and capabilities](/docs/admin/access-control/access-tokens). A group has at most one freeze on all its workspaces and one freeze per workspace.
+
+A freeze covers the states of the group in your tenant. The command is refused while a `stategraph` apply of a state the freeze covers runs. Run it again when the apply ends. The server does not see a `terraform apply` or `tofu apply` that runs on the HTTP backend: the freeze is set, and that apply is refused when it saves its state.
+
+### Example
+
+```bash
+stategraph states freeze --workspace production --reason "Release freeze until Monday"
+```
+
+A refused plan or apply prints the freeze:
+
+```
+Error: this change touches a frozen state.
+	"networking" (workspace "production"): frozen by "ops-admin" at 2026-12-18T10:30:00Z
+		reason: "Release freeze until Monday"
+```
+
+## stategraph states unfreeze
+
+```bash
+stategraph states unfreeze [--group <group-id>] [--workspace <workspace>]
+```
+
+`--workspace` names the freeze to remove. Without it, the command removes the freeze on every workspace of the group. You need the same rights as for `stategraph states freeze`. The removed freeze stays in the history of the group.
+
+## stategraph states freezes
+
+```bash
+stategraph states freezes [--group <group-id>] [--all]
+```
+
+Lists the freezes of the group, with who set each one, when, and why. `--all` also lists the removed freezes, with who removed each one and when.
 
 ## Scripting Examples
 

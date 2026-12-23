@@ -4,6 +4,7 @@ module Kind = struct
     | `String "access-token-refresh" -> Ok `Access_token_refresh
     | `String "admin" -> Ok `Admin
     | `String "commit" -> Ok `Commit
+    | `String "freeze" -> Ok `Freeze
     | `String "identity" -> Ok `Identity
     | `String "preview" -> Ok `Preview
     | `String "read-sensitive" -> Ok `Read_sensitive
@@ -16,6 +17,7 @@ module Kind = struct
     | `Access_token_refresh -> `String "access-token-refresh"
     | `Admin -> `String "admin"
     | `Commit -> `String "commit"
+    | `Freeze -> `String "freeze"
     | `Identity -> `String "identity"
     | `Preview -> `String "preview"
     | `Read_sensitive -> `String "read-sensitive"
@@ -27,6 +29,7 @@ module Kind = struct
      | `Access_token_refresh
      | `Admin
      | `Commit
+     | `Freeze
      | `Identity
      | `Preview
      | `Read_sensitive

@@ -11,19 +11,20 @@ module Request = Sgs_api_components_tenant_member_set_role_request
    breaks the build right here, in the function that has to decide which grant it maps to. *)
 let want_of_grant (tenant_grant : Sg_caps_ops.tenant_grant) body =
   let grant_or_revoke_opt =
-    let { Request.tenant_admin; can_manage_users } = body in
+    let { Request.tenant_admin; can_manage_users; can_freeze } = body in
     match tenant_grant with
     | `Admin -> tenant_admin
     | `Users_manage -> can_manage_users
+    | `Freeze -> can_freeze
   in
   match grant_or_revoke_opt with
   | None -> `Noop
   | Some true -> `Grant
   | Some false -> `Revoke
 
-(* Apply one requested grant change, or nothing when the field was omitted. [`Admin] and
-   [`Users_manage] are independent: demoting someone from tenant admin does not strip a
-   separately-granted right to manage members, and vice versa. *)
+(* Apply one requested grant change, or nothing when the field was omitted. [`Admin],
+   [`Users_manage] and [`Freeze] are independent: demoting someone from tenant admin does not strip a
+   separately-granted right to manage members or to freeze, and vice versa. *)
 let apply_grant ~body ~grant tenant target db =
   let open Abbs_fc.Infix_result_monad in
   let tenant_id = Sgs_tenant.id tenant in
@@ -73,12 +74,13 @@ let run' storage tenant user target_id body =
                           match grant with
                           | `Admin -> member.Sgs_tenant.Member.admin
                           | `Users_manage -> member.Sgs_tenant.Member.users_manage
+                          | `Freeze -> member.Sgs_tenant.Member.freeze
                         in
                         match coverage with
                         | Scope.Wider | Scope.Instance -> true
                         | Scope.Exact | Scope.Not_covered -> false)
                     | `Noop | `Grant -> false)
-                  [ `Admin; `Users_manage ]
+                  Sg_caps_ops.all_tenant_grants
               in
               if demoting && admin_count <= 1 then Abbs_fc.return_err `Last_tenant_admin
               else if CCOption.is_some narrowing then
@@ -90,24 +92,33 @@ let run' storage tenant user target_id body =
                 >>= fun () ->
                 apply_grant ~body ~grant:`Users_manage tenant target db
                 >>= fun () ->
+                apply_grant ~body ~grant:`Freeze tenant target db
+                >>= fun () ->
                 (* Re-read so the response reports the coverage actually stored, rather than what the
                    request asked for -- they differ for a member whose grant was already wider. *)
                 Sgs_tenant.find_member tenant target_id db
                 >>? fun member_opt -> CCOption.to_result `Member_not_found member_opt))
 
+(* Granting admin requires holding it; granting [users-manage] does not need singling out, because
+   the gate below already demands that right (or admin, which subsumes it).
+   Revoking is deliberately left on the base gate: taking
+   a right away is a separate question from being able to confer it, and the last-administrator
+   guard in [run'] is what protects the tenant there. *)
+let required_caps tenant body =
+  let tenant_id = Uuidm.to_string (Sgs_tenant.id tenant) in
+  match (want_of_grant `Admin body, want_of_grant `Freeze body) with
+  | `Grant, _ -> Common.grant_to_caps tenant `Admin
+  | (`Noop | `Revoke), `Grant ->
+      Sgs_user_session.Caps.or_
+        (Sgs_user_session.Caps.admin_tenant tenant_id)
+        (Sgs_user_session.Caps.and_
+           (Sgs_user_session.Caps.users_manage_tenant tenant_id)
+           (Common.grant_to_caps tenant `Freeze))
+  | (`Noop | `Revoke), (`Noop | `Revoke) -> Sgs_user_session.Caps.manages_tenant_members tenant_id
+
 let run _config storage tenant user_id body =
   let admin_operation = want_of_grant `Admin body in
-  (* Granting admin requires holding it; granting [users-manage] does not need singling out, because
-     the gate below already demands that right (or admin, which subsumes it).
-     Revoking is deliberately left on the base gate: taking
-     a right away is a separate question from being able to confer it, and the last-administrator
-     guard in [run'] is what protects the tenant there. *)
-  let caps =
-    match admin_operation with
-    | `Grant -> Common.grant_to_caps tenant `Admin
-    | `Noop | `Revoke ->
-        Sgs_user_session.Caps.manages_tenant_members (Uuidm.to_string (Sgs_tenant.id tenant))
-  in
+  let caps = required_caps tenant body in
   Sgs_user_session.with_session ~caps ~f:(fun session ->
       let user = Sgs_user_session.Session.user session in
       let is_self target_id = Uuidm.equal target_id (Sgs_user.id user) in
@@ -130,7 +141,7 @@ let run _config storage tenant user_id body =
                   Logs.info (fun m ->
                       m
                         "%s : TENANT_MEMBER_ROLE_CHANGED : tenant=%a user=%a admin=%s \
-                         users_manage=%s by=%a"
+                         users_manage=%s freeze=%s by=%a"
                         (Brtl_ctx.token ctx)
                         Uuidm.pp
                         (Sgs_tenant.id tenant)
@@ -138,6 +149,7 @@ let run _config storage tenant user_id body =
                         target_id
                         (Scope.show_coverage member.Sgs_tenant.Member.admin)
                         (Scope.show_coverage member.Sgs_tenant.Member.users_manage)
+                        (Scope.show_coverage member.Sgs_tenant.Member.freeze)
                         Uuidm.pp
                         (Sgs_user.id user));
                   Abb.Future.return (Common.respond_member ~status:`OK ctx member)
@@ -160,4 +172,5 @@ module Tests = struct
     ]
 
   let run' = run'
+  let required_caps = required_caps
 end

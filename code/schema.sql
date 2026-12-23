@@ -2789,6 +2789,24 @@ CREATE TABLE public.security_scans (
 
 
 --
+-- Name: state_freezes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.state_freezes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    workspace text,
+    reason text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    unfrozen_by uuid,
+    unfrozen_at timestamp with time zone,
+    CONSTRAINT state_freezes_check CHECK (((unfrozen_at IS NULL) = (unfrozen_by IS NULL)))
+);
+
+
+--
 -- Name: states; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4283,6 +4301,14 @@ ALTER TABLE ONLY public.security_scans
 
 
 --
+-- Name: state_freezes state_freezes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.state_freezes
+    ADD CONSTRAINT state_freezes_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: states states_group_id_workspace_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5347,6 +5373,20 @@ CREATE INDEX security_scans_tenant_id_idx ON public.security_scans USING btree (
 --
 
 CREATE INDEX security_scans_tx_id_idx ON public.security_scans USING btree (tx_id) WHERE (tx_id IS NOT NULL);
+
+
+--
+-- Name: state_freezes_tenant_id_group_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX state_freezes_tenant_id_group_id_idx ON public.state_freezes USING btree (tenant_id, group_id);
+
+
+--
+-- Name: state_freezes_tenant_id_group_id_workspace_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX state_freezes_tenant_id_group_id_workspace_idx ON public.state_freezes USING btree (tenant_id, group_id, COALESCE(workspace, ''::text)) WHERE (unfrozen_at IS NULL);
 
 
 --
@@ -6665,6 +6705,30 @@ ALTER TABLE ONLY public.security_scans
 
 ALTER TABLE ONLY public.security_scans
     ADD CONSTRAINT security_scans_tx_id_fkey FOREIGN KEY (tx_id) REFERENCES public.transactions(id);
+
+
+--
+-- Name: state_freezes state_freezes_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.state_freezes
+    ADD CONSTRAINT state_freezes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: state_freezes state_freezes_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.state_freezes
+    ADD CONSTRAINT state_freezes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: state_freezes state_freezes_unfrozen_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.state_freezes
+    ADD CONSTRAINT state_freezes_unfrozen_by_fkey FOREIGN KEY (unfrozen_by) REFERENCES public.users(id);
 
 
 --

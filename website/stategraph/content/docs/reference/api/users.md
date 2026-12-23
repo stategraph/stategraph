@@ -35,7 +35,7 @@ Response (schema `user`):
 | `name` | string | Display name |
 | `email` | string | User email address |
 | `type` | enum | `user`, `api`, or `system` |
-| `capabilities` | object | The session's capability grants (admin, commit, preview, sudo, users-manage, access-token-create, access-token-refresh). See [Access tokens and capabilities](/docs/admin/access-control/access-tokens). |
+| `capabilities` | object | The session's capability grants (admin, commit, preview, freeze, sudo, users-manage, access-token-create, access-token-refresh). See [Access tokens and capabilities](/docs/admin/access-control/access-tokens). |
 | `auth_origin` | string | How the user authenticates (optional) |
 | `avatar_url` | string | Avatar image URL (optional) |
 

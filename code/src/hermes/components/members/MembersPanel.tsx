@@ -44,7 +44,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Timestamp } from '@/components/ui/timestamp';
-import { Check, Copy, MoreHorizontal, RefreshCw, Shield, ShieldOff, UserX, XCircle } from 'lucide-react';
+import { Check, Copy, MoreHorizontal, RefreshCw, Shield, ShieldOff, Snowflake, UserX, XCircle } from 'lucide-react';
 import { useDebouncedValue, useUrlSyncedNullable, useUrlSyncedParam } from '@/hooks';
 import { UserDetailCard } from '@/components/users';
 import { InviteMemberDialog } from './InviteMemberDialog';
@@ -79,7 +79,7 @@ function HoverReason({ reason, children }: { reason: string | undefined; childre
  * (`Sgs_user_session.Caps.manages_tenant_member` on the server — tenant admin
  * or tenant users-manage; NOT installation admin).
  *
- * A member whose grant covers more than this tenant (`admin_scope`/`users_manage_scope`
+ * A member whose grant covers more than this tenant (`admin_scope`/`users_manage_scope`/`freeze_scope`
  * = "wider" or "instance") cannot be edited from here: the server refuses it and the
  * controls are disabled with an explanation, per the API's own guidance.
  */
@@ -87,6 +87,7 @@ export function MembersPanel({
   tenantId,
   currentUserId,
   canGrantAdmin,
+  canGrantFreeze,
 }: {
   tenantId: string;
   currentUserId: string | undefined;
@@ -97,6 +98,11 @@ export function MembersPanel({
    * inviting, removing, toggling member management, and demoting -- stays available.
    */
   canGrantAdmin: boolean;
+  /**
+   * Whether the viewer may grant freeze on this tenant: its admin, or a member-manager who holds
+   * freeze over it. Anyone who manages members may revoke it.
+   */
+  canGrantFreeze: boolean;
 }) {
   // Set only after a grant succeeds: advice on the API keys the grant does not reach, not permanent
   // policy guidance. Cleared when the next member action starts.
@@ -259,9 +265,12 @@ export function MembersPanel({
       {member.admin_scope === 'none' && member.users_manage_scope !== 'none' && (
         <Badge variant="secondary">Manages members ({scopeReach(member.users_manage_scope)})</Badge>
       )}
-      {member.admin_scope === 'none' && member.users_manage_scope === 'none' && (
-        <Badge variant="outline">Member</Badge>
+      {member.admin_scope === 'none' && member.freeze_scope !== 'none' && (
+        <Badge variant="secondary">Freezes states ({scopeReach(member.freeze_scope)})</Badge>
       )}
+      {member.admin_scope === 'none' &&
+        member.users_manage_scope === 'none' &&
+        member.freeze_scope === 'none' && <Badge variant="outline">Member</Badge>}
     </div>
   );
 
@@ -269,6 +278,7 @@ export function MembersPanel({
     const isSelf = currentUserId != null && member.user_id === currentUserId;
     const adminLocked = lockedReason(member.admin_scope);
     const manageLocked = lockedReason(member.users_manage_scope);
+    const freezeLocked = lockedReason(member.freeze_scope);
     const removeLocked = removeLockedReason(member);
     return (
       <DropdownMenu>
@@ -346,6 +356,39 @@ export function MembersPanel({
               >
                 <ShieldOff className="mr-2 h-4 w-4" />
                 Disallow managing members
+              </DropdownMenuItem>
+            </HoverReason>
+          )}
+          {member.freeze_scope === 'none' ? (
+            canGrantFreeze && (
+              <DropdownMenuItem
+                onClick={() =>
+                  runAction(member.user_id, () =>
+                    setTenantMemberRole(tenantId, member.user_id, { can_freeze: true }),
+                    'member_role_changed',
+                    { change: 'can_freeze', value: true },
+                    () => setRightsNotice('granted')
+                  )
+                }
+              >
+                <Snowflake className="mr-2 h-4 w-4" />
+                Allow freezing states
+              </DropdownMenuItem>
+            )
+          ) : (
+            <HoverReason reason={freezeLocked ?? undefined}>
+              <DropdownMenuItem
+                disabled={freezeLocked !== null}
+                onClick={() =>
+                  runAction(member.user_id, () =>
+                    setTenantMemberRole(tenantId, member.user_id, { can_freeze: false }),
+                    'member_role_changed',
+                    { change: 'can_freeze', value: false }
+                  )
+                }
+              >
+                <Snowflake className="mr-2 h-4 w-4" />
+                Disallow freezing states
               </DropdownMenuItem>
             </HoverReason>
           )}

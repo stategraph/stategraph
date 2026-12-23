@@ -569,6 +569,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/states/freezes/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List the freezes on the states of a group. */
+        get: operations["states/freezes-list"];
+        put?: never;
+        /** @description Freeze the states of a group, or one workspace of it. Requires the freeze capability over the tenant of the group, which an admin grant over it implies. */
+        post: operations["states/freeze-create"];
+        /** @description Remove a freeze. The freeze is kept as removed. Requires the freeze capability over the tenant of the group, which an admin grant over it implies. */
+        delete: operations["states/freeze-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/states/{state_id}": {
         parameters: {
             query?: never;
@@ -3204,6 +3223,32 @@ export interface components {
             /** @description What caused this snapshot to be created: "state_import", "tx_apply", "actuator_commit", "scheduled", "manual", or "preview". */
             triggered_by: string;
         };
+        /** @description A freeze on the states of a group. While it stands, a transaction that changes a frozen state is refused at preview and at commit. A removed freeze is kept, with who removed it and when. */
+        "state-freeze": {
+            created_at: string;
+            created_by: string;
+            /** @description Display name of the user that set the freeze. Omitted when that user no longer exists. */
+            created_by_name?: string;
+            group_id: string;
+            id: string;
+            reason?: string;
+            /** @description When the freeze was removed. Omitted while the freeze stands. */
+            unfrozen_at?: string;
+            /** @description The user that removed the freeze. Omitted while the freeze stands. */
+            unfrozen_by?: string;
+            /** @description Display name of the user that removed the freeze. Omitted while the freeze stands or when that user no longer exists. */
+            unfrozen_by_name?: string;
+            /** @description The one workspace the freeze covers. Omitted when the freeze covers every workspace of the group. */
+            workspace?: string;
+        };
+        "state-freeze-create": {
+            reason?: string;
+            /** @description The one workspace to freeze. Omit to freeze every workspace of the group. */
+            workspace?: string;
+        };
+        "state-freezes": {
+            freezes: components["schemas"]["state-freeze"][];
+        };
         "state-map-response": {
             results: string[];
         };
@@ -3420,6 +3465,11 @@ export interface components {
             avatar_url?: string;
             /** @description The member's email address when one is on file. Absent for a user who has never had an address recorded -- it is nullable and is not re-synced after first sign-in. */
             email?: string;
+            /**
+             * @description How the member's `freeze` grant covers this tenant, with the same `none` / `tenant` / `wider` / `instance` meaning as `admin_scope`. An admin of the tenant may freeze its state groups whatever this says.
+             * @enum {string}
+             */
+            freeze_scope: "none" | "tenant" | "wider" | "instance";
             /** @description When the user became a member of this tenant (UTC, ISO 8601). Also the key the member list is ordered and paged by. */
             joined_at: string;
             /** @description The member's display name. */
@@ -3446,8 +3496,10 @@ export interface components {
             /** @description The user that was removed. */
             user_id: string;
         };
-        /** @description Body of the set-role endpoint. Each field is an independent grant toggle: send `true` to grant, `false` to revoke, and omit a field to leave that grant untouched. Tenant-administrator (`admin`) and membership-management (`users-manage`) are separate rights. */
+        /** @description Body of the set-role endpoint. Each field is an independent grant toggle: send `true` to grant, `false` to revoke, and omit a field to leave that grant untouched. Tenant-administrator (`admin`), membership-management (`users-manage`) and state freezing (`freeze`) are separate rights. */
         "tenant-member-set-role-request": {
+            /** @description Set `true` to grant the right to freeze and unfreeze this tenant's state groups, `false` to revoke it; omit to leave it unchanged. */
+            can_freeze?: boolean;
             /** @description Set `true` to grant the right to manage this tenant's membership, `false` to revoke it; omit to leave it unchanged. */
             can_manage_users?: boolean;
             /** @description Set `true` to grant tenant-administrator rights over this tenant, `false` to revoke them; omit to leave admin unchanged. Revoking your own admin, or the tenant's last administrator, is refused with 409 `LAST_TENANT_ADMIN` / `CANNOT_ACT_ON_SELF`. */
@@ -4273,7 +4325,7 @@ export interface components {
         "reason-capability": {
             detail: string;
             /** @enum {string} */
-            kind: "admin" | "access-token-create" | "access-token-refresh" | "commit" | "read-sensitive" | "preview" | "sudo" | "users-manage" | "identity";
+            kind: "admin" | "access-token-create" | "access-token-refresh" | "commit" | "freeze" | "read-sensitive" | "preview" | "sudo" | "users-manage" | "identity";
         };
         /** @description The transaction's tenant is not permitted. "tenant_id" identifies the tenant. */
         "reason-tenant": {
@@ -4319,6 +4371,25 @@ export interface components {
             conflicting_tx_ids: string[];
             /** @constant */
             kind: "tx_conflict";
+        };
+        /** @description A freeze that refused the transaction, and the name of the frozen state the transaction changes. */
+        "state-frozen-freeze": {
+            created_at: string;
+            created_by: string;
+            created_by_name?: string;
+            group_id: string;
+            id: string;
+            reason?: string;
+            state_name: string;
+            state_workspace: string;
+            /** @description The one workspace the freeze covers. Omitted when the freeze covers every workspace of the group. */
+            workspace?: string;
+        };
+        /** @description The transaction changes a state that a freeze covers. */
+        "reason-state-frozen": {
+            freezes: components["schemas"]["state-frozen-freeze"][];
+            /** @constant */
+            kind: "state_frozen";
         };
         /** @description The transaction was not in the state the operation requires (preview requires 'open'; commit requires 'previewed'). */
         "reason-tx-invalid-state": {
@@ -4391,7 +4462,7 @@ export interface components {
             reference: string;
         };
         /** @description One cause of an actuator-run failure. The "kind" discriminates the shape; terraform-phase failures (init/plan/show_json/apply) carry the captured stdout and stderr. */
-        "run-failure-reason": components["schemas"]["reason-tf-binary-not-found"] | components["schemas"]["reason-hcl-parse"] | components["schemas"]["reason-write"] | components["schemas"]["reason-init"] | components["schemas"]["reason-plan"] | components["schemas"]["reason-show-json"] | components["schemas"]["reason-failed-apply"] | components["schemas"]["reason-read"] | components["schemas"]["reason-temp-dir"] | components["schemas"]["reason-preview-fetch"] | components["schemas"]["reason-preview-decode"] | components["schemas"]["reason-params-fetch"] | components["schemas"]["reason-bad-request"] | components["schemas"]["reason-unauthorized"] | components["schemas"]["reason-failed-transport-call"] | components["schemas"]["reason-client-create"] | components["schemas"]["reason-next-task-failed"] | components["schemas"]["reason-next-timeout"] | components["schemas"]["reason-results-task-failed"] | components["schemas"]["reason-capability-denied"] | components["schemas"]["reason-tx-conflict"] | components["schemas"]["reason-tx-invalid-state"] | components["schemas"]["reason-remote-state-address-unresolved"] | components["schemas"]["reason-tx-schema-version-mismatch"] | components["schemas"]["reason-state-schema-placeholder-present"] | components["schemas"]["reason-state-schema-remote-module-missing"] | components["schemas"]["reason-state-schema-upgrade-failed"] | components["schemas"]["reason-state-schema-upgrade-rounds-exhausted"] | components["schemas"]["reason-state-schema-upgrade-timeout"] | components["schemas"]["reason-import-id-unresolved"];
+        "run-failure-reason": components["schemas"]["reason-tf-binary-not-found"] | components["schemas"]["reason-hcl-parse"] | components["schemas"]["reason-write"] | components["schemas"]["reason-init"] | components["schemas"]["reason-plan"] | components["schemas"]["reason-show-json"] | components["schemas"]["reason-failed-apply"] | components["schemas"]["reason-read"] | components["schemas"]["reason-temp-dir"] | components["schemas"]["reason-preview-fetch"] | components["schemas"]["reason-preview-decode"] | components["schemas"]["reason-params-fetch"] | components["schemas"]["reason-bad-request"] | components["schemas"]["reason-unauthorized"] | components["schemas"]["reason-failed-transport-call"] | components["schemas"]["reason-client-create"] | components["schemas"]["reason-next-task-failed"] | components["schemas"]["reason-next-timeout"] | components["schemas"]["reason-results-task-failed"] | components["schemas"]["reason-capability-denied"] | components["schemas"]["reason-tx-conflict"] | components["schemas"]["reason-state-frozen"] | components["schemas"]["reason-tx-invalid-state"] | components["schemas"]["reason-remote-state-address-unresolved"] | components["schemas"]["reason-tx-schema-version-mismatch"] | components["schemas"]["reason-state-schema-placeholder-present"] | components["schemas"]["reason-state-schema-remote-module-missing"] | components["schemas"]["reason-state-schema-upgrade-failed"] | components["schemas"]["reason-state-schema-upgrade-rounds-exhausted"] | components["schemas"]["reason-state-schema-upgrade-timeout"] | components["schemas"]["reason-import-id-unresolved"];
         /** @description A set of strings, as rules read longest match first: "a.*" allows every string starting with "a.", "!a.b" refuses "a.b", and the more specific rule decides. Order does not matter. An empty list allows nothing. */
         scope: string[];
         /** @description The addresses reached in the states a rule names. */
@@ -4421,12 +4492,13 @@ export interface components {
         };
         /** @description The tenants a read_sensitive grant reaches, each with the states whose sensitive values may be read there. */
         "read-sensitive-reach": components["schemas"]["read-sensitive-tenant-reach"][];
-        /** @description What a user or a token is allowed to do. [admin] and [users-manage] scope over tenants, [sudo] over user names. Every field but [read-sensitive] is present: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key, and an absent [read-sensitive] reads as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them. */
+        /** @description What a user or a token is allowed to do. [admin], [freeze] and [users-manage] scope over tenants, [sudo] over user names. [freeze] names the tenants whose state groups the holder may freeze and unfreeze; an admin grant over a tenant allows that too. Writers write every field but [read-sensitive]: a capability that reaches nothing is written as a scope that allows nothing, not as an absent key. Readers take an absent [freeze] as a scope that allows nothing, and an absent [read-sensitive] as a grant of none. Capabilities authorize changing and administering; what a session reads is decided by its membership of a tenant, except the sensitive values of a state's attributes, which the [read-sensitive] grant decides. A tenant scope therefore limits what its grant may change or administer there, and does not confine a token to those tenants. The administrative records of a tenant (members, invitations, group rules, billing sources, VCS installations) are read under the [admin] or [users-manage] grant that changes them. */
         "definitions-capabilities": {
             "access-token-create": boolean;
             "access-token-refresh": boolean;
             admin: components["schemas"]["scope"];
             commit: components["schemas"]["actions"];
+            freeze?: components["schemas"]["scope"];
             preview: components["schemas"]["actions"];
             "read-sensitive"?: components["schemas"]["read-sensitive-reach"];
             sudo: components["schemas"]["scope"];
@@ -6049,6 +6121,15 @@ export interface operations {
                     "application/json": components["schemas"]["error-response"] | components["schemas"]["response"];
                 };
             };
+            /** @description The state is not saved: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
         };
     };
     "states/backend-get-workspace": {
@@ -6116,6 +6197,178 @@ export interface operations {
                     "application/json": components["schemas"]["error-response"] | components["schemas"]["response"];
                 };
             };
+            /** @description The state is not saved: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
+    "states/freezes-list": {
+        parameters: {
+            query?: {
+                /** @description Also list the freezes that were removed, with who removed them and when. */
+                include_unfrozen?: boolean;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["state-freezes"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
+    "states/freeze-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["state-freeze-create"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["state-freeze"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
+    "states/freeze-delete": {
+        parameters: {
+            query?: {
+                /** @description The workspace of the freeze to remove. Omit to remove the freeze on every workspace of the group. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["state-freeze"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
         };
     };
     "states/delete": {
@@ -6150,6 +6403,15 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            /** @description The state is not deleted: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8794,6 +9056,15 @@ export interface operations {
                     "application/json": components["schemas"]["error-response"];
                 };
             };
+            /** @description The state is not created: a freeze covers its group or its workspace. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
         };
     };
     "tenants/import-state": {
@@ -8839,6 +9110,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The state is not imported: a freeze covers its group or its workspace. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
             };
         };
     };
@@ -9675,6 +9955,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Nothing is applied: a freeze covers a state the transaction writes. An error-response with id STATE_FROZEN; its data names each freeze, one to a line. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
             };
         };
     };

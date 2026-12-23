@@ -68,7 +68,8 @@ Response:
       "type": "user",
       "joined_at": "2026-06-04T10:30:00Z",
       "admin_scope": "tenant",
-      "users_manage_scope": "none"
+      "users_manage_scope": "none",
+      "freeze_scope": "none"
     }
   ],
   "total_count": 1,
@@ -78,7 +79,7 @@ Response:
 }
 ```
 
-`admin_scope` and `users_manage_scope` are each `none`, `tenant`, `wider` (the grant also reaches other tenants, but not all of them), or `instance` (the grant covers every tenant, for example for an instance admin).
+`admin_scope`, `users_manage_scope`, and `freeze_scope` are each `none`, `tenant`, `wider` (the grant also reaches other tenants, but not all of them), or `instance` (the grant covers every tenant, for example for an instance admin).
 
 ### Add member
 
@@ -102,12 +103,12 @@ Response: `200 OK` or `201 Created` with the member object.
 POST /api/v1/tenants/{tenant_id}/members/set-role?user_id={user_id}
 ```
 
-Grants or revokes the tenant administrator and membership management rights of a member. The two are independent: omit a field to leave that right unchanged. `tenant_admin: true` requires tenant administrator rights. The answer is `409` when you demote yourself or the last administrator, or edit a member whose grant is wider than this tenant.
+Grants or revokes the tenant administrator, membership management, and state freezing rights of a member. They are independent: omit a field to leave that right unchanged. `tenant_admin: true` requires tenant administrator rights. `can_freeze: true` requires tenant administrator rights, or membership management together with `freeze` over the tenant. The answer is `409` when you demote yourself or the last administrator, or edit a member whose grant is wider than this tenant.
 
 Request body:
 
 ```json
-{ "tenant_admin": true, "can_manage_users": true }
+{ "tenant_admin": true, "can_manage_users": true, "can_freeze": true }
 ```
 
 Response: `200 OK` with the member object and the scopes actually stored.

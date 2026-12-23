@@ -810,6 +810,7 @@ let migrations =
         run_sql
           [%blob "./migrations/2026-12-22-add-gitlab-work-manifest-comment-work-manifest-index.sql"]
       );
+      ("add-state-freezes", run_sql [%blob "./migrations/2026-12-18-add-state-freezes.sql"]);
     ]
 
 let names = CCList.map fst migrations

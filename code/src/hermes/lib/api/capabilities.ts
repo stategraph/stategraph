@@ -68,7 +68,7 @@ export function scopeReachesNothing(rules: readonly string[]): boolean {
   return rules.length === 0 || (rules.length === 1 && rules[0] === "!*");
 }
 
-function scopeOf(caps: MaybeCaps, key: "admin" | "users-manage" | "sudo"): readonly string[] {
+function scopeOf(caps: MaybeCaps, key: "admin" | "freeze" | "users-manage" | "sudo"): readonly string[] {
   return caps?.[key] ?? [];
 }
 
@@ -119,6 +119,29 @@ export function isTenantAdmin(caps: MaybeCaps, tenantId: string | null | undefin
 /** True iff the session may manage users across the whole installation. */
 export function canManageUsersInstance(caps: MaybeCaps): boolean {
   return administersInstance(caps, "users-manage");
+}
+
+/**
+ * True iff the session may freeze and unfreeze the state groups of `tenantId`: a freeze grant over it,
+ * or an admin grant over it.
+ */
+export function canFreezeInTenant(caps: MaybeCaps, tenantId: string | null | undefined): boolean {
+  if (!tenantId) return false;
+  return scopeReaches(scopeOf(caps, "freeze"), tenantId) || isTenantAdmin(caps, tenantId);
+}
+
+/**
+ * True iff the session may grant `freeze` over `tenantId` to a member: an admin grant over it, or
+ * member management of it together with `freeze` over it. The server applies the same rule.
+ */
+export function canGrantFreezeInTenant(
+  caps: MaybeCaps,
+  tenantId: string | null | undefined
+): boolean {
+  return (
+    isTenantAdmin(caps, tenantId) ||
+    (canManageUsersInTenant(caps, tenantId) && canFreezeInTenant(caps, tenantId))
+  );
 }
 
 /** True iff the session may manage the membership of `tenantId`. */

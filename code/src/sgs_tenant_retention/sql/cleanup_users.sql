@@ -23,6 +23,9 @@ referenced as (
             where i.accepted_by = o.id or i.invited_by = o.id or i.revoked_by = o.id
         )
         or exists (select 1 from caps_group_rules as c where c.created_by = o.id)
+        or exists (
+            select 1 from state_freezes as l where l.created_by = o.id or l.unfrozen_by = o.id
+        )
         or exists (select 1 from states as s where s.deleted_by = o.id)
 ),
 delete_access_tokens as (
