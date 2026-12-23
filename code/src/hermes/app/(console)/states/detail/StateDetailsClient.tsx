@@ -22,6 +22,7 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { StatusBadge } from "@/components/states/StatusBadge";
+import { StateFreezesCard } from "@/components/states/StateFreezesCard";
 import { SEVERITY_ORDER, SeverityBadge, ScanButton } from "@/components/security";
 import {
   executeMQL,
@@ -96,6 +97,7 @@ function StateDetailsClientContent() {
   const [detail, setDetail] = useState<StateDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [frozen, setFrozen] = useState<boolean | null>(null);
 
   // Load data
   const loadData = useCallback(async () => {
@@ -205,7 +207,12 @@ function StateDetailsClientContent() {
               <h1 className="text-2xl font-semibold text-[var(--sg-text)] break-words min-w-0">
                 {detail?.name ?? "Loading..."}
               </h1>
-              {detail && <StatusBadge status={detail.status} className="flex-shrink-0" />}
+              {detail && (!detail.context.groupId || frozen !== null) && (
+                <StatusBadge
+                  status={frozen ? "Frozen" : detail.status}
+                  className="flex-shrink-0"
+                />
+              )}
             </div>
             <p className="text-sm text-[var(--sg-text-muted)]">
               State details and activity
@@ -359,6 +366,16 @@ function StateDetailsClientContent() {
                 </div>
               </CardContent>
             </Card>
+
+            {detail.context.groupId && (
+              <StateFreezesCard
+                key={detail.id}
+                groupId={detail.context.groupId}
+                workspace={detail.context.workspace || "default"}
+                tenantId={detail.context.tenantId}
+                onFrozenChange={setFrozen}
+              />
+            )}
 
             {/* Quick Links Section */}
             <Card>

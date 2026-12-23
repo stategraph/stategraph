@@ -63,7 +63,7 @@ check('by-id query filters on the state id', one.includes(`states.id = '${SID}'`
 check('by-id query excludes deleted states', one.includes('states.deleted_at is null'));
 check('by-id query returns at most one row', one.includes('limit 1'));
 check('by-id query projects the fields the detail adapter reads',
-  ['id', 'name', 'workspace', 'group_id', 'created_at', 'updated_at'].every((f) => one.includes(`as ${f}`)));
+  ['id', 'name', 'workspace', 'group_id', 'tenant_id', 'created_at', 'updated_at'].every((f) => one.includes(`as ${f}`)));
 check('by-id query escapes single quotes in the state id',
   stateByIdQuery("x'; drop table states; --").includes("states.id = 'x''; drop table states; --'"));
 

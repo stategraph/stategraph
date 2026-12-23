@@ -4,7 +4,12 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageSection, PageSurface } from "@/components/page";
 import { useAuth, AuthGuard } from "@/components/auth";
-import { canManageUsersInTenant, isInstanceAdmin, isTenantAdmin } from "@/lib/api/capabilities";
+import {
+  canGrantFreezeInTenant,
+  canManageUsersInTenant,
+  isInstanceAdmin,
+  isTenantAdmin,
+} from "@/lib/api/capabilities";
 import { useDeepLinkRouter, useUrlSyncedParam } from "@/hooks";
 import { useTheme, useTenant, useLicense } from "@/contexts";
 import { useSettings } from "@/contexts";
@@ -1296,6 +1301,7 @@ function SettingsPageContent() {
                 tenantId={currentTenant.id}
                 currentUserId={user?.id}
                 canGrantAdmin={isTenantAdmin(user?.capabilities, currentTenant.id)}
+                canGrantFreeze={canGrantFreezeInTenant(user?.capabilities, currentTenant.id)}
               />
             </PageSurface>
           </PageSection>

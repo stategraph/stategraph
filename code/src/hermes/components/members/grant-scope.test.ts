@@ -4,7 +4,7 @@ import { lockedReason, removeLockedReason, scopeReach } from './grant-scope';
 
 type GrantScope = TenantMember['admin_scope'];
 
-// Every value of the API's `admin_scope` / `users_manage_scope` enum. The record makes adding a value
+// Every value of the API's `admin_scope` / `users_manage_scope` / `freeze_scope` enum. The record makes adding a value
 // to api.json a compile error here, so the exhaustive checks below cannot fall behind the backend.
 const SCOPE_SET: Record<GrantScope, true> = { none: true, tenant: true, wider: true, instance: true };
 const SCOPES = Object.keys(SCOPE_SET) as GrantScope[];
@@ -25,26 +25,38 @@ for (const scope of SCOPES) {
 assert.ok(lockedReason('wider')?.includes('other tenants'), 'a wider grant should say it reaches other tenants');
 assert.ok(lockedReason('instance')?.includes('installation-wide'), 'an instance grant should say it is installation-wide');
 
-// Removal is locked exactly when the server refuses it: when either grant reaches beyond this tenant
+// Removal is locked exactly when the server refuses it: when any grant reaches beyond this tenant
 // (`Sgs_service_tenants_members_common.wider_grant` is `Some`).
 for (const admin_scope of SCOPES) {
   for (const users_manage_scope of SCOPES) {
-    const reason = removeLockedReason({ admin_scope, users_manage_scope });
-    const refused = !EDITABLE.has(admin_scope) || !EDITABLE.has(users_manage_scope);
-    assert.strictEqual(reason !== null, refused, `remove for admin=${admin_scope}, users-manage=${users_manage_scope}: ${reason}`);
+    for (const freeze_scope of SCOPES) {
+      const reason = removeLockedReason({ admin_scope, users_manage_scope, freeze_scope });
+      const refused =
+        !EDITABLE.has(admin_scope) || !EDITABLE.has(users_manage_scope) || !EDITABLE.has(freeze_scope);
+      assert.strictEqual(
+        reason !== null,
+        refused,
+        `remove for admin=${admin_scope}, users-manage=${users_manage_scope}, freeze=${freeze_scope}: ${reason}`
+      );
+    }
   }
 }
 
 // The case the screen used to get wrong: a tenant admin whose users-manage grant reaches wider was
 // offered removal, and the server answered 409. The reason names the grant that blocks it.
 assert.ok(
-  removeLockedReason({ admin_scope: 'tenant', users_manage_scope: 'wider' })?.includes('member-management grant'),
+  removeLockedReason({ admin_scope: 'tenant', users_manage_scope: 'wider', freeze_scope: 'none' })?.includes('member-management grant'),
   'a wider users-manage grant should block removal and be named'
 );
 
-// When both grants reach wider, the admin one is named, as the server checks it first.
 assert.ok(
-  removeLockedReason({ admin_scope: 'wider', users_manage_scope: 'instance' })?.includes('admin grant'),
+  removeLockedReason({ admin_scope: 'none', users_manage_scope: 'none', freeze_scope: 'instance' })?.includes('freeze grant'),
+  'an installation-wide freeze grant should block removal and be named'
+);
+
+// When several grants reach wider, the admin one is named, as the server checks it first.
+assert.ok(
+  removeLockedReason({ admin_scope: 'wider', users_manage_scope: 'instance', freeze_scope: 'wider' })?.includes('admin grant'),
   'the admin grant should be named first'
 );
 

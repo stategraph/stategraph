@@ -1,4 +1,9 @@
 {
+  "start_pages": [
+    "/docs/get-started/quickstart/cloud",
+    "/docs/get-started/quickstart/self-hosted",
+    "/docs/get-started/agents"
+  ],
   "links": [
     {
       "label": "Support",
@@ -314,6 +319,10 @@
                 {
                   "page": "/docs/orchestration/security/self-signed-certificates",
                   "label": "Self-signed certificates"
+                },
+                {
+                  "page": "/docs/orchestration/security/cloud-run-iam",
+                  "label": "Cloud Run IAM"
                 },
                 {
                   "page": "/docs/orchestration/security/audit-trail",

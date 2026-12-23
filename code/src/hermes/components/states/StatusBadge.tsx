@@ -24,10 +24,10 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
       text: "text-[var(--sg-status-drift-text)]",
       border: "border-[var(--sg-status-drift-border)]",
     },
-    Locked: {
-      bg: "bg-[var(--sg-status-locked-bg)]",
-      text: "text-[var(--sg-status-locked-text)]",
-      border: "border-[var(--sg-status-locked-border)]",
+    Frozen: {
+      bg: "bg-[var(--sg-status-frozen-bg)]",
+      text: "text-[var(--sg-status-frozen-text)]",
+      border: "border-[var(--sg-status-frozen-border)]",
     },
     Failed: {
       bg: "bg-[var(--sg-status-failed-bg)]",

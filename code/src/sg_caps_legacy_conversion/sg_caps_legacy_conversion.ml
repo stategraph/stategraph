@@ -124,6 +124,7 @@ let convert caps =
     Sg_caps.access_token_create = granted caps.Caps.access_token_create;
     access_token_refresh = granted caps.Caps.access_token_refresh;
     admin;
+    freeze = Sg_caps_trie_scope.empty;
     users_manage;
     sudo;
     commit;

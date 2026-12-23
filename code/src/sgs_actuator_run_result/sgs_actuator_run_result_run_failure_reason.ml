@@ -20,6 +20,7 @@ type t =
   | Reason_results_task_failed of Sgs_actuator_run_result_reason_results_task_failed.t
   | Reason_capability_denied of Sgs_actuator_run_result_reason_capability_denied.t
   | Reason_tx_conflict of Sgs_actuator_run_result_reason_tx_conflict.t
+  | Reason_state_frozen of Sgs_actuator_run_result_reason_state_frozen.t
   | Reason_tx_invalid_state of Sgs_actuator_run_result_reason_tx_invalid_state.t
   | Reason_remote_state_address_unresolved of
       Sgs_actuator_run_result_reason_remote_state_address_unresolved.t
@@ -109,6 +110,10 @@ let of_yojson =
            (Sgs_actuator_run_result_reason_tx_conflict.of_yojson v));
        (fun v ->
          map
+           (fun v -> Reason_state_frozen v)
+           (Sgs_actuator_run_result_reason_state_frozen.of_yojson v));
+       (fun v ->
+         map
            (fun v -> Reason_tx_invalid_state v)
            (Sgs_actuator_run_result_reason_tx_invalid_state.of_yojson v));
        (fun v ->
@@ -168,6 +173,7 @@ let to_yojson = function
   | Reason_results_task_failed v -> Sgs_actuator_run_result_reason_results_task_failed.to_yojson v
   | Reason_capability_denied v -> Sgs_actuator_run_result_reason_capability_denied.to_yojson v
   | Reason_tx_conflict v -> Sgs_actuator_run_result_reason_tx_conflict.to_yojson v
+  | Reason_state_frozen v -> Sgs_actuator_run_result_reason_state_frozen.to_yojson v
   | Reason_tx_invalid_state v -> Sgs_actuator_run_result_reason_tx_invalid_state.to_yojson v
   | Reason_remote_state_address_unresolved v ->
       Sgs_actuator_run_result_reason_remote_state_address_unresolved.to_yojson v

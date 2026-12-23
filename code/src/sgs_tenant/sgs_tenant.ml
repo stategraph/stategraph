@@ -39,6 +39,7 @@ module Member = struct
     joined_at : string;
     admin : Sg_caps_ops.Tenant_scope.coverage;
     users_manage : Sg_caps_ops.Tenant_scope.coverage;
+    freeze : Sg_caps_ops.Tenant_scope.coverage;
   }
   [@@deriving show]
 end
@@ -421,6 +422,7 @@ let member_of_row t id name email type_ avatar_url capabilities joined_at =
     joined_at;
     admin = Sg_caps_ops.tenant_coverage capabilities `Admin ~tenant:tenant_id;
     users_manage = Sg_caps_ops.tenant_coverage capabilities `Users_manage ~tenant:tenant_id;
+    freeze = Sg_caps_ops.tenant_coverage capabilities `Freeze ~tenant:tenant_id;
   }
 
 let fetch t db =

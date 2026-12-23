@@ -143,7 +143,8 @@ limit ${limit}`;
  */
 export function stateByIdQuery(stateId: string): string {
   return `select states.id as id, states.name as name, states.workspace as workspace,
-  states.group_id as group_id, states.created_at as created_at, states.updated_at as updated_at
+  states.group_id as group_id, states.tenant_id as tenant_id, states.created_at as created_at,
+  states.updated_at as updated_at
 from states
 where states.id = ${sqlLiteral(stateId)} and states.deleted_at is null
 limit 1`;

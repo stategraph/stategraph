@@ -1,6 +1,6 @@
 import type { TenantMember } from '@/lib/api/client';
 
-/** How one of a member's grants covers this tenant; `admin_scope` and `users_manage_scope` share it. */
+/** How one of a member's grants covers this tenant; `admin_scope`, `users_manage_scope` and `freeze_scope` share it. */
 type GrantScope = TenantMember['admin_scope'];
 
 /** The reach a role badge spells out, as in "Admin (tenant)". */
@@ -37,10 +37,11 @@ export function lockedReason(scope: GrantScope): string | null {
 /**
  * Why a member cannot be removed from this tenant, or `null` when they can. Removal also takes this
  * tenant out of the member's grants, so the server refuses it when one of them reaches beyond this
- * tenant -- checking admin, then users-manage, as `Sgs_service_tenants_members_common.wider_grant`.
+ * tenant -- checking admin, then users-manage, then freeze, as
+ * `Sgs_service_tenants_members_common.wider_grant`.
  */
 export function removeLockedReason(
-  member: Pick<TenantMember, 'admin_scope' | 'users_manage_scope'>
+  member: Pick<TenantMember, 'admin_scope' | 'users_manage_scope' | 'freeze_scope'>
 ): string | null {
   const adminReach = grantReach(member.admin_scope);
   if (adminReach !== null) {
@@ -49,6 +50,10 @@ export function removeLockedReason(
   const manageReach = grantReach(member.users_manage_scope);
   if (manageReach !== null) {
     return `Removing this member would take this tenant out of their member-management grant, which ${manageReach} and cannot be changed from here`;
+  }
+  const freezeReach = grantReach(member.freeze_scope);
+  if (freezeReach !== null) {
+    return `Removing this member would take this tenant out of their freeze grant, which ${freezeReach} and cannot be changed from here`;
   }
   return null;
 }

@@ -337,6 +337,27 @@
       ],
       "type": "object"
     },
+    "reason-state-frozen": {
+      "additionalProperties": false,
+      "description": "The transaction changes a state that a freeze covers.",
+      "properties": {
+        "freezes": {
+          "items": {
+            "$ref": "#/definitions/state-frozen-freeze"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "state_frozen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "freezes"
+      ],
+      "type": "object"
+    },
     "reason-state-schema-placeholder-present": {
       "additionalProperties": false,
       "description": "A state in the transaction's subgraph stores the sensitive-value placeholder in its HCL, so the upgrade refused the state instead of writing the placeholder back as the value. \"state\" names the state; the run was refused before terraform ran.",
@@ -657,6 +678,9 @@
           "$ref": "#/definitions/reason-tx-conflict"
         },
         {
+          "$ref": "#/definitions/reason-state-frozen"
+        },
+        {
           "$ref": "#/definitions/reason-tx-invalid-state"
         },
         {
@@ -766,6 +790,49 @@
         "has_changes",
         "plan",
         "plan_json"
+      ],
+      "type": "object"
+    },
+    "state-frozen-freeze": {
+      "additionalProperties": false,
+      "description": "A freeze that refused the transaction, and the name of the frozen state the transaction changes.",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "created_by_name": {
+          "type": "string"
+        },
+        "group_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state_name": {
+          "type": "string"
+        },
+        "state_workspace": {
+          "type": "string"
+        },
+        "workspace": {
+          "description": "The one workspace the freeze covers. Omitted when the freeze covers every workspace of the group.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "created_at",
+        "created_by",
+        "group_id",
+        "id",
+        "state_name",
+        "state_workspace"
       ],
       "type": "object"
     },

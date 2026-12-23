@@ -45,7 +45,7 @@ let legacy_authorizes caps = function
   | New_caps.Access_token_create -> CCOption.get_or ~default:false caps.Old_caps.access_token_create
   | New_caps.Access_token_refresh ->
       CCOption.get_or ~default:false caps.Old_caps.access_token_refresh
-  | New_caps.Admin tenant ->
+  | New_caps.Admin tenant | New_caps.Freeze tenant ->
       CCOption.map_or
         ~default:false
         (fun a -> list_permits a.Sgs_session_caps_admin.tenants tenant)
@@ -555,6 +555,7 @@ module Gen = struct
         Q.Gen.pure New_caps.Access_token_refresh;
         Q.Gen.map (fun t -> New_caps.Admin t) value;
         Q.Gen.map (fun t -> New_caps.Users_manage t) value;
+        Q.Gen.map (fun t -> New_caps.Freeze t) value;
         Q.Gen.map (fun u -> New_caps.Sudo u) value;
         (Q.Gen.oneof_list [ `Commit; `Preview ]
         >>= fun action ->

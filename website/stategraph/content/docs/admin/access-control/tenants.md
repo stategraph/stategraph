@@ -22,6 +22,8 @@ The `admin` capability has two scopes:
 - Unscoped, it reaches the users of the whole installation.
 - It cannot grant tenant admin: no one can grant a right that they do not hold.
 
+`freeze` lets a user freeze and unfreeze the state groups of the tenants it names, with [`stategraph states freeze`](/docs/cli/states). A tenant admin can do this without it.
+
 The `is_instance_admin` boolean of the [users API](/docs/admin/access-control/local-authentication) grants or revokes instance admin, and user responses show both scopes in `admin_rights`. A revoke leaves a tenant-scoped admin grant untouched. That grant is managed per tenant through the members API.
 
 ## Who can act on whom
@@ -53,22 +55,24 @@ The API call is `POST /api/v1/tenants/{tenant_id}/members` with `{"user_id": "..
 
 ## Changing roles and removing members
 
-On **Settings > Members**, a tenant administrator removes a member, or grants or revokes two independent rights:
+On **Settings > Members**, a tenant administrator removes a member, or grants or revokes these independent rights:
 
 - Tenant admin.
 - Membership management, which is `users-manage` scoped to the tenant.
+- State freezing, which is `freeze` scoped to the tenant.
 
-The API call is `POST /api/v1/tenants/{tenant_id}/members/set-role?user_id=<user-id>` with `{"tenant_admin": true, "can_manage_users": true}`:
+The API call is `POST /api/v1/tenants/{tenant_id}/members/set-role?user_id=<user-id>` with `{"tenant_admin": true, "can_manage_users": true, "can_freeze": true}`:
 
 - Send `false` to revoke a right. Omit a field to leave that right unchanged.
 - To grant tenant admin, you must be a tenant admin.
+- To grant `freeze`, you must be a tenant admin, or manage the tenant's members and hold `freeze` over the tenant yourself.
 - Revoking your own admin, or demoting the tenant's last administrator, returns `409`.
 
 Removing a member (`DELETE /api/v1/tenants/{tenant_id}/members?user_id=<user-id>`) also revokes their tenant-scoped grants, in the same transaction. You cannot remove yourself or the tenant's last administrator.
 
-A member whose admin or `users-manage` grant reaches wider than this tenant, such as an instance admin, cannot be demoted or removed here (`409`).
+A member whose admin, `users-manage`, or `freeze` grant reaches wider than this tenant, such as an instance admin, cannot be demoted or removed here (`409`).
 
-`GET /api/v1/tenants/{tenant_id}/members` lists the members. Each member has an `admin_scope` and a `users_manage_scope`: `none`, `tenant`, `wider` (the grant also reaches other tenants, but not all of them), or `instance` (the grant covers every tenant).
+`GET /api/v1/tenants/{tenant_id}/members` lists the members. Each member has an `admin_scope`, a `users_manage_scope`, and a `freeze_scope`: `none`, `tenant`, `wider` (the grant also reaches other tenants, but not all of them), or `instance` (the grant covers every tenant).
 
 ## Creating a tenant
 
@@ -136,7 +140,7 @@ In a self-hosted deployment, GitLab provisioning needs Orchestration on. With Or
 
 ## Next steps
 
-- [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens): the capability model behind admin and `users-manage`
+- [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens): the capability model behind admin, `users-manage`, and `freeze`
 - [Group Rules](/docs/admin/access-control/group-rules): grant tenant capabilities from identity provider groups
 - [Local Authentication](/docs/admin/access-control/local-authentication): creating and managing users
 - [Environment variables](/docs/admin/operations/environment-variables): `STATEGRAPH_DEFAULT_TENANT_NAME`, `STATEGRAPH_INVITATION_TTL_HOURS`, and the Aegis settings

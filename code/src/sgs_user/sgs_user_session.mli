@@ -215,6 +215,10 @@ module Caps : sig
       infrastructure. An unscoped grant satisfies it too. *)
   val users_manage_tenant : string -> t
 
+  (** [freeze_tenant tenant_id] is the right to freeze and unfreeze the state groups of that one
+      tenant. A [freeze] or an [admin] grant reaching the tenant satisfies it. *)
+  val freeze_tenant : string -> t
+
   (** [manages_tenant_members tenant_id] is the gate for changing members to the tenant. It is
       granted by administering the tenant, or holding [users-manage] scoped to it. *)
   val manages_tenant_members : string -> t
@@ -229,6 +233,10 @@ module Caps : sig
   (** [or_ p q] is a [~caps] predicate [Allowed] when either [p] or [q] is. When both deny, the
       result accumulates (deduped) the reasons of both branches. *)
   val or_ : t -> t -> t
+
+  (** [and_ p q] is a [~caps] predicate [Allowed] when both [p] and [q] are. Otherwise it is
+      [Denied] with the (deduped) reasons of each branch that denied. *)
+  val and_ : t -> t -> t
 
   (** [denied_body reasons] is the [CAPABILITY_UNAUTHORIZED] response body {!with_session} returns
       on denial. Exposed for endpoints whose check needs a database lookup and so cannot live in the

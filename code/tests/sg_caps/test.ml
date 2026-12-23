@@ -25,6 +25,7 @@ let reads ~tenant ~state =
 let reads_sensitive caps ~tenant ~state = C.authorizes caps (C.Read_sensitive { tenant; state })
 let admin tenants = { C.empty with C.admin = scope tenants }
 let users_manage tenants = { C.empty with C.users_manage = scope tenants }
+let freeze tenants = { C.empty with C.freeze = scope tenants }
 let sudo users = { C.empty with C.sudo = scope users }
 let commit reach = { C.empty with C.commit = { C.modified = reach; pulled_in = reach } }
 let preview reach = { C.empty with C.preview = { C.modified = reach; pulled_in = reach } }
@@ -234,7 +235,29 @@ let prop_inter_keeps_admin_apart =
                (C.authorizes revoked (act `Commit `Modified)
                || C.authorizes revoked (act `Commit `Pulled_in)
                || C.authorizes revoked (act `Preview `Modified)
-               || C.authorizes revoked (act `Preview `Pulled_in)));
+               || C.authorizes revoked (act `Preview `Pulled_in)
+               || C.authorizes revoked (C.Freeze tenant)));
+      ())
+
+(* {1 freeze} *)
+
+let freeze_examples =
+  Oth.test ~name:"freeze_examples" (fun _ ->
+      (* An [admin] grant over a tenant answers for freezing there, and a [freeze] grant allows
+         nothing else. *)
+      Oth.Assert.true_ (C.authorizes (admin [ "t1" ]) (C.Freeze "t1"));
+      Oth.Assert.not_true (C.authorizes (admin [ "t1" ]) (C.Freeze "t2"));
+      Oth.Assert.true_ (C.authorizes (freeze [ "t2" ]) (C.Freeze "t2"));
+      Oth.Assert.not_true (C.authorizes (freeze [ "t2" ]) (C.Admin "t2"));
+      Oth.Assert.not_true (commits (freeze [ "t1" ]) "aws_instance.web");
+      Oth.Assert.true_ (C.entails (admin [ "t1" ]) (freeze [ "t1" ]));
+      Oth.Assert.not_true (C.entails (freeze [ "t1" ]) (admin [ "t1" ]));
+      Oth.Assert.not_true (C.entails (freeze [ "t1" ]) (freeze [ "t1"; "t2" ]));
+      (* The freeze an [inter] owes to [admin] goes with it, as the actions do. *)
+      let m = C.inter (admin [ "t1" ]) C.everything in
+      Oth.Assert.true_ (C.authorizes m (C.Freeze "t1"));
+      Oth.Assert.not_true (C.authorizes { m with C.admin = Scope.empty } (C.Freeze "t1"));
+      Oth.Assert.true_ (C.authorizes (C.inter (freeze [ "t1" ]) C.everything) (C.Freeze "t1"));
       ())
 
 (* {1 everything} *)
@@ -767,6 +790,7 @@ let test =
       prop_inter_empty;
       inter_keeps_admin_apart_examples;
       prop_inter_keeps_admin_apart;
+      freeze_examples;
       everything_examples;
       prop_everything;
       entails_transitive_examples;

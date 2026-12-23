@@ -1173,6 +1173,11 @@ module Delete = struct
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     module Internal_server_error = struct
       type t = Sgs_api_components.Error_response.t
       [@@deriving yojson { strict = false; meta = false }, show, eq]
@@ -1183,6 +1188,7 @@ module Delete = struct
       | `Unauthorized
       | `Forbidden of Forbidden.t
       | `Not_found of Not_found.t
+      | `Locked of Locked.t
       | `Internal_server_error of Internal_server_error.t
       ]
     [@@deriving show, eq]
@@ -1193,6 +1199,7 @@ module Delete = struct
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
         ("404", Openapi.of_json_body (fun v -> `Not_found v) Not_found.of_yojson);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
         ( "500",
           Openapi.of_json_body (fun v -> `Internal_server_error v) Internal_server_error.of_yojson
         );
@@ -1212,6 +1219,233 @@ module Delete = struct
       ~url
       ~responses:Responses.t
       `Delete
+end
+
+module Freeze_delete = struct
+  module Parameters = struct
+    type t = {
+      group_id : string;
+      workspace : string option; [@default None]
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route.Query in
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "states" / "freezes" /% Path.uuid /? option (string "workspace")
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.State_freeze.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Internal_server_error = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found of Not_found.t
+      | `Internal_server_error of Internal_server_error.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", Openapi.of_json_body (fun v -> `Not_found v) Not_found.of_yojson);
+        ( "500",
+          Openapi.of_json_body (fun v -> `Internal_server_error v) Internal_server_error.of_yojson
+        );
+      ]
+  end
+
+  let url = "/api/v1/states/freezes/{group_id}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("group_id", Var (params.group_id, String)) ])
+      ~query_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("workspace", Var (params.workspace, Option String)) ])
+      ~url
+      ~responses:Responses.t
+      `Delete
+end
+
+module Freeze_create = struct
+  module Parameters = struct
+    type t = { group_id : string } [@@deriving make, show, eq]
+  end
+
+  module Request_body = struct
+    type t = Sgs_api_components.State_freeze_create.t
+    [@@deriving yojson { strict = false; meta = true }, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "states" / "freezes" /% Path.uuid
+
+  module Responses = struct
+    module Created = struct
+      type t = Sgs_api_components.State_freeze.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Internal_server_error = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `Created of Created.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found of Not_found.t
+      | `Conflict of Conflict.t
+      | `Internal_server_error of Internal_server_error.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", Openapi.of_json_body (fun v -> `Not_found v) Not_found.of_yojson);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+        ( "500",
+          Openapi.of_json_body (fun v -> `Internal_server_error v) Internal_server_error.of_yojson
+        );
+      ]
+  end
+
+  let url = "/api/v1/states/freezes/{group_id}"
+
+  let make ~body =
+   fun params ->
+    Openapi.Request.make
+      ~body:(Request_body.to_yojson body)
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("group_id", Var (params.group_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Post
+end
+
+module Freezes_list = struct
+  module Parameters = struct
+    type t = {
+      group_id : string;
+      include_unfrozen : bool option; [@default None]
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route.Query in
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "states" / "freezes" /% Path.uuid /? option (bool "include_unfrozen")
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.State_freezes.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Not_found = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Internal_server_error = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Not_found of Not_found.t
+      | `Internal_server_error of Internal_server_error.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("404", Openapi.of_json_body (fun v -> `Not_found v) Not_found.of_yojson);
+        ( "500",
+          Openapi.of_json_body (fun v -> `Internal_server_error v) Internal_server_error.of_yojson
+        );
+      ]
+  end
+
+  let url = "/api/v1/states/freezes/{group_id}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("group_id", Var (params.group_id, String)) ])
+      ~query_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("include_unfrozen", Var (params.include_unfrozen, Option Bool)) ])
+      ~url
+      ~responses:Responses.t
+      `Get
 end
 
 module Backend_set_workspace = struct
@@ -1258,10 +1492,16 @@ module Backend_set_workspace = struct
         | Sgs_capability_denied_response v -> Sgs_capability_denied_response.to_yojson v
     end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `OK
       | `Unauthorized
       | `Forbidden of Forbidden.t
+      | `Locked of Locked.t
       ]
     [@@deriving show, eq]
 
@@ -1270,6 +1510,7 @@ module Backend_set_workspace = struct
         ("200", fun _ -> Ok `OK);
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
       ]
   end
 
@@ -1382,10 +1623,16 @@ module Backend_set = struct
         | Sgs_capability_denied_response v -> Sgs_capability_denied_response.to_yojson v
     end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `OK
       | `Unauthorized
       | `Forbidden of Forbidden.t
+      | `Locked of Locked.t
       ]
     [@@deriving show, eq]
 
@@ -1394,6 +1641,7 @@ module Backend_set = struct
         ("200", fun _ -> Ok `OK);
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
       ]
   end
 

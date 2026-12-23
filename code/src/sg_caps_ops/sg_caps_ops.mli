@@ -21,12 +21,16 @@ module Tenant_scope : sig
   val coverage : Sg_caps_trie_scope.t -> string -> coverage
 end
 
-(** The two grants that are scoped to tenants. *)
+(** The grants that are scoped to tenants. *)
 type tenant_grant =
   [ `Admin
+  | `Freeze
   | `Users_manage
   ]
 [@@deriving show, eq]
+
+(** Every [tenant_grant]. *)
+val all_tenant_grants : tenant_grant list
 
 (** [tenant_coverage caps grant ~tenant] is how much of [tenant] that grant of [caps] covers. *)
 val tenant_coverage : Sg_caps.t -> tenant_grant -> tenant:string -> Tenant_scope.coverage

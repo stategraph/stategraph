@@ -727,11 +727,17 @@ module Apply = struct
     module Unauthorized = struct end
     module Not_found = struct end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `OK of OK.t
       | `Bad_request of Bad_request.t
       | `Unauthorized
       | `Not_found
+      | `Locked of Locked.t
       ]
     [@@deriving show, eq]
 
@@ -741,6 +747,7 @@ module Apply = struct
         ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
         ("401", fun _ -> Ok `Unauthorized);
         ("404", fun _ -> Ok `Not_found);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
       ]
   end
 

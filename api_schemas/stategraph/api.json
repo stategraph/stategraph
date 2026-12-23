@@ -3423,6 +3423,82 @@
         ],
         "type": "object"
       },
+      "state-freeze": {
+        "additionalProperties": false,
+        "description": "A freeze on the states of a group. While it stands, a transaction that changes a frozen state is refused at preview and at commit. A removed freeze is kept, with who removed it and when.",
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_by_name": {
+            "description": "Display name of the user that set the freeze. Omitted when that user no longer exists.",
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unfrozen_at": {
+            "description": "When the freeze was removed. Omitted while the freeze stands.",
+            "type": "string"
+          },
+          "unfrozen_by": {
+            "description": "The user that removed the freeze. Omitted while the freeze stands.",
+            "type": "string"
+          },
+          "unfrozen_by_name": {
+            "description": "Display name of the user that removed the freeze. Omitted while the freeze stands or when that user no longer exists.",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "The one workspace the freeze covers. Omitted when the freeze covers every workspace of the group.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "created_by",
+          "group_id",
+          "id"
+        ],
+        "type": "object"
+      },
+      "state-freeze-create": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "workspace": {
+            "description": "The one workspace to freeze. Omit to freeze every workspace of the group.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "state-freezes": {
+        "additionalProperties": false,
+        "properties": {
+          "freezes": {
+            "items": {
+              "$ref": "#/components/schemas/state-freeze"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "freezes"
+        ],
+        "type": "object"
+      },
       "state-map-response": {
         "additionalProperties": false,
         "properties": {
@@ -4047,6 +4123,16 @@
             "description": "The member's email address when one is on file. Absent for a user who has never had an address recorded -- it is nullable and is not re-synced after first sign-in.",
             "type": "string"
           },
+          "freeze_scope": {
+            "description": "How the member's `freeze` grant covers this tenant, with the same `none` / `tenant` / `wider` / `instance` meaning as `admin_scope`. An admin of the tenant may freeze its state groups whatever this says.",
+            "enum": [
+              "none",
+              "tenant",
+              "wider",
+              "instance"
+            ],
+            "type": "string"
+          },
           "joined_at": {
             "description": "When the user became a member of this tenant (UTC, ISO 8601). Also the key the member list is ordered and paged by.",
             "type": "string"
@@ -4080,7 +4166,8 @@
           "type",
           "joined_at",
           "admin_scope",
-          "users_manage_scope"
+          "users_manage_scope",
+          "freeze_scope"
         ],
         "type": "object"
       },
@@ -4119,8 +4206,12 @@
       },
       "tenant-member-set-role-request": {
         "additionalProperties": false,
-        "description": "Body of the set-role endpoint. Each field is an independent grant toggle: send `true` to grant, `false` to revoke, and omit a field to leave that grant untouched. Tenant-administrator (`admin`) and membership-management (`users-manage`) are separate rights.",
+        "description": "Body of the set-role endpoint. Each field is an independent grant toggle: send `true` to grant, `false` to revoke, and omit a field to leave that grant untouched. Tenant-administrator (`admin`), membership-management (`users-manage`) and state freezing (`freeze`) are separate rights.",
         "properties": {
+          "can_freeze": {
+            "description": "Set `true` to grant the right to freeze and unfreeze this tenant's state groups, `false` to revoke it; omit to leave it unchanged.",
+            "type": "boolean"
+          },
           "can_manage_users": {
             "description": "Set `true` to grant the right to manage this tenant's membership, `false` to revoke it; omit to leave it unchanged.",
             "type": "boolean"
@@ -7824,6 +7915,16 @@
               }
             },
             "description": "The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing)."
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "The state is not saved: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
           }
         }
       }
@@ -7913,6 +8014,208 @@
               }
             },
             "description": "The state is not saved. Either the caller is not a member of the state's tenant (an error-response with id TENANT_MEMBERSHIP_REQUIRED), or it lacks the apply capability over every address of the state, which saving the state replaces (a capability-denied response naming what is missing)."
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "The state is not saved: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
+          }
+        }
+      }
+    },
+    "/api/v1/states/freezes/{group_id}": {
+      "delete": {
+        "description": "Remove a freeze. The freeze is kept as removed. Requires the freeze capability over the tenant of the group, which an admin grant over it implies.",
+        "operationId": "states/freeze-delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The workspace of the freeze to remove. Omit to remove the freeze on every workspace of the group.",
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/state-freeze"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "description": "List the freezes on the states of a group.",
+        "operationId": "states/freezes-list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list the freezes that were removed, with who removed them and when.",
+            "in": "query",
+            "name": "include_unfrozen",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/state-freezes"
+                }
+              }
+            }
+          },
+          "401": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "description": "Freeze the states of a group, or one workspace of it. Requires the freeze capability over the tenant of the group, which an admin grant over it implies.",
+        "operationId": "states/freeze-create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/state-freeze-create"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/state-freeze"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
           }
         }
       }
@@ -7951,6 +8254,16 @@
                 }
               }
             }
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "The state is not deleted: a freeze covers it. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
           },
           "500": {
             "content": {
@@ -11020,6 +11333,16 @@
                 }
               }
             }
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "The state is not created: a freeze covers its group or its workspace. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
           }
         }
       }
@@ -11086,7 +11409,17 @@
               }
             }
           },
-          "401": {}
+          "401": {},
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "The state is not imported: a freeze covers its group or its workspace. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
+          }
         }
       }
     },
@@ -12053,6 +12386,16 @@
           "401": {},
           "404": {
             "description": "The transaction does not exist, or the caller is not a member of its tenant. The two are deliberately indistinguishable."
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "Nothing is applied: a freeze covers a state the transaction writes. An error-response with id STATE_FROZEN; its data names each freeze, one to a line."
           }
         }
       }

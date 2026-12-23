@@ -17,10 +17,10 @@
     A capability that reaches nothing is a capability that is not there: there is no option around a
     scope, and {!empty} allows nothing at all.
 
-    An [admin] grant authorizes preview and commit over the tenants it names, whether or not the
-    [commit] or [preview] scopes reach them. The two are kept apart in [t], so that taking a tenant
-    out of [admin] also takes away the preview and commit it implied; {!authorizes} is where the two
-    are read together.
+    An [admin] grant authorizes preview, commit and freeze over the tenants it names, whether or not
+    the [commit], [preview] or [freeze] scopes reach them. They are kept apart in [t], so that
+    taking a tenant out of [admin] also takes away what it implied; {!authorizes} is where they are
+    read together.
 
     [read-sensitive] is the one exception to "capabilities authorize changing, not reading". A
     session reads a tenant's states, transactions and MQL answers through its membership of that
@@ -43,6 +43,7 @@ type t = {
   access_token_create : bool;
   access_token_refresh : bool;
   admin : Scope.t;  (** tenants *)
+  freeze : Scope.t;  (** tenants whose state groups may be frozen and unfrozen *)
   users_manage : Scope.t;  (** tenants *)
   sudo : Scope.t;  (** user names *)
   commit : actions;
@@ -67,6 +68,7 @@ type atom =
   | Access_token_create
   | Access_token_refresh
   | Admin of string  (** administer that tenant *)
+  | Freeze of string  (** freeze and unfreeze the state groups of that tenant *)
   | Users_manage of string  (** manage the users of that tenant *)
   | Sudo of string  (** act as that user *)
   | Act of {
@@ -85,7 +87,7 @@ type atom =
 (** [authorizes caps atom] is true when [caps] allows [atom]. An [Act] atom is allowed when [admin]
     reaches its tenant, or when the grant of its action reaches the triple along its axis. A
     [Read_sensitive] atom is allowed when [read-sensitive] reaches that pair, or when [admin]
-    reaches its tenant. *)
+    reaches its tenant. A [Freeze] atom is allowed when [admin] or [freeze] reaches its tenant. *)
 val authorizes : t -> atom -> bool
 
 (** [effective_read_sensitive caps] is the stored [read-sensitive] grant joined with what the
@@ -107,6 +109,7 @@ type capability =
   | `Access_token_refresh
   | `Admin
   | `Commit
+  | `Freeze
   | `Read_sensitive
   | `Preview
   | `Sudo
@@ -114,9 +117,9 @@ type capability =
   ]
 
 (** [missing a b] is the capabilities of [b] that [a] does not allow, in a fixed order. An [admin]
-    grant answers for commit, preview and the read-sensitive grant over the tenants it names, so
-    those three are asked of the grants each side has once admin is read into it. Ask {!entails}
-    instead when only the answer matters. *)
+    grant answers for commit, preview, freeze and the read-sensitive grant over the tenants it
+    names, so those four are asked of the grants each side has once admin is read into it. Ask
+    {!entails} instead when only the answer matters. *)
 val missing : t -> t -> capability list
 
 (** [entails a b] is true when [a] allows every atom that [b] allows, which is [missing a b] being

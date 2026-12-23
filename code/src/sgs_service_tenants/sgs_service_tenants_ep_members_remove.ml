@@ -40,7 +40,7 @@ let run' storage tenant user target_id =
                     (* Capability first, then the row.  Order is presentational (we're within a transaction),
                        but it puts the refusable step first, so the common failure aborts before anything is written. *)
                     Sgs_user.revoke_tenant
-                      ~grants:[ `Admin; `Users_manage ]
+                      ~grants:Sg_caps_ops.all_tenant_grants
                       ~tenant_id:(Sgs_tenant.id tenant)
                       target
                       db

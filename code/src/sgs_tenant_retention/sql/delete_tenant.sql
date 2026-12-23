@@ -267,6 +267,9 @@ delete_tenant_users as (
 delete_tenant_vcs_installations as (
     delete from tenant_vcs_installations where tenant_id = any($tenant_ids) returning 1
 ),
+delete_state_freezes as (
+    delete from state_freezes where tenant_id = any($tenant_ids) returning 1
+),
 delete_states as (
     delete from states
     where id = any(array(select x.id from tenant_states as x))
@@ -324,6 +327,7 @@ select jsonb_build_object(
     'tenant_invitations', (select count(*) from delete_tenant_invitations),
     'tenant_users', (select count(*) from delete_tenant_users),
     'tenant_vcs_installations', (select count(*) from delete_tenant_vcs_installations),
+    'state_freezes', (select count(*) from delete_state_freezes),
     'states', (select count(*) from delete_states),
     'tenants', (select count(*) from delete_tenant)
 )

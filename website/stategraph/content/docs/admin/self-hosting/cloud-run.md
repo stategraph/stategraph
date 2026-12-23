@@ -240,7 +240,7 @@ gcloud run services add-iam-policy-binding stategraph \
   --role=roles/run.invoker
 ```
 
-To keep the service private, skip this step and use an identity token or Identity-Aware Proxy.
+To keep the service private, skip this step and use an identity token or Identity-Aware Proxy. Orchestration runs then need an ID token too: see [Cloud Run IAM](/docs/orchestration/security/cloud-run-iam).
 
 !!! note "Domain restricted sharing"
     If your organization enforces `iam.allowedPolicyMemberDomains`, it rejects the `allUsers` binding. Grant the project an `allowAll` override for that constraint, or grant `roles/run.invoker` to specific users or groups.

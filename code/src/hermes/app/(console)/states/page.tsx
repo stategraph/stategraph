@@ -31,7 +31,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { StatusBadge } from "@/components/states/StatusBadge";
 import {
   getStateSummary,
   getAllStateInstances,
@@ -481,7 +480,6 @@ function StatesPageContent() {
                       )}
                     </button>
                   </TableHead>
-                  <TableHead>Status</TableHead>
                   <TableHead>Blast radius</TableHead>
                   {costSupported && <TableHead>Monthly cost</TableHead>}
                   {costSupported && <TableHead>Coverage</TableHead>}
@@ -529,9 +527,6 @@ function StatesPageContent() {
                       ) : (
                         <span className="text-xs">No recorded activity</span>
                       )}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={row.status} />
                     </TableCell>
                     <TableCell className="text-[var(--sg-text-dim)]">
                       <div className="flex flex-col">
@@ -623,7 +618,6 @@ function StatesPageContent() {
                         <span className="font-medium text-[var(--sg-text)] break-all min-w-0">
                           {row.name}
                         </span>
-                        <StatusBadge status={row.status} className="flex-shrink-0" />
                       </div>
 
                       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">

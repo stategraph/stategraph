@@ -147,6 +147,7 @@ A production apply then needs two approvals, no merge conflicts, and all status 
 - [Private runners](/docs/orchestration/security/private-runners): run plans and applies on your own infrastructure.
 - [Plan file storage](/docs/orchestration/security/plan-file-storage): where reviewed plan files live between plan and apply.
 - [Self-signed certificates](/docs/orchestration/security/self-signed-certificates): trust internal certificate authorities.
+- [Cloud Run IAM](/docs/orchestration/security/cloud-run-iam): run jobs against a self-hosted server that requires Cloud Run IAM authentication.
 - [Audit trail](/docs/orchestration/security/audit-trail): query the history of runs and state transactions.
 - [Security scanning](/docs/infrastructure-as-a-database/security): findings at plan time and posture over time.
 

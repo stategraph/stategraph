@@ -58,6 +58,7 @@ capabilities
     states              all
     subgraph            all
   read-sensitive        (none)
+  freeze                no
   sudo                  no
   users-manage          no
 ```
@@ -81,7 +82,7 @@ stategraph user whoami --format json
 }
 ```
 
-The `capabilities` object shows what the identity can do: `admin`, `preview`, `commit`, `read-sensitive`, `sudo`, `users-manage`, `access-token-create`, and `access-token-refresh`. `preview` and `commit` are the plan and apply capabilities, which the CLI flags and the table call `plan` and `apply`. `capabilities.admin` gives the admin and role status. There is no boolean `is_admin` flag.
+The `capabilities` object shows what the identity can do: `admin`, `preview`, `commit`, `read-sensitive`, `freeze`, `sudo`, `users-manage`, `access-token-create`, and `access-token-refresh`. `preview` and `commit` are the plan and apply capabilities, which the CLI flags and the table call `plan` and `apply`. `capabilities.admin` gives the admin and role status. There is no boolean `is_admin` flag.
 
 ## stategraph user tenants list
 
@@ -135,6 +136,7 @@ stategraph user access-tokens create --name ci-prod-apply --apply --apply-modifi
 | `--admin` | Grant admin (full access). Restrict with `--admin-tenant <TENANT>`. |
 | `--plan` | Grant plan. Restrict with `--plan-tenant <TENANT>`, `--plan-modified <STATE_ID=PATTERN>`, or `--plan-pulled-in <STATE_ID=PATTERN>`. |
 | `--apply` | Grant apply. Restrict with `--apply-tenant <TENANT>`, `--apply-modified <STATE_ID=PATTERN>`, or `--apply-pulled-in <STATE_ID=PATTERN>`. |
+| `--freeze` | Grant freeze. Restrict with `--freeze-tenant <TENANT>`. |
 | `--users-manage` | Grant users-manage. Restrict with `--users-manage-tenant <TENANT>`. |
 | `--read-sensitive` | Grant read-sensitive. Restrict with `--read-sensitive-tenant <TENANT>` or `--read-sensitive-state <STATE>`. |
 | `--read-sensitive-tenant <TENANT>` | Restrict read-sensitive to these tenants. Repeatable. |

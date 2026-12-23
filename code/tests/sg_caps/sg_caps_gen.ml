@@ -49,6 +49,8 @@ let caps =
   scope
   >>= fun admin ->
   scope
+  >>= fun freeze ->
+  scope
   >>= fun users_manage ->
   scope
   >>= fun sudo ->
@@ -62,6 +64,7 @@ let caps =
     Sg_caps.access_token_create;
     access_token_refresh;
     admin;
+    freeze;
     users_manage;
     sudo;
     commit;

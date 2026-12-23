@@ -12,6 +12,8 @@ import * as path from 'path';
 import { capsMatch, grantsAll } from './capsMatch';
 import {
   administeredTenantIds,
+  canFreezeInTenant,
+  canGrantFreezeInTenant,
   canManageUsersInTenant,
   isInstanceAdmin,
   isTenantAdmin,
@@ -102,6 +104,7 @@ const none: Capabilities = {
   'access-token-refresh': false,
   admin: [],
   commit: { modified: [], 'pulled-in': [] },
+  freeze: [],
   preview: { modified: [], 'pulled-in': [] },
   sudo: [],
   'users-manage': [],
@@ -146,6 +149,25 @@ check('undefined tenant: isTenantAdmin is false', isTenantAdmin(caps(['*']), und
 const um: Capabilities = { ...none, 'users-manage': [T] };
 check('users-manage scoped: in tenant', canManageUsersInTenant(um, T), true);
 check('users-manage scoped: other tenant', canManageUsersInTenant(um, OTHER), false);
+
+// freeze reaches the tenants it names, and an admin grant over a tenant answers for it too.
+const fz: Capabilities = { ...none, freeze: [T] };
+check('freeze scoped: in tenant', canFreezeInTenant(fz, T), true);
+check('freeze scoped: other tenant', canFreezeInTenant(fz, OTHER), false);
+check('tenant admin: may freeze there', canFreezeInTenant(scoped, T), true);
+check('tenant admin: not elsewhere', canFreezeInTenant(scoped, OTHER), false);
+check('users-manage alone: may not freeze', canFreezeInTenant(um, T), false);
+check('absent freeze key: may not freeze', canFreezeInTenant({ ...none, freeze: undefined }, T), false);
+check('null tenant: canFreezeInTenant is false', canFreezeInTenant(fz, null), false);
+
+// Granting freeze takes the tenant admin, or member management together with freeze.
+const umFz: Capabilities = { ...none, 'users-manage': [T], freeze: [T] };
+check('grant freeze: users-manage alone is refused', canGrantFreezeInTenant(um, T), false);
+check('grant freeze: users-manage and freeze', canGrantFreezeInTenant(umFz, T), true);
+check('grant freeze: users-manage and freeze, other tenant', canGrantFreezeInTenant(umFz, OTHER), false);
+check('grant freeze: freeze alone is refused', canGrantFreezeInTenant(fz, T), false);
+check('grant freeze: tenant admin', canGrantFreezeInTenant(scoped, T), true);
+check('grant freeze: null tenant', canGrantFreezeInTenant(umFz, null), false);
 
 // ============================================================================
 // Test 4: administeredTenantIds

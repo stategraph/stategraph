@@ -9,6 +9,7 @@ let grant_to_caps tenant grant =
   let tenant_id = Uuidm.to_string (Sgs_tenant.id tenant) in
   match grant with
   | `Admin -> Sgs_user_session.Caps.admin_tenant tenant_id
+  | `Freeze -> Sgs_user_session.Caps.freeze_tenant tenant_id
   | `Users_manage -> Sgs_user_session.Caps.users_manage_tenant tenant_id
 
 (* The coverage a member's grant has over this tenant, as the API reports it.  [wider] and
@@ -32,6 +33,7 @@ let member_to_api member =
     joined_at = member.M.joined_at;
     admin_scope = api_scope member.M.admin;
     users_manage_scope = api_scope member.M.users_manage;
+    freeze_scope = api_scope member.M.freeze;
   }
 
 (* Every membership endpoint that answers with the member sends the same body; only the status
@@ -63,9 +65,13 @@ let wider_grant member =
     | Scope.Wider | Scope.Instance -> Some grant
     | Scope.Exact | Scope.Not_covered -> None
   in
-  CCOption.or_
-    ~else_:(wider `Users_manage member.Sgs_tenant.Member.users_manage)
-    (wider `Admin member.Sgs_tenant.Member.admin)
+  CCList.find_map
+    (fun (grant, coverage) -> wider grant coverage)
+    [
+      (`Admin, member.Sgs_tenant.Member.admin);
+      (`Users_manage, member.Sgs_tenant.Member.users_manage);
+      (`Freeze, member.Sgs_tenant.Member.freeze);
+    ]
 
 (* The membership endpoints share a failure vocabulary.  Statuses follow the API conventions: a
    refusal the caller could have avoided by asking differently is 400, a target that is not a member

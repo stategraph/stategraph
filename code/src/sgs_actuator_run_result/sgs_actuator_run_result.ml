@@ -19,6 +19,7 @@ module Reason_remote_state_address_unresolved =
 
 module Reason_results_task_failed = Sgs_actuator_run_result_reason_results_task_failed
 module Reason_show_json = Sgs_actuator_run_result_reason_show_json
+module Reason_state_frozen = Sgs_actuator_run_result_reason_state_frozen
 
 module Reason_state_schema_placeholder_present =
   Sgs_actuator_run_result_reason_state_schema_placeholder_present
@@ -48,6 +49,7 @@ module Run_result = Sgs_actuator_run_result_run_result
 module Run_success_commit = Sgs_actuator_run_result_run_success_commit
 module Run_success_noop = Sgs_actuator_run_result_run_success_noop
 module Run_success_preview = Sgs_actuator_run_result_run_success_preview
+module State_frozen_freeze = Sgs_actuator_run_result_state_frozen_freeze
 module State_schema_behind_state = Sgs_actuator_run_result_state_schema_behind_state
 module State_schema_upgrade_state = Sgs_actuator_run_result_state_schema_upgrade_state
 module Task_state = Sgs_actuator_run_result_task_state

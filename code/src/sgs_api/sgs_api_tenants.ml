@@ -1019,10 +1019,16 @@ module Import_state = struct
 
     module Unauthorized = struct end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `Created of Created.t
       | `Bad_request of Bad_request.t
       | `Unauthorized
+      | `Locked of Locked.t
       ]
     [@@deriving show, eq]
 
@@ -1031,6 +1037,7 @@ module Import_state = struct
         ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
         ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
         ("401", fun _ -> Ok `Unauthorized);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
       ]
   end
 
@@ -1082,10 +1089,16 @@ module Create_state = struct
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
 
+    module Locked = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `Created of Created.t
       | `Unauthorized
       | `Conflict of Conflict.t
+      | `Locked of Locked.t
       ]
     [@@deriving show, eq]
 
@@ -1094,6 +1107,7 @@ module Create_state = struct
         ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
         ("401", fun _ -> Ok `Unauthorized);
         ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+        ("423", Openapi.of_json_body (fun v -> `Locked v) Locked.of_yojson);
       ]
   end
 

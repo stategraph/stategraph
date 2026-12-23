@@ -12,7 +12,7 @@ import type {
 // ============================================================================
 
 export type StateSource = "Terraform" | "OpenTofu" | "Imported";
-export type StateStatus = "Healthy" | "Drift detected" | "Locked" | "Failed";
+export type StateStatus = "Healthy" | "Drift detected" | "Frozen" | "Failed";
 export type BlastRadiusSize = "Small" | "Medium" | "Large";
 
 /**
@@ -69,6 +69,7 @@ export interface StateDetail {
   context: {
     groupId: string;
     workspace: string;
+    tenantId?: string;
   };
 }
 
@@ -99,34 +100,10 @@ function deriveSource(state: State): StateSource {
 }
 
 /**
- * Derive state status from available data.
- * This is a placeholder - in a real implementation, you'd check:
- * - Active locks (from transaction sessions)
- * - Drift detection results
- * - Failed transaction states
- * - Health checks
+ * The status of a state as far as its own rows tell it. A freeze is read from the freezes of its
+ * group, so a page that loads them sets "Frozen" itself.
  */
-function deriveStatus(
-  lastTxCreatedAt: string | null,
-  lastTxCompletedAt: string | null
-): StateStatus {
-  // Placeholder logic - can be enhanced with real drift/lock/health data
-
-  // Check if the most-recent transaction is still open (completed_at is null).
-  if (lastTxCreatedAt && !lastTxCompletedAt) {
-    const createdAt = new Date(lastTxCreatedAt).getTime();
-    const now = Date.now();
-    const hoursSinceCreated = (now - createdAt) / (1000 * 60 * 60);
-
-    // If transaction has been open for more than 1 hour, consider it locked or failed
-    if (hoursSinceCreated > 1) {
-      return "Locked";
-    }
-  }
-
-  // Default to healthy
-  return "Healthy";
-}
+const STATE_STATUS: StateStatus = "Healthy";
 
 /**
  * Calculate blast radius size based on edge count.
@@ -210,7 +187,7 @@ export function stateToTableRow(
           timestamp: lastTxCreatedAt,
         }
       : null,
-    status: deriveStatus(lastTxCreatedAt, lastTxCompletedAt),
+    status: STATE_STATUS,
     blastRadius: calculateBlastRadius(Number(overview?.edges ?? 0)),
     _raw: {
       state,
@@ -233,10 +210,7 @@ export function stateToDetail(
   return {
     id: state.id,
     name: state.name,
-    status: deriveStatus(
-      recentTxs?.[0]?.created_at ?? null,
-      recentTxs?.[0]?.completed_at ?? null
-    ),
+    status: STATE_STATUS,
     createdAt: state.created_at,
     importedAt: state.updated_at,
     source: deriveSource(state),
@@ -251,6 +225,7 @@ export function stateToDetail(
     context: {
       groupId: state.group_id,
       workspace: state.workspace,
+      tenantId: (state as State & { tenant_id?: string }).tenant_id,
     },
   };
 }

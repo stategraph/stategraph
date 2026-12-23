@@ -27,10 +27,10 @@ type 'a t
 
 (** A tenant's membership row joined with the member's user row.
 
-    [admin] and [users_manage] are not booleans but coverages: a grant may cover this tenant by
-    naming it exactly, by reaching some other tenants too (by name, by prefix, or by excluding only
-    some), or by covering every tenant. Only {!Sg_caps_ops.Tenant_scope.Exact} coverage can be
-    revoked from a tenant-scoped endpoint. *)
+    [admin], [users_manage] and [freeze] are not booleans but coverages: a grant may cover this
+    tenant by naming it exactly, by reaching some other tenants too (by name, by prefix, or by
+    excluding only some), or by covering every tenant. Only {!Sg_caps_ops.Tenant_scope.Exact}
+    coverage can be revoked from a tenant-scoped endpoint. *)
 module Member : sig
   type t = {
     id : Uuidm.t;
@@ -41,6 +41,7 @@ module Member : sig
     joined_at : string;
     admin : Sg_caps_ops.Tenant_scope.coverage;
     users_manage : Sg_caps_ops.Tenant_scope.coverage;
+    freeze : Sg_caps_ops.Tenant_scope.coverage;
   }
   [@@deriving show]
 end

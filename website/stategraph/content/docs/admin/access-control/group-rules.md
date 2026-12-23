@@ -76,6 +76,7 @@ stategraph capabilities group create --tenant <tenant-id> [capability flags] '<c
 | `--apply` | Grant apply (commit), scoped to `--tenant`. Narrow it further with `--apply-modified` or `--apply-pulled-in`. |
 | `--apply-modified <STATE_ID=PATTERN>` | Restrict apply to the directly modified resources in a state that match PATTERN (repeatable). |
 | `--apply-pulled-in <STATE_ID=PATTERN>` | Restrict what apply can pull in: the resources pulled in as cone or blast dependencies in that state must match PATTERN (repeatable). |
+| `--freeze` | Grant freeze, scoped to `--tenant`. |
 | `--users-manage` | Grant users-manage, scoped to `--tenant`. |
 | `--read-sensitive` | Grant read-sensitive, scoped to `--tenant`. Narrow it further with `--read-sensitive-state`. |
 | `--read-sensitive-state <STATE>` | Restrict read-sensitive to these states in `--tenant` (repeatable). A value is a state id, a prefix that ends in `*`, `*` alone, or a leading `!` to refuse. |
