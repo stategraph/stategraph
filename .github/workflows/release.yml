@@ -241,6 +241,12 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           printf '%s\n' "${tags[@]}"
 
+      # The date as the cache key of the `apk upgrade` layer makes the first
+      # release of a day pick up that day's package fixes.
+      - name: Set the OS refresh key
+        run: |
+          echo "OS_REFRESH=$(date -u +%F)" >> "$GITHUB_ENV"
+
       # Depot keeps the layer cache and the dune cache mount between builds, so
       # the build needs no registry cache.
       - name: Build and push terrat-ee-fips (amd64)
@@ -254,6 +260,7 @@ jobs:
           push: true
           provenance: false
           build-args: |
+            OS_REFRESH=${{ env.OS_REFRESH }}
             GIT_SHA=${{ github.sha }}
           tags: ${{ steps.tags.outputs.tags }}
 
