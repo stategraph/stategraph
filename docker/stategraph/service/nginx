@@ -52,6 +52,27 @@ else
     export STATEGRAPH_BILLING_SUB_FILTER=""
 fi
 
+# Paths that no client requests and that scanners look for: a segment that starts
+# with a dot (/.env, /.git/config, /.aws/credentials), PHP files, WordPress and
+# cgi-bin. They get a 404 and a log line instead of the console document.
+# The first group holds the paths where such a name is valid: the server's
+# routes, /.well-known, and the comment links under /i/, which name a repository
+# (/i/7/runs/pr/.github/12). That group is case-sensitive, as the prefix locations
+# are; the scanner names match in any case. A regex location wins over the prefix
+# locations.
+# The log goes to the file that error_log opens. access_log replaces the one of
+# the server block, so that one is repeated unless it is off.
+# Asserted by e2e_tests_orchestration.
+STATEGRAPH_SCANNER_PATHS='location ~ ^/(?!(api|oauth2|i|\.well-known)(/|$))(.*/)?(?i:\.|wp-|cgi-bin/|[^/]*\.php(/|$)) {
+            access_log /dev/stderr scanner_path;'
+if [ "$STATEGRAPH_ACCESS_LOG" != "off" ]; then
+    STATEGRAPH_SCANNER_PATHS="$STATEGRAPH_SCANNER_PATHS
+            access_log ${STATEGRAPH_ACCESS_LOG};"
+fi
+export STATEGRAPH_SCANNER_PATHS="$STATEGRAPH_SCANNER_PATHS
+            return 404;
+        }"
+
 # Orchestration engine routes: the stategraph server serves terrat's routes at
 # their NATIVE paths -- the same /api/github/v1/events etc. as the standalone
 # terrat image, so webhook URLs do not change when migrating to the unified
@@ -221,6 +242,8 @@ case "$STATEGRAPH_ORCHESTRATION_ON" in
             add_header Cache-Control \$stategraph_document_cache_control always;
         }
 
+        ${STATEGRAPH_SCANNER_PATHS}
+
         # The console host's terrat locations, so a request to one of those
         # paths is handled the same on both hosts. They are exact matches, so
         # they win over /api.
@@ -285,5 +308,5 @@ export STATEGRAPH_IRIS_SERVER
 export NGINX_WORKER_SHUTDOWN_TIMEOUT="${NGINX_WORKER_SHUTDOWN_TIMEOUT:-35}"
 
 mkdir -p /run/nginx
-envsubst '$NGINX_WORKER_SHUTDOWN_TIMEOUT $STATEGRAPH_UI_BASE $IPV6_LISTEN $STATEGRAPH_ACCESS_LOG $STATEGRAPH_CLIENT_MAX_BODY_SIZE $STATEGRAPH_GTM_SUB_FILTER $STATEGRAPH_BILLING_SUB_FILTER $STATEGRAPH_GITHUB_WEB_BASE $STATEGRAPH_TERRAT_ROUTES $STATEGRAPH_IRIS_SERVER' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+envsubst '$NGINX_WORKER_SHUTDOWN_TIMEOUT $STATEGRAPH_UI_BASE $IPV6_LISTEN $STATEGRAPH_ACCESS_LOG $STATEGRAPH_CLIENT_MAX_BODY_SIZE $STATEGRAPH_GTM_SUB_FILTER $STATEGRAPH_BILLING_SUB_FILTER $STATEGRAPH_GITHUB_WEB_BASE $STATEGRAPH_SCANNER_PATHS $STATEGRAPH_TERRAT_ROUTES $STATEGRAPH_IRIS_SERVER' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 exec /usr/sbin/nginx -c /etc/nginx/nginx.conf

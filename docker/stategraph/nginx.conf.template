@@ -67,6 +67,13 @@ http {
     map $status $stategraph_document_head_end { 200 '</head>'; default ''; }
     map $status $stategraph_document_body_end { 200 '</body>'; default ''; }
 
+    # One line for each request to a scanner path (STATEGRAPH_SCANNER_PATHS in service/nginx). It has
+    # the shape of a server line, `[time] [LEVEL] [component] EVENT : fields`, which the log store
+    # parses. The path is last: the client controls it, and it can hold spaces and text such as
+    # `addr=`, so the first occurrence of a field is the true one. It has no query string.
+    map $time_iso8601 $log_time { "~^(?<log_seconds>[0-9-]+T[0-9:]+)" $log_seconds; }
+    log_format scanner_path '[$log_time] [INFO] [nginx] SCANNER_PATH : addr=$remote_addr host=$host method=$request_method path=$uri';
+
     client_body_buffer_size 64k;
 
     js_import /etc/nginx/events.js;
@@ -131,6 +138,10 @@ http {
         location ~ ^/i/ {
             return 302 /;
         }
+
+        # Paths that only scanners request; both consoles have the same location, built by the
+        # nginx service entrypoint.
+        ${STATEGRAPH_SCANNER_PATHS}
 
         location / {
             root /usr/local/share/stategraph/ui/;
