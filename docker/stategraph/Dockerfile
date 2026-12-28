@@ -8,7 +8,7 @@
 # Global ARG: must be declared before any FROM to use in dynamic FROM instructions. It must have a default value.
 ARG DEPLOYMENT_KIND=development
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS base-tenv-tofu
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base-tenv-tofu
 # Cache-mount id for dune's shared /dune-cache _build store. Bump this one
 # constant to abandon a corrupted cache.
 ARG DUNE_CACHE_ID=dune-cache-3
@@ -122,7 +122,7 @@ COPY --chown=${USERNAME}:${USERNAME} --chmod=755 code/src/focus_etl/load-focus-b
 # llms-full.txt of the docs in this commit, for the MCP docs tools of the server
 # (STATEGRAPH_MCP_DOCS_URL). Only the docs sources and their builder are in the
 # build context.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS stategraph-docs
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS stategraph-docs
 RUN apk upgrade --no-cache && apk add --no-cache python3 py3-markdown py3-pygments
 WORKDIR /tmp/docs
 COPY website/stategraph/builder builder
@@ -234,7 +234,7 @@ WORKDIR /tmp
 # When this layer is reused cached, new packages may seem missing.
 # When you hit that (package published on more recent opam snapshot), bump the date here to re-run this layer.
 # Note that the date has no impact on `opam`. It's just a mean to trigger rebuilding of this layer.
-ARG OPAM_INDEX_DATE=2026-12-21
+ARG OPAM_INDEX_DATE=2026-12-28
 RUN echo "opam-repository index refreshed ${OPAM_INDEX_DATE}" && \
     opam init -ay --disable-sandboxing --bare
 # endregion:opam-init
@@ -711,7 +711,7 @@ USER ${USERNAME}
 FROM stategraph-server-ee AS stategraph-server
 
 # Final client image (minimal Alpine for small size)
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS stategraph
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS stategraph
 # The minirootfs lags its own package branch, so upgrade what it pre-installed.
 # OS_REFRESH keys the layer cache, as in stategraph-server-base.
 ARG OS_REFRESH
@@ -780,7 +780,7 @@ RUN --mount=type=cache,id=${DUNE_CACHE_ID},target=/dune-cache,uid=1000,gid=1000,
 # owner of the build stage, which docker/stategraph/Dockerfile runs as its
 # build user (UID), and the images ship these files read-only, as root's.
 # Final ttm image
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS ttm
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ttm
 # The minirootfs lags its own package branch, so upgrade what it pre-installed.
 # OS_REFRESH keys the layer cache, as in stategraph-server-base.
 ARG OS_REFRESH
@@ -790,7 +790,7 @@ WORKDIR /mnt
 ENTRYPOINT ["/usr/local/bin/ttm"]
 
 # Shared runtime base for the terrat-ee / terrat-oss server images
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS terrat-final-base
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS terrat-final-base
 # These are the Terrateam-branded images, so a repository whose configuration
 # names no brand gets Terrateam comments and check names. The unified
 # stategraph image leaves this unset and gets the stategraph default.
