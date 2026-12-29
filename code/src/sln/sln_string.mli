@@ -5,6 +5,9 @@ val is_whitespace : char -> bool
 (** [is_digit c] is [true] iff [c] is one of ['0'] .. ['9']. *)
 val is_digit : char -> bool
 
+(** [is_alphanum c] is [true] iff [c] is an ASCII letter or digit. *)
+val is_alphanum : char -> bool
+
 (** [not (CCString.is_empty s)]: [is_non_empty "a" = true] and [is_non_empty "" = false]. *)
 val is_non_empty : string -> bool
 

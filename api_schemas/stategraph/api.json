@@ -772,6 +772,9 @@
           "orchestration": {
             "$ref": "#/components/schemas/orchestration-availability"
           },
+          "registry": {
+            "$ref": "#/components/schemas/registry-availability"
+          },
           "security": {
             "$ref": "#/components/schemas/security-availability"
           }
@@ -781,6 +784,7 @@
           "dedicated",
           "github_app",
           "orchestration",
+          "registry",
           "security"
         ],
         "type": "object"
@@ -2569,6 +2573,409 @@
         "required": [
           "task",
           "token"
+        ],
+        "type": "object"
+      },
+      "registry-availability": {
+        "additionalProperties": false,
+        "description": "Whether the server serves the module registry: STATEGRAPH_REGISTRY_ENABLED is \"true\" or \"1\". When it is on, the server answers /.well-known/terraform.json and the module registry protocol under /api/v1/registry/modules/.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "registry-discovery": {
+        "additionalProperties": false,
+        "description": "The service discovery document of the Terraform remote service discovery protocol, served at /.well-known/terraform.json when the module registry is on.",
+        "properties": {
+          "modules.v1": {
+            "description": "The base URL of the module registry protocol, relative to the host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modules.v1"
+        ],
+        "type": "object"
+      },
+      "registry-module": {
+        "additionalProperties": false,
+        "description": "A module of the module registry: a repository of a VCS installation of the tenant, whose version tags are its releases.",
+        "properties": {
+          "created_at": {
+            "description": "When the module was added.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "git_scheme": {
+            "description": "How a run clones the repository: https, with the credentials of the run for the VCS host, or ssh.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of the module.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_sync_error": {
+            "description": "Why the last sync of the tags failed. Absent when it succeeded.",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "description": "When the last sync of the tags of the repository ended. Absent before the first sync.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the module.",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "The namespace of the module.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, as owner/name.",
+            "type": "string"
+          },
+          "source": {
+            "description": "The source address of the module for a module block: the host of the server, the namespace, the name and the system.",
+            "type": "string"
+          },
+          "subdir": {
+            "description": "The folder of the module in the repository, or the empty string for its root.",
+            "type": "string"
+          },
+          "system": {
+            "description": "The target system of the module, such as aws.",
+            "type": "string"
+          },
+          "tag_prefix": {
+            "description": "The prefix of the version tags of the module, such as vpc/ for the tags vpc/v1.2.0; the empty string for tags such as v1.2.0.",
+            "type": "string"
+          },
+          "vcs_provider": {
+            "description": "The VCS provider of the repository: github.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "git_scheme",
+          "id",
+          "name",
+          "namespace",
+          "repository",
+          "source",
+          "subdir",
+          "system",
+          "tag_prefix",
+          "vcs_provider"
+        ],
+        "type": "object"
+      },
+      "registry-module-create-request": {
+        "additionalProperties": false,
+        "description": "Add a module to the module registry: a repository of a GitHub installation of the tenant, in a namespace of the tenant.",
+        "properties": {
+          "git_scheme": {
+            "description": "https or ssh. Defaults to https.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the module: letters, digits, dashes and underscores, at most 64 characters, starting and ending with a letter or a digit. It is stored in lower case.",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "A namespace that the tenant holds.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, as owner/name, of a GitHub installation of the tenant.",
+            "type": "string"
+          },
+          "subdir": {
+            "description": "The folder of the module in the repository. Defaults to the root of the repository.",
+            "type": "string"
+          },
+          "system": {
+            "description": "The target system of the module: lower case letters and digits, at most 64 characters.",
+            "type": "string"
+          },
+          "tag_prefix": {
+            "description": "The prefix of the version tags of the module. Defaults to none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "namespace",
+          "repository",
+          "system"
+        ],
+        "type": "object"
+      },
+      "registry-module-list-response": {
+        "additionalProperties": false,
+        "description": "The modules of the module registry of the tenant.",
+        "properties": {
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/registry-module"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules"
+        ],
+        "type": "object"
+      },
+      "registry-module-release": {
+        "additionalProperties": false,
+        "description": "A release of a module: a version tag of its repository and the commit that the first sync saw it at.",
+        "properties": {
+          "commit_sha": {
+            "description": "The commit of the release. It stays when the tag moves.",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "description": "When a sync first saw the tag.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tag": {
+            "description": "The tag of the release.",
+            "type": "string"
+          },
+          "tag_deleted_at": {
+            "description": "When a sync no longer found the tag. Absent while the tag exists. The release stays.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tag_moved_at": {
+            "description": "When a sync first saw the tag at another commit. Absent while the tag stays at its commit.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the release.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit_sha",
+          "first_seen_at",
+          "tag",
+          "version"
+        ],
+        "type": "object"
+      },
+      "registry-module-release-list-response": {
+        "additionalProperties": false,
+        "description": "The releases of one module.",
+        "properties": {
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/registry-module-release"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "type": "object"
+      },
+      "registry-module-version": {
+        "additionalProperties": false,
+        "description": "One release of a module in the module registry protocol.",
+        "properties": {
+          "version": {
+            "description": "The version of the release, without the tag prefix and the leading v of its tag.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "registry-module-version-list": {
+        "additionalProperties": false,
+        "description": "The releases of one module in the module registry protocol.",
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/registry-module-version"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "type": "object"
+      },
+      "registry-module-versions": {
+        "additionalProperties": false,
+        "description": "The answer of the module registry protocol to a list of the versions of one module: one entry in modules, which lists every release of the module.",
+        "properties": {
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/registry-module-version-list"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules"
+        ],
+        "type": "object"
+      },
+      "registry-namespace": {
+        "additionalProperties": false,
+        "description": "A namespace of the module registry that the tenant holds. Every module in it belongs to the tenant.",
+        "properties": {
+          "created_at": {
+            "description": "When the tenant claimed the namespace.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "The namespace, in lower case.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "namespace"
+        ],
+        "type": "object"
+      },
+      "registry-namespace-create-request": {
+        "additionalProperties": false,
+        "description": "Claim a namespace of the module registry for the tenant. A namespace is unique on the server.",
+        "properties": {
+          "namespace": {
+            "description": "The namespace: letters, digits, dashes and underscores, at most 64 characters, starting and ending with a letter or a digit. It is stored in lower case.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace"
+        ],
+        "type": "object"
+      },
+      "registry-namespace-list-response": {
+        "additionalProperties": false,
+        "description": "The namespaces of the module registry that the tenant holds.",
+        "properties": {
+          "namespaces": {
+            "items": {
+              "$ref": "#/components/schemas/registry-namespace"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "namespaces"
+        ],
+        "type": "object"
+      },
+      "registry-token": {
+        "additionalProperties": false,
+        "description": "A token that reads the module registry of the tenant and nothing else. The secret is shown once, when the token is created.",
+        "properties": {
+          "created_at": {
+            "description": "When the token was created.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by_name": {
+            "description": "Display name of the user that created the token. Omitted when that user no longer exists.",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the token stops working. Absent for a token that works until it is deleted.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The id of the token.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name that the token was created with.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "registry-token-create-request": {
+        "additionalProperties": false,
+        "description": "Create a token that reads the module registry of the tenant.",
+        "properties": {
+          "expires_in_days": {
+            "description": "The number of days the token works, from 1 to 3650. Absent for a token that works until it is deleted.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "A name for the token, at most 100 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "registry-token-created": {
+        "additionalProperties": false,
+        "description": "A new registry token and its secret. The secret is not shown again.",
+        "properties": {
+          "env_name": {
+            "description": "The environment variable that Terraform and OpenTofu read the secret from for this server, such as TF_TOKEN_app_example_com. Absent when the host of the server names a port: a credentials block in the CLI configuration then holds the secret.",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The secret of the token. Send it as a bearer token to the module registry protocol.",
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/registry-token"
+          }
+        },
+        "required": [
+          "secret",
+          "token"
+        ],
+        "type": "object"
+      },
+      "registry-token-list-response": {
+        "additionalProperties": false,
+        "description": "The registry tokens of the tenant, oldest first.",
+        "properties": {
+          "tokens": {
+            "description": "The tokens, expired ones included.",
+            "items": {
+              "$ref": "#/components/schemas/registry-token"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
         ],
         "type": "object"
       },
@@ -11047,6 +11454,563 @@
         "summary": "Change a member's role"
       }
     },
+    "/api/v1/tenants/{tenant_id}/registry/modules": {
+      "get": {
+        "operationId": "tenants/list-registry-modules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-module-list-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "tenants/create-registry-module",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/registry-module-create-request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-module"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}": {
+      "delete": {
+        "operationId": "tenants/delete-registry-module",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      },
+      "get": {
+        "operationId": "tenants/get-registry-module",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-module"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/releases": {
+      "get": {
+        "operationId": "tenants/list-registry-module-releases",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-module-release-list-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/sync": {
+      "post": {
+        "description": "Sync the releases of the module from the version tags of its repository now. The server also syncs every module about every ten minutes.",
+        "operationId": "tenants/sync-registry-module",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-module"
+                }
+              }
+            },
+            "description": "The module after the sync. last_sync_error says why a sync failed; the releases then stay as they were."
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/namespaces": {
+      "get": {
+        "operationId": "tenants/list-registry-namespaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-namespace-list-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "tenants/create-registry-namespace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/registry-namespace-create-request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-namespace"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/namespaces/{namespace}": {
+      "delete": {
+        "operationId": "tenants/delete-registry-namespace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/tokens": {
+      "get": {
+        "operationId": "tenants/list-registry-tokens",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-token-list-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "tenants/create-registry-token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/registry-token-create-request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registry-token-created"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/registry/tokens/{token_id}": {
+      "delete": {
+        "operationId": "tenants/delete-registry-token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "capability-denied.json#/definitions/response"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/reopen": {
       "post": {
         "description": "Reopens a closed tenant and cancels the deletion of its data. Requires tenant administrator and membership. Only in Stategraph Cloud: elsewhere the route answers 404. Returns 204 on success; 404 when the tenant does not exist; 409 when the tenant is not closed.",
@@ -12166,7 +13130,17 @@
               }
             }
           },
-          "404": {}
+          "404": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "VCS_INSTALLATION_IN_USE: modules of the module registry use the installation, so it stays linked."
+          }
         }
       },
       "put": {
@@ -12228,7 +13202,17 @@
               }
             }
           },
-          "404": {}
+          "404": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "VCS_INSTALLATION_IN_USE: modules of the module registry use the installation, so it stays with its tenant."
+          }
         }
       }
     },

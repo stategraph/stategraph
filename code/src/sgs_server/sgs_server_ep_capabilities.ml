@@ -9,6 +9,7 @@ let run config storage =
           let module Da = Sgs_api_components_dedicated_availability in
           let module Ga = Sgs_api_components_github_app_availability in
           let module Oa = Sgs_api_components_orchestration_availability in
+          let module Ra = Sgs_api_components_registry_availability in
           let module Sa = Sgs_api_components_security_availability in
           let costs_enabled = Sgs_config.cost_enabled config in
           let dedicated_enabled = Sgs_config.dedicated_enabled config in
@@ -17,7 +18,7 @@ let run config storage =
           (if Sgs_service_orchestration_github_app.channel_available config then
              Pgsql_pool.with_conn storage ~f:(fun db ->
                  Sgs_service_orchestration_github_app.stored config db)
-           else Abb.Future.return (Ok None))
+           else Abbs_fc.return_ok None)
           >>= fun stored ->
           (* The console must load whatever the engine's admin channel does:
              a failed read is logged and reported as no stored App. *)
@@ -50,6 +51,7 @@ let run config storage =
                        ~env_app_url:(Sgs_config.github_app_url config)
                        ~stored;
                    orchestration = { Oa.enabled = Sgs_config.orchestration_enabled config };
+                   registry = { Ra.enabled = Sgs_config.registry_enabled config };
                    security = { Sa.enabled = security_enabled };
                  }
           in

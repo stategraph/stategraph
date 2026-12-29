@@ -150,6 +150,9 @@ let run config storage tenant body =
                       m "%s : GITLAB_PROVISION_TENANT_NOT_FOUND" (Brtl_ctx.token ctx));
                   Abb.Future.return
                     (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx)
+              | Error `Installation_in_use_err ->
+                  Abb.Future.return
+                    (Sgs_service_orchestration_common.respond_installation_in_use ~src ctx)
               | Error `Provisioned_row_missing_err ->
                   Logs.err (fun m ->
                       m

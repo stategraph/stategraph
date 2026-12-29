@@ -3,6 +3,7 @@
  (wrapped false)
  (libraries
   abb
+  abbs
   brtl
   brtl_ep
   brtl_mw_log

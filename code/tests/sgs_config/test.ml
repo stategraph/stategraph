@@ -354,6 +354,17 @@ let test =
           let shown = Sgs_config.show config in
           Oth.Assert.String.doesnt_contain ~haystack:shown ~needle:"hunter2-should-not-print";
           Oth.Assert.String.doesnt_contain ~haystack:shown ~needle:"client-secret-should-not-print");
+      Oth.test ~name:"the authority of a URL is its host, with its port when it names one" (fun _ ->
+          Oth.Assert.Eq.string
+            ~expected:"app.example.com:8443"
+            ~actual:(Sgs_config.authority_of_url "https://app.example.com:8443/ui");
+          Oth.Assert.Eq.string
+            ~expected:"app.example.com"
+            ~actual:(Sgs_config.authority_of_url "https://app.example.com/ui");
+          Oth.Assert.Eq.string ~expected:"" ~actual:(Sgs_config.authority_of_url "/ui");
+          Oth.Assert.Eq.string
+            ~expected:"localhost"
+            ~actual:(Sgs_config.authority_of_url ~default_host:"localhost" "/ui"));
     ]
 
 let () = Oth.run ~file:__FILE__ ~setup:(fun () -> Ok ()) ~teardown:(fun _ -> ()) (fun _ -> test)

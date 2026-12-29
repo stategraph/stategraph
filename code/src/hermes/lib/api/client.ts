@@ -1833,6 +1833,112 @@ export async function syncBillingSource(
 }
 
 // ============================================================
+// Module registry (tenant-scoped; writes need tenant admin)
+// ============================================================
+
+export type RegistryNamespace = components["schemas"]["registry-namespace"];
+export type RegistryModule = components["schemas"]["registry-module"];
+export type RegistryModuleCreateRequest = components["schemas"]["registry-module-create-request"];
+export type RegistryModuleRelease = components["schemas"]["registry-module-release"];
+export type RegistryToken = components["schemas"]["registry-token"];
+export type RegistryTokenCreated = components["schemas"]["registry-token-created"];
+
+function registryPath(tenantId: string, rest: string): string {
+  return `/api/v1/tenants/${encodeURIComponent(tenantId)}/registry/${rest}`;
+}
+
+export async function listRegistryNamespaces(tenantId: string): Promise<RegistryNamespace[]> {
+  const res = await fetchAPI<components["schemas"]["registry-namespace-list-response"]>(
+    registryPath(tenantId, "namespaces")
+  );
+  return res.namespaces;
+}
+
+export async function createRegistryNamespace(
+  tenantId: string,
+  namespace: string
+): Promise<RegistryNamespace> {
+  return fetchAPI<RegistryNamespace>(registryPath(tenantId, "namespaces"), {
+    method: "POST",
+    body: JSON.stringify({ namespace }),
+  });
+}
+
+export async function deleteRegistryNamespace(tenantId: string, namespace: string): Promise<void> {
+  await fetchAPI<void>(registryPath(tenantId, `namespaces/${encodeURIComponent(namespace)}`), {
+    method: "DELETE",
+  });
+}
+
+export async function listRegistryModules(tenantId: string): Promise<RegistryModule[]> {
+  const res = await fetchAPI<components["schemas"]["registry-module-list-response"]>(
+    registryPath(tenantId, "modules")
+  );
+  return res.modules;
+}
+
+export async function createRegistryModule(
+  tenantId: string,
+  data: RegistryModuleCreateRequest
+): Promise<RegistryModule> {
+  return fetchAPI<RegistryModule>(registryPath(tenantId, "modules"), {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteRegistryModule(tenantId: string, moduleId: string): Promise<void> {
+  await fetchAPI<void>(registryPath(tenantId, `modules/${encodeURIComponent(moduleId)}`), {
+    method: "DELETE",
+  });
+}
+
+export async function listRegistryModuleReleases(
+  tenantId: string,
+  moduleId: string
+): Promise<RegistryModuleRelease[]> {
+  const res = await fetchAPI<components["schemas"]["registry-module-release-list-response"]>(
+    registryPath(tenantId, `modules/${encodeURIComponent(moduleId)}/releases`)
+  );
+  return res.releases;
+}
+
+export async function syncRegistryModule(
+  tenantId: string,
+  moduleId: string
+): Promise<RegistryModule> {
+  return fetchAPI<RegistryModule>(
+    registryPath(tenantId, `modules/${encodeURIComponent(moduleId)}/sync`),
+    { method: "POST", body: "{}" }
+  );
+}
+
+export async function listRegistryTokens(tenantId: string): Promise<RegistryToken[]> {
+  const res = await fetchAPI<components["schemas"]["registry-token-list-response"]>(
+    registryPath(tenantId, "tokens")
+  );
+  return res.tokens;
+}
+
+export async function createRegistryToken(
+  tenantId: string,
+  data: components["schemas"]["registry-token-create-request"]
+): Promise<RegistryTokenCreated> {
+  return fetchAPI<RegistryTokenCreated>(registryPath(tenantId, "tokens"), {
+    method: "POST",
+    body: JSON.stringify(data),
+    sensitive: true,
+    noRetry: true,
+  });
+}
+
+export async function deleteRegistryToken(tenantId: string, tokenId: string): Promise<void> {
+  await fetchAPI<void>(registryPath(tenantId, `tokens/${encodeURIComponent(tokenId)}`), {
+    method: "DELETE",
+  });
+}
+
+// ============================================================
 // Tenant membership & invitations (tenant-admin scoped)
 // ============================================================
 

@@ -1,0 +1,13 @@
+(library
+ (name terrat_oauth_state)
+ (libraries
+  abb
+  base64
+  brtl
+  brtl_mw_session
+  cohttp
+  containers
+  duration
+  logs
+  oauth2_htp
+  uri))

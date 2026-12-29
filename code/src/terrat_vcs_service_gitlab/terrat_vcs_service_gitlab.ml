@@ -133,8 +133,11 @@ struct
           /? Query.string "path"
           /? Query.string "workspace")
 
+      let gitlab_login () = Brtl_rtng.Route.(gitlab_v1 () / "login")
+
       let gitlab_callback () =
-        Brtl_rtng.Route.(gitlab_v1 () / "callback" /? Query.string "code" /? Query.string "state")
+        Brtl_rtng.Route.(
+          gitlab_v1 () / "callback" /? Query.string "code" /? Query.(option (string "state")))
 
       let gitlab_groups () = Brtl_rtng.Route.(gitlab_v1 () / "groups")
       let gitlab_installations () = Brtl_rtng.Route.(gitlab_v1 () / "installations")
@@ -259,6 +262,7 @@ struct
               --> Ep_inst.Installation_state.restore config storage );
             ( `GET,
               Rt.gitlab_groups () --> Terrat_vcs_service_gitlab_ep_groups.List.get config storage );
+            (`GET, Rt.gitlab_login () --> Terrat_vcs_service_gitlab_ep_login.get config);
             ( `GET,
               Rt.gitlab_callback () --> Terrat_vcs_service_gitlab_ep_callback.get config storage );
             ( `GET,

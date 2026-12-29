@@ -58,7 +58,32 @@ http {
         ~*^text/html  "no-store, no-cache, must-revalidate";
         ~*^text/plain "no-store, no-cache, must-revalidate";
     }
-    limit_req_zone $binary_remote_addr zone=client_limit:10m rate=1000r/s;
+
+    # Request limits for each client address, on each replica. A request that one of them refuses
+    # gets a 429. nginx does not count a request whose key is empty, so the maps choose the requests
+    # that a limit covers: STATEGRAPH_RATE_LIMIT covers /api and /oauth2, and
+    # STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT the routes among them that answer without a login.
+    # Keep that list in step with code/tests/nginx_terrat_routes.
+    map $uri $stategraph_api_client {
+        default               "";
+        "~^/(api|oauth2)(/|$)" $binary_remote_addr;
+    }
+    map $uri $stategraph_unauthenticated_client {
+        default                                                                      "";
+        "~^/oauth2(/|$)"                                                             $binary_remote_addr;
+        "~^/api/(github/v1|v1/gitlab)/(login|callback)$"                             $binary_remote_addr;
+        "~^/api/(github|gitlab)/v1/(work-manifests|compute-node)/[^/]+/initiate$"    $binary_remote_addr;
+        "~^/api/v1/(login|auth|setup|license|openapi|server/config)(/|$)"            $binary_remote_addr;
+    }
+    limit_req_zone $stategraph_api_client zone=client_limit:10m rate=${STATEGRAPH_RATE_LIMIT}r/s;
+    limit_req_zone $stategraph_unauthenticated_client zone=unauthenticated_limit:10m rate=${STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT}r/s;
+    limit_req zone=client_limit burst=${STATEGRAPH_RATE_LIMIT_BURST} nodelay;
+    limit_req zone=unauthenticated_limit burst=${STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT_BURST} nodelay;
+    limit_req_status 429;
+    # The line that nginx writes itself holds the query string, which can be a sign-in code. The
+    # rate_limited line replaces it.
+    limit_req_log_level info;
+    map $limit_req_status $stategraph_rate_limited { default 0; REJECTED 1; }
 
     # Match strings of the console's GTM and billing sub_filters: set for a 200 only, so nginx's
     # own pages (the trailing-slash redirect, error pages) carry no injected markup. sub_filter
@@ -73,6 +98,7 @@ http {
     # `addr=`, so the first occurrence of a field is the true one. It has no query string.
     map $time_iso8601 $log_time { "~^(?<log_seconds>[0-9-]+T[0-9:]+)" $log_seconds; }
     log_format scanner_path '[$log_time] [INFO] [nginx] SCANNER_PATH : addr=$remote_addr host=$host method=$request_method path=$uri';
+    log_format rate_limited '[$log_time] [WARNING] [nginx] RATE_LIMITED : addr=$remote_addr host=$host method=$request_method path=$uri';
 
     client_body_buffer_size 64k;
 
@@ -86,7 +112,7 @@ http {
         ${IPV6_LISTEN}
 
         server_name  localhost;
-        access_log   ${STATEGRAPH_ACCESS_LOG};
+        ${STATEGRAPH_ACCESS_LOGS}
         server_tokens off;
         client_max_body_size ${STATEGRAPH_CLIENT_MAX_BODY_SIZE};
 
@@ -193,7 +219,6 @@ http {
 
         location /api {
             limit_conn stategraph_app 3000;
-            limit_req zone=client_limit burst=5000;
 
             proxy_pass http://127.0.0.1:8180;
             proxy_set_header X-Forwarded-For $remote_addr;
@@ -209,6 +234,21 @@ http {
 
             # API responses carry tenant-scoped data and must not be stored by
             # browsers or intermediary caches.
+            add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+            add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+            add_header X-Frame-Options "DENY" always;
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+            add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        }
+
+        # Terraform service discovery for the module registry. The server answers
+        # 404 when the registry is off.
+        location = /.well-known/terraform.json {
+            proxy_pass http://127.0.0.1:8180;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Base "$STATEGRAPH_UI_BASE";
+
             add_header Cache-Control "no-store, no-cache, must-revalidate" always;
             add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
             add_header X-Frame-Options "DENY" always;

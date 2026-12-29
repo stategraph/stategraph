@@ -251,6 +251,7 @@ type get_tree_err =
 type get_team_membership_in_org_err = Githubc2_abb.call_err [@@deriving show]
 type get_repo_collaborator_permission_err = Githubc2_abb.call_err [@@deriving show]
 type get_org_membership_err = Githubc2_abb.call_err [@@deriving show]
+type list_tags_err = Githubc2_abb.call_err [@@deriving show]
 
 (* [id] is the git blob sha, which is the same idea as the id the tree builder script gives, thus
    the two fill the same column. *)
@@ -513,6 +514,16 @@ let list_workflows ~owner ~repo client =
           in
           Abbs_fc.return_ok (workflows @ acc))
     Githubc2_actions.List_repo_workflows.(make (Parameters.make ~per_page:100 ~owner ~repo ()))
+
+let list_tags ~owner ~repo client =
+  Prmths.Counter.inc_one (Metrics.fn_call_total "list_tags");
+  Githubc2_abb.fold
+    client
+    ~init:[]
+    ~f:(fun acc resp ->
+      match Openapi.Response.value resp with
+      | `OK tags -> Abbs_fc.return_ok (acc @ tags))
+    Githubc2_repos.List_tags.(make (Parameters.make ~owner ~repo ~per_page:100 ()))
 
 let find_known_workflow_file ~owner ~repo ~ref_ client =
   let open Abbs_fc.Infix_result_monad in

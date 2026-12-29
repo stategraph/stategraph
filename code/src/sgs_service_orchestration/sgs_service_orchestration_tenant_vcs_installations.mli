@@ -23,13 +23,16 @@ val list_by_tenant :
 (** [`Linked (t, moved_from)] carries the previous owner when the upsert moved the installation from
     another tenant. [`Tenant_not_found] means the tenant does not exist; the upsert detects this by
     driving the insert off a [tenants] lookup rather than tripping the foreign key, so it is safe
-    inside an enclosing transaction (a violation would abort it). *)
+    inside an enclosing transaction (a violation would abort it). [`In_use] means a module of the
+    module registry names the installation, which then stays with its tenant; the foreign key that
+    refuses the move aborts an enclosing transaction. *)
 val upsert :
   tenant_id:Uuidm.t ->
   provider:string ->
   installation_core_id:Uuidm.t ->
   Pgsql_io.t ->
-  ([ `Linked of t * Uuidm.t option | `Tenant_not_found ], [> Pgsql_io.err ]) result Abb.Future.t
+  ([ `Linked of t * Uuidm.t option | `Tenant_not_found | `In_use ], [> Pgsql_io.err ]) result
+  Abb.Future.t
 
 (** [link_if_unlinked] links the installation only when it belongs to no tenant. When it is already
     linked it writes nothing: [`Already_linked_here] carries the existing link when this tenant
@@ -46,13 +49,14 @@ val link_if_unlinked :
   ([ `Linked of t | `Already_linked_here of t | `Linked_elsewhere ], [> Pgsql_io.err ]) result
   Abb.Future.t
 
-(** [delete] returns [`Not_found] when no row matched the tenant + provider + core id. *)
+(** [delete] returns [`Not_found] when no row matched the tenant + provider + core id, and [`In_use]
+    when a module of the module registry names the installation. *)
 val delete :
   tenant_id:Uuidm.t ->
   provider:string ->
   installation_core_id:Uuidm.t ->
   Pgsql_io.t ->
-  ([ `Deleted | `Not_found ], [> Pgsql_io.err ]) result Abb.Future.t
+  ([ `Deleted | `Not_found | `In_use ], [> Pgsql_io.err ]) result Abb.Future.t
 
 val to_api : t -> Sgs_api_components.Vcs_installation.t
 

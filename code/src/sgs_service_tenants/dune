@@ -4,14 +4,11 @@
  (libraries
   abb
   abbs
-  base64
   brtl
   brtl_ep
   cohttp
   containers
-  digestif
   logs
-  mirage-crypto-rng
   mql
   mql_sql
   pgsql_io
@@ -22,6 +19,7 @@
   sgs_config
   sgs_eplib
   sgs_mql
+  sgs_secret_token
   sgs_service
   sgs_service_config
   sgs_service_storage

@@ -282,6 +282,22 @@ delete_user_installations as (
     where t.installation_id = $installation_id
     returning 1
 ),
+installation_registry_modules as (
+    select rm.id
+    from registry_modules as rm
+    inner join installation as i on i.core_id = rm.installation_core_id
+    where rm.vcs_provider = 'github'
+),
+delete_registry_module_versions as (
+    delete from registry_module_versions as t
+    where t.module_id = any(array(select m.id from installation_registry_modules as m))
+    returning 1
+),
+delete_registry_modules as (
+    delete from registry_modules as t
+    where t.id = any(array(select m.id from installation_registry_modules as m))
+    returning 1
+),
 delete_tenant_vcs_installation as (
     delete from tenant_vcs_installations as t
     using installation as i
@@ -352,6 +368,8 @@ select jsonb_build_object(
         + (select count(*) from delete_kv_installation),
     'github_user_installations2', (select count(*) from delete_user_installations2),
     'github_user_installations', (select count(*) from delete_user_installations),
+    'registry_module_versions', (select count(*) from delete_registry_module_versions),
+    'registry_modules', (select count(*) from delete_registry_modules),
     'tenant_vcs_installations', (select count(*) from delete_tenant_vcs_installation),
     'github_installations_map', (select count(*) from delete_installations_map),
     'github_installations', (select count(*) from delete_installation),

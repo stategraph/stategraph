@@ -238,6 +238,17 @@ if (schema?.paths) {
     { fn: 'listVcsInstallations', path: '/api/v1/tenants/{tenant_id}/vcs-installations', method: 'get' },
     { fn: 'unlinkVcsInstallation', path: '/api/v1/tenants/{tenant_id}/vcs-installations/{provider}/{installation_core_id}', method: 'delete' },
     { fn: 'rotateGitlab', path: '/api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}', method: 'put' },
+    { fn: 'listRegistryNamespaces', path: '/api/v1/tenants/{tenant_id}/registry/namespaces', method: 'get' },
+    { fn: 'createRegistryNamespace', path: '/api/v1/tenants/{tenant_id}/registry/namespaces', method: 'post' },
+    { fn: 'deleteRegistryNamespace', path: '/api/v1/tenants/{tenant_id}/registry/namespaces/{namespace}', method: 'delete' },
+    { fn: 'listRegistryModules', path: '/api/v1/tenants/{tenant_id}/registry/modules', method: 'get' },
+    { fn: 'createRegistryModule', path: '/api/v1/tenants/{tenant_id}/registry/modules', method: 'post' },
+    { fn: 'deleteRegistryModule', path: '/api/v1/tenants/{tenant_id}/registry/modules/{module_id}', method: 'delete' },
+    { fn: 'listRegistryModuleReleases', path: '/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/releases', method: 'get' },
+    { fn: 'syncRegistryModule', path: '/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/sync', method: 'post' },
+    { fn: 'listRegistryTokens', path: '/api/v1/tenants/{tenant_id}/registry/tokens', method: 'get' },
+    { fn: 'createRegistryToken', path: '/api/v1/tenants/{tenant_id}/registry/tokens', method: 'post' },
+    { fn: 'deleteRegistryToken', path: '/api/v1/tenants/{tenant_id}/registry/tokens/{token_id}', method: 'delete' },
   ];
 
   const missingEndpoints: string[] = [];

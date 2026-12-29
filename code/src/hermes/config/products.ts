@@ -34,6 +34,7 @@ import {
   FolderOpen,
   Blocks,
   GitCommitHorizontal,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 
@@ -61,6 +62,7 @@ export type ProductId =
   | "orchestration"
   | "pull-requests"
   | "repositories"
+  | "registry"
   | "workspaces"
   | "stacks"
   | "audit"
@@ -311,6 +313,14 @@ export const products: Product[] = [
     href: "/repositories",
     description: "Repositories under infrastructure automation",
     icon: FolderGit2,
+  },
+  {
+    id: "registry",
+    label: "Module registry",
+    status: "available",
+    href: "/registry",
+    description: "Private Terraform and OpenTofu modules from your repositories",
+    icon: Package,
   },
   {
     id: "workspaces",
@@ -631,6 +641,7 @@ export const mainNav: NavEntry[] = [
       nav("pull-requests"),
       nav("stacks"),
       nav("repositories"),
+      nav("registry"),
       nav("workspaces"),
       nav("drift"),
       nav("audit"),
@@ -687,36 +698,41 @@ export function navForMode(entries: NavEntry[], mode: string | undefined): NavEn
     );
 }
 
-const serverFeatureAreaIds = ["security", "costs"] as const;
+const serverFeatureAreaIds = ["security", "costs", "registry"] as const;
 
-/** Areas the server can run without. */
+/** Areas and screens the server can run without. */
 export type ServerFeatureAreaId = (typeof serverFeatureAreaIds)[number];
 
-/** Which of those areas this server runs. */
+/** Which of those this server runs. */
 export type ServerFeatures = Record<ServerFeatureAreaId, boolean>;
 
 function isServerFeatureAreaId(id: ProductId): id is ServerFeatureAreaId {
   return (serverFeatureAreaIds as readonly ProductId[]).includes(id);
 }
 
-/** The entries without the areas this server does not run. `null` is the time before the server
- *  has answered, and lists none of them. */
+/** The entries, and their children, without the areas and screens this server does not run.
+ *  `null` is the time before the server has answered, and lists none of them. */
 export function navForFeatures(entries: NavEntry[], features: ServerFeatures | null): NavEntry[] {
-  return entries.filter((entry) => {
-    const id = entry.product.id;
-    return !isServerFeatureAreaId(id) || features?.[id] === true;
-  });
+  return entries
+    .filter((entry) => {
+      const id = entry.product.id;
+      return !isServerFeatureAreaId(id) || features?.[id] === true;
+    })
+    .map((entry) =>
+      entry.children ? { ...entry, children: navForFeatures(entry.children, features) } : entry,
+    );
 }
 
-/** What a route does on this server. A route under an area the server does not run is `off`, and
+/** What a route does on this server. A route under an area or screen the server does not run is `off`, and
  *  `pending` until the server has answered. Every other route is `open`. */
 export function serverFeatureGate(
   pathname: string,
   features: ServerFeatures | null,
 ): "open" | "pending" | "off" {
-  const area = mainNav.find(
-    (entry) => isServerFeatureAreaId(entry.product.id) && navEntryActive(entry, pathname),
-  )?.product.id;
+  const area = mainNav
+    .flatMap((entry) => [entry, ...(entry.children ?? [])])
+    .find((entry) => isServerFeatureAreaId(entry.product.id) && navEntryActive(entry, pathname))
+    ?.product.id;
   if (area === undefined || !isServerFeatureAreaId(area)) return "open";
   if (features === null) return "pending";
   return features[area] ? "open" : "off";

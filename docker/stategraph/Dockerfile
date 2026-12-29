@@ -730,7 +730,7 @@ ENTRYPOINT ["/usr/local/bin/stategraph"]
 # This keeps terrat's inputs explicit (a clean slate it manages itself) and lets the
 # terrat images build in any DEPLOYMENT_KIND without dragging in the
 # private-infracost pricing stage. The stages are additive: they are only
-# reached via `--target ttm|terrat-ee|terrat-oss`, and no existing
+# reached via `--target terrat-ee|terrat-oss`, and no existing
 # stategraph-* stage or CI depends on them.
 #
 # Reuse of artifacts from stategraph builds (e.g. in-tree OCaml libraries shared between
@@ -740,8 +740,8 @@ ENTRYPOINT ["/usr/local/bin/stategraph"]
 # stategraph-pricing-development; sharing=locked serializes concurrent builds
 # whose rm -rf/cp would otherwise race.
 #
-# Build all three terrat server binaries + the iris UI in a single invocation.
-# `make -C code terrat` builds the @code/terrat alias (terrat_oss/terrat_ee/ttm
+# Build both terrat server binaries + the iris UI in a single invocation.
+# `make -C code terrat` builds the @code/terrat alias (terrat_oss/terrat_ee
 # exes + @code/src/iris/all) in one dune call -- dune holds a global workspace
 # lock, so parallel make calls would only contend.
 # Chained on terrat-server-build (which already copied the source, restored the
@@ -779,15 +779,6 @@ RUN --mount=type=cache,id=${DUNE_CACHE_ID},target=/dune-cache,uid=1000,gid=1000,
 # What is copied from terrat-build is chowned to root: COPY --from keeps the
 # owner of the build stage, which docker/stategraph/Dockerfile runs as its
 # build user (UID), and the images ship these files read-only, as root's.
-# Final ttm image
-FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ttm
-# The minirootfs lags its own package branch, so upgrade what it pre-installed.
-# OS_REFRESH keys the layer cache, as in stategraph-server-base.
-ARG OS_REFRESH
-RUN apk upgrade --no-cache
-COPY --from=terrat-build --chown=root:root /tmp/mono/_build/default/code/src/ttm/ttm.exe /usr/local/bin/ttm
-WORKDIR /mnt
-ENTRYPOINT ["/usr/local/bin/ttm"]
 
 # Shared runtime base for the terrat-ee / terrat-oss server images
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS terrat-final-base

@@ -56,6 +56,7 @@ export function loadServerCapabilities(): Promise<Capabilities> {
     dedicated: { enabled: false },
     github_app: { configured: false, creatable: false, ready: false },
     orchestration: { enabled: false },
+    registry: { enabled: false },
     security: { enabled: false },
   }));
 }

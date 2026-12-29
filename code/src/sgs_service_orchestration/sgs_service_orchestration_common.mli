@@ -32,6 +32,12 @@ val check_provider : string -> (unit, [> `Invalid_provider_err ]) result
 val respond_invalid_provider :
   ?src:Logs.src -> provider:string -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
 
+(** Answer, and log, [409] [VCS_INSTALLATION_IN_USE] for an installation that modules of the module
+    registry use, which can be neither moved nor unlinked. [src] defaults to this module's; prefer
+    passing the endpoint's own. *)
+val respond_installation_in_use :
+  ?src:Logs.src -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
+
 (** Answer [200] with the [vcs-installation] body of [installation]. *)
 val respond_installation :
   ('a, 'b) Brtl_ctx.t ->

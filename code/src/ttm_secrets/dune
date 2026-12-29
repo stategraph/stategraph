@@ -1,3 +1,0 @@
-(library
- (name ttm_secrets)
- (libraries cmdliner containers iter))

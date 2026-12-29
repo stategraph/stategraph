@@ -91,6 +91,7 @@ type provision_err =
   | `Linked_elsewhere_err
   | `Uninstalled_err
   | `Tenant_not_found_err
+  | `Installation_in_use_err
   | `Provisioned_row_missing_err
   ]
 
@@ -132,7 +133,8 @@ let insert ~tenant_id ~group_id ~name ~access_token db =
               installation_core_id = core_id;
               claimed = false;
             }
-      | `Tenant_not_found -> Abbs_fc.return_err `Tenant_not_found_err)
+      | `Tenant_not_found -> Abbs_fc.return_err `Tenant_not_found_err
+      | `In_use -> Abbs_fc.return_err `Installation_in_use_err)
 
 (* An installation that no tenant holds is linked to this one, takes the new
    access token, gets a new webhook secret, and leaves the uninstalled state. *)
@@ -189,6 +191,7 @@ let provision ~tenant_id ~name ~proof db =
        | `Linked_elsewhere_err
        | `Uninstalled_err
        | `Tenant_not_found_err
+       | `Installation_in_use_err
        | `Provisioned_row_missing_err ) as err) -> Error err
   | Error (`Unique_violation_err _) -> Error `Already_provisioned_err
   | Error (#Pgsql_io.err as err) -> Error err

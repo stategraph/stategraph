@@ -1,0 +1,3 @@
+(library
+ (name sgs_secret_token)
+ (libraries base64 digestif mirage-crypto-rng))

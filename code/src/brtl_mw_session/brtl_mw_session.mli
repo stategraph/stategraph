@@ -68,6 +68,10 @@ val wrap :
   (string, unit) Brtl_ctx.t ->
   (string, Brtl_rspnc.t) Brtl_ctx.t Abb.Future.t
 
+(** Whether the request came with a cookie or a bearer token that gave a session, whatever the key
+    of the session is. A session that the handler creates does not count. *)
+val has_session : ('a, 'b) Brtl_ctx.t -> bool
+
 val set_session_value :
   'a Value.t Hmap.key -> 'a Auth.t -> ('b, 'c) Brtl_ctx.t -> ('b, 'c) Brtl_ctx.t
 
