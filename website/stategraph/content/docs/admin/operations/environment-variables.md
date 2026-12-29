@@ -36,6 +36,20 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | `STATEGRAPH_ACCESS_LOG` | `off` | Access log, used as it is: a path or `off`, no `on`. `/dev/stdout` writes each request to the container log |
 | `STATEGRAPH_CLIENT_MAX_BODY_SIZE` | `512m` | Maximum request body, which limits the state file size |
 | `DISABLE_IPV6` | `0` | `1` turns off IPv6 on port 8080 |
+| `STATEGRAPH_RATE_LIMIT` | `200` | Requests per second that one client address can send. See [Rate limits](#rate-limits) |
+| `STATEGRAPH_RATE_LIMIT_BURST` | `1000` | Requests above that rate that one client address can send before the server refuses one |
+| `STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT` | `10` | The same as `STATEGRAPH_RATE_LIMIT`, for the routes that answer without a login |
+| `STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT_BURST` | `50` | The same as `STATEGRAPH_RATE_LIMIT_BURST`, for the routes that answer without a login |
+
+### Rate limits
+
+Each server container counts the requests of each client address on `/api` and `/oauth2`. A request over a limit gets `429 Too Many Requests`, and the container log gets a `RATE_LIMITED` line with the client address and the path. The CLI and the runner send a refused request again.
+
+The lower limit covers the routes that answer without a login: sign-in, setup, license, and the first call of each runner.
+
+Each value is a whole number. Set higher values when many users or runners share one address, for example behind one NAT gateway.
+
+The client address is the last entry of the `X-Forwarded-For` header. When a proxy in front of Stategraph does not set that header, all clients count as one address. Set the header in the proxy, or set higher limits. A client that reaches port 8080 without a proxy can send any address in the header, so let clients connect only through the proxy.
 
 ## Database
 

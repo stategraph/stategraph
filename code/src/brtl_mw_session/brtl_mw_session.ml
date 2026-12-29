@@ -97,6 +97,9 @@ let get_auth_token config ctx =
   | _, Some cookie -> Some (Auth.Cookie cookie)
   | None, None -> None
 
+let has_session_key : unit Hmap.key = Hmap.Key.create ()
+let has_session ctx = CCOption.is_some (Brtl_ctx.md_find has_session_key ctx)
+
 (* Puts the session the request authenticates with, if any, into its context. *)
 let load_session config ctx =
   match get_auth_token config ctx with
@@ -109,10 +112,11 @@ let load_session config ctx =
           let ctx =
             match v_opt with
             | Some v ->
-                Brtl_ctx.md_add
-                  config.Config.key
-                  Value.{ is_dirty = false; is_create = false; v = Auth.Bearer v }
-                  ctx
+                ctx
+                |> Brtl_ctx.md_add has_session_key ()
+                |> Brtl_ctx.md_add
+                     config.Config.key
+                     Value.{ is_dirty = false; is_create = false; v = Auth.Bearer v }
             | None -> ctx
           in
           Abb.Future.return ctx
@@ -126,10 +130,11 @@ let load_session config ctx =
           let ctx =
             match v_opt with
             | Some v ->
-                Brtl_ctx.md_add
-                  config.Config.key
-                  Value.{ is_dirty = false; is_create = false; v = Auth.Cookie v }
-                  ctx
+                ctx
+                |> Brtl_ctx.md_add has_session_key ()
+                |> Brtl_ctx.md_add
+                     config.Config.key
+                     Value.{ is_dirty = false; is_create = false; v = Auth.Cookie v }
             | None -> ctx
           in
           Abb.Future.return ctx

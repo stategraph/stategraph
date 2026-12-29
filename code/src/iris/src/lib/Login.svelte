@@ -47,10 +47,8 @@
     
     if (provider === 'github') {
       if ($serverConfig?.github) {
-        const github = $serverConfig?.github;
-        const clientId = $serverConfig.github.app_client_id;
         try {
-          initializeGitHubLogin(github.web_base_url, clientId);
+          initializeGitHubLogin();
         } catch (err) {
           console.error('Error in initializeGitHubLogin:', err);
         }
@@ -60,18 +58,9 @@
       }
     } else if (provider === 'gitlab') {
       if ($serverConfig?.gitlab) {
-        const appId = $serverConfig.gitlab.app_id;
-        const redirectUrl = $serverConfig.gitlab.redirect_url;
         try {
-          // GitLab OAuth flow
-          const params = new URLSearchParams({
-            client_id: appId,
-            redirect_uri: redirectUrl,
-            response_type: 'code',
-            scope: 'api',
-            state: 'gitlab_login'
-          });
-          window.location.href = `${$serverConfig.gitlab.web_base_url}/oauth/authorize?${params.toString()}`;
+          // The server redirects to GitLab with a state that it checks in the callback
+          window.location.href = '/api/v1/gitlab/login';
         } catch (err) {
           console.error('Error in GitLab login:', err);
           error = 'Failed to initialize GitLab login';

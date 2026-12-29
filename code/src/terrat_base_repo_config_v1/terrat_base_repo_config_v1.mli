@@ -755,7 +755,11 @@ module Hooks : sig
       [@@deriving show, yojson, eq]
     end
 
-    type t = { group_by : Group_by.t [@default `All] } [@@deriving make, show, yojson, eq]
+    type t = {
+      group_by : Group_by.t; [@default `All]
+      ignore_output_only_plans : bool; [@default false]
+    }
+    [@@deriving make, show, yojson, eq]
   end
 
   module Hook_op : sig

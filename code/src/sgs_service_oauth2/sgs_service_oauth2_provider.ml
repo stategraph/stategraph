@@ -69,13 +69,7 @@ let email_domains_of_config oauth2_config =
 
 (* How long setting up the provider may take before OAuth sign-in is disabled. *)
 let setup_timeout = 10.0
-
-let domain_of_url url =
-  let uri = Uri.of_string url in
-  let host = Uri.host_with_default ~default:"localhost" uri in
-  match Uri.port uri with
-  | Some port -> Printf.sprintf "%s:%d" host port
-  | None -> host
+let domain_of_url = Sgs_config.authority_of_url ~default_host:"localhost"
 
 let make_config ~group ~email_domains ~callback_url config oauth2_config =
   let {

@@ -309,12 +309,12 @@ test("the Home card names security scans and cost estimates only when the server
   const adds = (features: Parameters<typeof SETUP_COPY.homeCards.state.body>[0]) =>
     SETUP_COPY.homeCards.state.body(features).match(/adds (.*) for every resource/)?.[1];
   assert.equal(
-    adds({ security: true, costs: true }),
+    adds({ security: true, costs: true, registry: false }),
     "inventory, search, queries, security scans, and cost estimates",
   );
-  assert.equal(adds({ security: false, costs: true }), "inventory, search, queries, and cost estimates");
-  assert.equal(adds({ security: true, costs: false }), "inventory, search, queries, and security scans");
-  assert.equal(adds({ security: false, costs: false }), "inventory, search, and queries");
+  assert.equal(adds({ security: false, costs: true, registry: false }), "inventory, search, queries, and cost estimates");
+  assert.equal(adds({ security: true, costs: false, registry: false }), "inventory, search, queries, and security scans");
+  assert.equal(adds({ security: false, costs: false, registry: false }), "inventory, search, and queries");
   assert.equal(adds(null), "inventory, search, and queries");
 });
 

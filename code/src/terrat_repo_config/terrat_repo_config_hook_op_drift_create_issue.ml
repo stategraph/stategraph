@@ -30,6 +30,7 @@ end
 
 type t = {
   group_by : Group_by.t; [@default `All]
+  ignore_output_only_plans : bool; [@default false]
   type_ : Type.t option; [@key "type"] [@default None]
 }
 [@@deriving yojson { strict = true; meta = true }, make, show, eq]

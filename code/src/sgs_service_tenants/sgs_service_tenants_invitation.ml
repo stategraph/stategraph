@@ -10,15 +10,8 @@
    the hash input, so renaming it is a hard break rather than a silent one, and it makes the secret
    greppable for secret scanners. *)
 let token_prefix = "sgi_"
-
-let mint_token () =
-  token_prefix
-  ^ Base64.encode_string
-      ~alphabet:Base64.uri_safe_alphabet
-      ~pad:false
-      (Mirage_crypto_rng.generate 32)
-
-let hash_token token = Digestif.SHA256.(to_raw_string (digest_string token))
+let mint_token () = Sgs_secret_token.mint ~prefix:token_prefix
+let hash_token = Sgs_secret_token.hash
 
 module Role = struct
   type t =

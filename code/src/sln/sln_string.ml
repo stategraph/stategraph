@@ -6,6 +6,10 @@ let is_digit = function
   | '0' .. '9' -> true
   | _ -> false
 
+let is_alphanum = function
+  | '0' .. '9' | 'a' .. 'z' | 'A' .. 'Z' -> true
+  | _ -> false
+
 let is_non_empty s = not (CCString.is_empty s)
 
 let take_words ~max_nb_words s =

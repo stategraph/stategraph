@@ -20,6 +20,7 @@ type provision_err =
   | `Uninstalled_err
     (** the group's installation is uninstalled and linked to this tenant: restore brings it back *)
   | `Tenant_not_found_err  (** the tenant vanished between the capability check and the link *)
+  | `Installation_in_use_err  (** a module of the module registry names the installation *)
   | `Provisioned_row_missing_err
     (** the read-back after the insert or the claim's update returned no row, so the remote side is
         not the schema this module assumes (the map trigger did not fire, say); the transaction is

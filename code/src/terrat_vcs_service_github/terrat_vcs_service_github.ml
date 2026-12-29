@@ -126,6 +126,8 @@ struct
         Brtl_rtng.Route.(
           work_manifest github_v1 / "plans" /? Query.string "path" /? Query.string "workspace")
 
+      let github_login () = Brtl_rtng.Route.(github_v1 () / "login")
+
       let github_callback () =
         Brtl_rtng.Route.(
           github_v1 ()
@@ -308,6 +310,7 @@ struct
             );
             (* Github *)
             (`POST, Rt.github_events () --> Events.post config storage exec);
+            (`GET, Rt.github_login () --> Terrat_vcs_service_github_ep_login.get config);
             ( `GET,
               Rt.github_callback () --> Terrat_vcs_service_github_ep_callback.get config storage );
             ( `GET,

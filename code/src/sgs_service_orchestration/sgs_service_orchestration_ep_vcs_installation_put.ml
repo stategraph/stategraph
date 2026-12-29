@@ -55,6 +55,9 @@ let run _config storage tenant provider installation_core_id =
                     (Sgs_tenant.id tenant));
               Abb.Future.return
                 (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx)
+          | Ok `In_use ->
+              Abb.Future.return
+                (Sgs_service_orchestration_common.respond_installation_in_use ~src ctx)
           | Error `Invalid_provider_err ->
               Abb.Future.return
                 (Sgs_service_orchestration_common.respond_invalid_provider ~src ~provider ctx)

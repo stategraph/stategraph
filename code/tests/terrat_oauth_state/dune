@@ -1,0 +1,22 @@
+(tests
+ (names test test_callback)
+ (libraries
+  abb
+  abbs
+  brtl
+  cohttp
+  containers
+  mirage-crypto-pk
+  mirage-crypto-rng.unix
+  oth
+  oth_abb
+  sln
+  terrat_config
+  terrat_oauth_state
+  terrat_storage
+  terrat_vcs_service_github
+  terrat_vcs_service_gitlab
+  uri
+  x509)
+ (preprocess
+  (pps ppx_deriving.show)))

@@ -88,6 +88,7 @@ On GitLab, the hook needs an access token in the `TERRATEAM_DRIFT_ACCESS_TOKEN` 
 | Key | Type | Description |
 | --- | --- | --- |
 | `group_by` | string | `all` creates one issue that lists every directory and workspace with drift. `dirspace` creates one issue per directory and workspace. Default is `all`. |
+| `ignore_output_only_plans` | boolean | `true` leaves out a plan that changes only output values, unless the plan reports objects that changed outside of Terraform. Default is `false`. |
 
 ### `oidc`
 

@@ -29,12 +29,18 @@ module Unlink_vcs_installation = struct
 
     module Not_found = struct end
 
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `No_content
       | `Bad_request of Bad_request.t
       | `Unauthorized
       | `Forbidden of Forbidden.t
       | `Not_found
+      | `Conflict of Conflict.t
       ]
     [@@deriving show, eq]
 
@@ -45,6 +51,7 @@ module Unlink_vcs_installation = struct
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
         ("404", fun _ -> Ok `Not_found);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
       ]
   end
 
@@ -101,12 +108,18 @@ module Link_vcs_installation = struct
 
     module Not_found = struct end
 
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `OK of OK.t
       | `Bad_request of Bad_request.t
       | `Unauthorized
       | `Forbidden of Forbidden.t
       | `Not_found
+      | `Conflict of Conflict.t
       ]
     [@@deriving show, eq]
 
@@ -117,6 +130,7 @@ module Link_vcs_installation = struct
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
         ("404", fun _ -> Ok `Not_found);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
       ]
   end
 
@@ -1399,6 +1413,746 @@ module Reopen = struct
       ~url
       ~responses:Responses.t
       `Post
+end
+
+module Delete_registry_token = struct
+  module Parameters = struct
+    type t = {
+      tenant_id : string;
+      token_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "tokens" /% Path.uuid
+
+  module Responses = struct
+    module No_content = struct end
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    type t =
+      [ `No_content
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("204", fun _ -> Ok `No_content);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/tokens/{token_id}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String)); ("token_id", Var (params.token_id, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Delete
+end
+
+module Create_registry_token = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  module Request_body = struct
+    type t = Sgs_api_components.Registry_token_create_request.t
+    [@@deriving yojson { strict = false; meta = true }, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "tokens"
+
+  module Responses = struct
+    module Created = struct
+      type t = Sgs_api_components.Registry_token_created.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Bad_request = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `Created of Created.t
+      | `Bad_request of Bad_request.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
+        ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/tokens"
+
+  let make ~body =
+   fun params ->
+    Openapi.Request.make
+      ~body:(Request_body.to_yojson body)
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Post
+end
+
+module List_registry_tokens = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "tokens"
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_token_list_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/tokens"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
+end
+
+module Delete_registry_namespace = struct
+  module Parameters = struct
+    type t = {
+      namespace : string;
+      tenant_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "namespaces" /% Path.string
+
+  module Responses = struct
+    module No_content = struct end
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `No_content
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      | `Conflict of Conflict.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("204", fun _ -> Ok `No_content);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/namespaces/{namespace}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String));
+           ("namespace", Var (params.namespace, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Delete
+end
+
+module Create_registry_namespace = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  module Request_body = struct
+    type t = Sgs_api_components.Registry_namespace_create_request.t
+    [@@deriving yojson { strict = false; meta = true }, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "namespaces"
+
+  module Responses = struct
+    module Created = struct
+      type t = Sgs_api_components.Registry_namespace.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Bad_request = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `Created of Created.t
+      | `Bad_request of Bad_request.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Conflict of Conflict.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
+        ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/namespaces"
+
+  let make ~body =
+   fun params ->
+    Openapi.Request.make
+      ~body:(Request_body.to_yojson body)
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Post
+end
+
+module List_registry_namespaces = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "namespaces"
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_namespace_list_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/namespaces"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
+end
+
+module Sync_registry_module = struct
+  module Parameters = struct
+    type t = {
+      module_id : string;
+      tenant_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules" /% Path.uuid / "sync"
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_module.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/sync"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String));
+           ("module_id", Var (params.module_id, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Post
+end
+
+module List_registry_module_releases = struct
+  module Parameters = struct
+    type t = {
+      module_id : string;
+      tenant_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules" /% Path.uuid / "releases"
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_module_release_list_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/releases"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String));
+           ("module_id", Var (params.module_id, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
+end
+
+module Delete_registry_module = struct
+  module Parameters = struct
+    type t = {
+      module_id : string;
+      tenant_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules" /% Path.uuid
+
+  module Responses = struct
+    module No_content = struct end
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    type t =
+      [ `No_content
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("204", fun _ -> Ok `No_content);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String));
+           ("module_id", Var (params.module_id, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Delete
+end
+
+module Get_registry_module = struct
+  module Parameters = struct
+    type t = {
+      module_id : string;
+      tenant_id : string;
+    }
+    [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules" /% Path.uuid
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_module.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Not_found = struct end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Not_found
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("404", fun _ -> Ok `Not_found);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [
+           ("tenant_id", Var (params.tenant_id, String));
+           ("module_id", Var (params.module_id, String));
+         ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
+end
+
+module Create_registry_module = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  module Request_body = struct
+    type t = Sgs_api_components.Registry_module_create_request.t
+    [@@deriving yojson { strict = false; meta = true }, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules"
+
+  module Responses = struct
+    module Created = struct
+      type t = Sgs_api_components.Registry_module.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Bad_request = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Conflict = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `Created of Created.t
+      | `Bad_request of Bad_request.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      | `Conflict of Conflict.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("201", Openapi.of_json_body (fun v -> `Created v) Created.of_yojson);
+        ("400", Openapi.of_json_body (fun v -> `Bad_request v) Bad_request.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+        ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules"
+
+  let make ~body =
+   fun params ->
+    Openapi.Request.make
+      ~body:(Request_body.to_yojson body)
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Post
+end
+
+module List_registry_modules = struct
+  module Parameters = struct
+    type t = { tenant_id : string } [@@deriving make, show, eq]
+  end
+
+  let route () =
+    let open Brtl_rtng.Route in
+    rel / "api" / "v1" / "tenants" /% Path.uuid / "registry" / "modules"
+
+  module Responses = struct
+    module OK = struct
+      type t = Sgs_api_components.Registry_module_list_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    module Unauthorized = struct end
+
+    module Forbidden = struct
+      type t = Sgs_capability_denied_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
+    type t =
+      [ `OK of OK.t
+      | `Unauthorized
+      | `Forbidden of Forbidden.t
+      ]
+    [@@deriving show, eq]
+
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
+        ("401", fun _ -> Ok `Unauthorized);
+        ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
+      ]
+  end
+
+  let url = "/api/v1/tenants/{tenant_id}/registry/modules"
+
+  let make params =
+    Openapi.Request.make
+      ~headers:[]
+      ~url_params:
+        (let open Openapi.Request.Var in
+         let open Parameters in
+         [ ("tenant_id", Var (params.tenant_id, String)) ])
+      ~query_params:[]
+      ~url
+      ~responses:Responses.t
+      `Get
 end
 
 module Set_member_role = struct

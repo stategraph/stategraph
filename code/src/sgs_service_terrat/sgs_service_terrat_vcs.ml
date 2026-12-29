@@ -62,12 +62,8 @@ struct
 
   let start mgr =
     let open Abbs_fc.Infix_result_monad in
-    Abbs_fc.Result.all4
-      (Sgs_svc_mngr.load ~name:Sgs_service_terrat_config.name Sgs_service_terrat_config.Ty mgr)
-      (Sgs_svc_mngr.load ~name:Sgs_service_terrat_exec.name Sgs_service_terrat_exec.Ty mgr)
-      (Sgs_svc_mngr.load ~name:Sgs_service_terrat_session.name Sgs_service_terrat_session.Ty mgr)
-      (Sgs_svc_mngr.load ~name:Stategraph_service.name Stategraph_service.Ty mgr)
-    >>= fun (config, exec, session, stategraph) ->
+    Sgs_svc_mngr.load ~name:Sgs_service_terrat_config.name Sgs_service_terrat_config.Ty mgr
+    >>= fun config ->
     let storage = Sgs_service_terrat_config.storage config
     and config = Sgs_service_terrat_config.config config in
     match Select.vcs_config config with
@@ -75,6 +71,14 @@ struct
         Logs.info (fun m -> m "%s is not configured: it serves no routes" name);
         Abbs_fc.return_ok None
     | Some vcs_config ->
+        Abbs_fc.Result.all3
+          (Sgs_svc_mngr.load ~name:Sgs_service_terrat_exec.name Sgs_service_terrat_exec.Ty mgr)
+          (Sgs_svc_mngr.load
+             ~name:Sgs_service_terrat_session.name
+             Sgs_service_terrat_session.Ty
+             mgr)
+          (Sgs_svc_mngr.load ~name:Stategraph_service.name Stategraph_service.Ty mgr)
+        >>= fun (exec, session, stategraph) ->
         let module Stategraph = (val stategraph : Terrat_stategraph.S) in
         let module Vcs = Vcs (Stategraph) in
         Abbs_fc.Result.map_err

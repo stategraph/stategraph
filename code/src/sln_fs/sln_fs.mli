@@ -54,6 +54,18 @@ val relpath : from:string -> to_:string -> string
 val classify_path :
   scope:string option -> string -> [ `In_scope of string | `In_tree of string | `Outside ]
 
+(** [under ~root path] is the path of [path] inside the folder [root], after both resolve with
+    [Unix.realpath]: [Some ""] when they are the same folder, and [None] when [path] is outside
+    [root] or when one of them does not resolve.
+
+    {v
+    
+      under ~root:"/tmp/pkg" "/tmp/pkg/modules/app" = Some "modules/app"
+      under ~root:"/tmp/pkg" "/tmp/pkg"             = Some ""
+      under ~root:"/tmp/pkg" "/tmp/other"           = None
+    v} *)
+val under : root:string -> string -> string option
+
 (** [mkdir_p path] creates [path] and every missing ancestor, stopping at [/], [.], the empty
     string, or a directory that already exists. An already-existing directory is not an error, so
     concurrent callers building overlapping trees (parallel tests laying down fixture directories,

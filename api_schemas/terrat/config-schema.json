@@ -880,6 +880,10 @@
           ],
           "type": "string"
         },
+        "ignore_output_only_plans": {
+          "default": false,
+          "type": "boolean"
+        },
         "type": {
           "const": "drift_create_issue",
           "type": "string"
