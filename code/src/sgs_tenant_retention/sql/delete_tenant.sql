@@ -11,6 +11,8 @@
 --
 -- Each delete takes its ids as an array, `= any(array(select ...))`, so that the planner looks
 -- them up in the index of the table.
+--
+-- jsonb_build_object takes at most 100 arguments, so the counts are the union of two objects.
 with
 tenant_states as (
     select id from states where tenant_id = any($tenant_ids)
@@ -264,6 +266,17 @@ delete_tenant_invitations as (
 delete_tenant_users as (
     delete from tenant_users where tenant_id = any($tenant_ids) returning 1
 ),
+delete_registry_module_versions as (
+    delete from registry_module_versions
+    where module_id = any(array(select m.id from registry_modules as m where m.tenant_id = any($tenant_ids)))
+    returning 1
+),
+delete_registry_modules as (
+    delete from registry_modules where tenant_id = any($tenant_ids) returning 1
+),
+delete_registry_namespaces as (
+    delete from registry_namespaces where tenant_id = any($tenant_ids) returning 1
+),
 delete_tenant_vcs_installations as (
     delete from tenant_vcs_installations where tenant_id = any($tenant_ids) returning 1
 ),
@@ -330,4 +343,8 @@ select jsonb_build_object(
     'state_freezes', (select count(*) from delete_state_freezes),
     'states', (select count(*) from delete_states),
     'tenants', (select count(*) from delete_tenant)
+) || jsonb_build_object(
+    'registry_module_versions', (select count(*) from delete_registry_module_versions),
+    'registry_modules', (select count(*) from delete_registry_modules),
+    'registry_namespaces', (select count(*) from delete_registry_namespaces)
 )

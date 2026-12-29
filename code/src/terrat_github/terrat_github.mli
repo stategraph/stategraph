@@ -143,6 +143,7 @@ type get_tree_err =
 type get_team_membership_in_org_err = Githubc2_abb.call_err [@@deriving show]
 type get_repo_collaborator_permission_err = Githubc2_abb.call_err [@@deriving show]
 type get_org_membership_err = Githubc2_abb.call_err [@@deriving show]
+type list_tags_err = Githubc2_abb.call_err [@@deriving show]
 
 module Commit_status : sig
   type create_err = Githubc2_abb.call_err [@@deriving show]
@@ -385,6 +386,13 @@ val list_workflows :
   repo:string ->
   Githubc2_abb.t ->
   ((int * string * string) list, [> get_installation_access_token_err ]) result Abb.Future.t
+
+(** Every tag of the repository [owner/repo], over all pages, in the order GitHub lists them. *)
+val list_tags :
+  owner:string ->
+  repo:string ->
+  Githubc2_abb.t ->
+  (Githubc2_components.Tag.t list, [> list_tags_err ]) result Abb.Future.t
 
 val publish_comment :
   owner:string ->

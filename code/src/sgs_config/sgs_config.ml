@@ -96,6 +96,7 @@ type t = {
   cost_enabled : bool;
   security_enabled : bool;
   dedicated_enabled : bool;
+  registry_enabled : bool;
   (* STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the services of the orchestration
      engine (the nginx routes read the same variable). *)
   orchestration_enabled : bool;
@@ -448,10 +449,11 @@ let create ?(github_app_managed = false) () =
   >>= fun ui_base ->
   env_str "DB_HOST"
   >>= fun db_host ->
-  (match Sys.getenv_opt "DB_PORT" with
-    | None -> Ok None
-    | Some port ->
-        CCResult.map CCOption.return (of_opt (`Key_error "DB_PORT") (CCInt.of_string port)))
+  CCOption.map_or
+    ~default:(Ok None)
+    (fun port ->
+      CCResult.map CCOption.return (of_opt (`Key_error "DB_PORT") (CCInt.of_string port)))
+    (Sys.getenv_opt "DB_PORT")
   >>= fun db_port ->
   let db_idle_tx_timeout = CCOption.get_or ~default:"180s" (Sys.getenv_opt "DB_IDLE_TX_TIMEOUT") in
   let dwf_idle_tx_timeout =
@@ -529,13 +531,15 @@ let create ?(github_app_managed = false) () =
   in
   let env_str_default key ~default = CCOption.get_or ~default (env_str_opt key) in
   let env_int_default key default =
-    match env_str_opt key with
-    | None -> default
-    | Some v -> CCOption.get_or ~default (CCInt.of_string v)
+    CCOption.map_or
+      ~default
+      (fun v -> CCOption.get_or ~default (CCInt.of_string v))
+      (env_str_opt key)
   in
   let cost_enabled = env_bool "STATEGRAPH_COST_ENABLED" in
   let security_enabled = env_bool "STATEGRAPH_SECURITY" in
   let dedicated_enabled = env_bool "STATEGRAPH_DEDICATED_ENABLED" in
+  let registry_enabled = env_bool "STATEGRAPH_REGISTRY_ENABLED" in
   let terrat_session_cookie_name =
     env_str_default "TERRAT_SESSION_COOKIE_NAME" ~default:"session"
   in
@@ -634,6 +638,7 @@ let create ?(github_app_managed = false) () =
       cost_enabled;
       security_enabled;
       dedicated_enabled;
+      registry_enabled;
       orchestration_enabled;
       merge_size_limit_mb;
       merge_fdw_host;
@@ -697,6 +702,7 @@ let port t = t.port
 let cost_enabled t = t.cost_enabled
 let security_enabled t = t.security_enabled
 let dedicated_enabled t = t.dedicated_enabled
+let registry_enabled t = t.registry_enabled
 let orchestration_enabled t = t.orchestration_enabled
 let merge_size_limit_mb t = t.merge_size_limit_mb
 let merge_fdw_host t = t.merge_fdw_host
@@ -753,6 +759,11 @@ let license_key t = t.license_key
 let statement_timeout t = t.statement_timeout
 let ui_base t = t.ui_base
 let oauth_redirect_base t = t.oauth_redirect_base
+
+let authority_of_url ?(default_host = "") url =
+  let uri = Uri.of_string url in
+  let host = Uri.host_with_default ~default:default_host uri in
+  CCOption.map_or ~default:host (Printf.sprintf "%s:%d" host) (Uri.port uri)
 
 (* The base of a callback URL handed to a forge. STATEGRAPH_OAUTH_REDIRECT_BASE
    exists for a dev box whose console and server are on different ports, and it

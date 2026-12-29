@@ -24,6 +24,7 @@
   terrat_job_context_param
   terrat_job_type
   terrat_metrics
+  terrat_oauth_state
   terrat_output_baseline
   terrat_plan_diff
   terrat_installation_retention

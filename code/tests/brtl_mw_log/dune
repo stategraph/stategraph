@@ -1,0 +1,13 @@
+(test
+ (name test)
+ (libraries
+  abb
+  brtl
+  brtl_mw_log
+  brtl_mw_session
+  cohttp
+  containers
+  logs
+  oth
+  oth_abb
+  uri))

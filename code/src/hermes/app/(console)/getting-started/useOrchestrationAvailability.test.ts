@@ -8,6 +8,7 @@ function capabilities(orchestration: boolean): Capabilities {
     dedicated: { enabled: false },
     github_app: { configured: false, creatable: false, ready: false },
     orchestration: { enabled: orchestration },
+    registry: { enabled: false },
     security: { enabled: false },
   };
 }

@@ -125,6 +125,19 @@ module Sql = struct
       /% Var.uuid "installation_core_id")
 end
 
+(* The foreign key that a module of the module registry has on its installation. *)
+let is_used_by_registry = function
+  | {
+      Pgsql_io.constraint_name = Some "registry_modules_installation_fkey";
+      code = _;
+      message = _;
+      detail = _;
+      table_name = _;
+      schema_name = _;
+      column_name = _;
+    } -> true
+  | _ -> false
+
 let row tenant_id provider installation_core_id created_at updated_at =
   { tenant_id; provider; installation_core_id; created_at; updated_at }
 
@@ -176,10 +189,11 @@ let upsert ~tenant_id ~provider ~installation_core_id db =
   | Ok (_ :: _ :: _) ->
       (* The upsert targets a single primary key. *)
       assert false
+  | Error (`Foreign_key_err err) when is_used_by_registry err -> Abbs_fc.return_ok `In_use
   | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
 
 let delete ~tenant_id ~provider ~installation_core_id db =
-  let open Abbs_fc.Infix_result_monad in
+  let open Abb.Future.Infix_monad in
   Pgsql_io.Prepared_stmt.fetch
     db
     (Sql.delete ())
@@ -187,9 +201,11 @@ let delete ~tenant_id ~provider ~installation_core_id db =
     tenant_id
     provider
     installation_core_id
-  >>| function
-  | _ :: _ -> `Deleted
-  | [] -> `Not_found
+  >>= function
+  | Ok (_ :: _) -> Abbs_fc.return_ok `Deleted
+  | Ok [] -> Abbs_fc.return_ok `Not_found
+  | Error (`Foreign_key_err err) when is_used_by_registry err -> Abbs_fc.return_ok `In_use
+  | Error (#Pgsql_io.err as err) -> Abbs_fc.return_err err
 
 let to_api t =
   {

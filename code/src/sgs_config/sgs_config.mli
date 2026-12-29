@@ -79,6 +79,10 @@ val security_enabled : t -> bool
 *)
 val dedicated_enabled : t -> bool
 
+(** STATEGRAPH_REGISTRY_ENABLED: on/off switch for the module registry: /.well-known/terraform.json
+    and the module registry protocol under /api/v1/registry/modules/. Defaults to off. *)
+val registry_enabled : t -> bool
+
 (** STATEGRAPH_ORCHESTRATION_ENABLED: master on/off switch for the services of the orchestration
     engine (RFD 3223, "The orchestration switch"). [false] or [0] turns them off; unset or any other
     value leaves them on. The orchestration tables exist either way. nginx applies the same rule to
@@ -336,6 +340,13 @@ val license_key : t -> string option
 val statement_timeout : t -> string
 val ui_base : t -> string
 val oauth_redirect_base : t -> string
+
+(** [authority_of_url ?default_host url] is the host of [url], with [:port] when [url] names a port:
+    [authority_of_url "https://app.example.com:8443/ui" = "app.example.com:8443"] and
+    [authority_of_url "https://app.example.com/ui" = "app.example.com"]. A [url] without a host
+    gives [default_host], [""] by default. *)
+val authority_of_url : ?default_host:string -> string -> string
+
 val oauth_redirect_base_explicit : t -> bool
 
 (** The base of a callback URL registered with a forge: {!oauth_redirect_base} when it was set, else

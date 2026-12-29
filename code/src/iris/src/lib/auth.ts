@@ -288,7 +288,7 @@ export async function logout(): Promise<void> {
   }
 }
 
-export function initializeGitHubLogin(web_base_url: string, clientId: string): void {
+export function initializeGitHubLogin(): void {
   
   // Don't overwrite existing stored URL if we're on the login page
   // (the intended URL was already stored when redirecting to login)
@@ -298,9 +298,8 @@ export function initializeGitHubLogin(web_base_url: string, clientId: string): v
   } else {
   }
   
-  // Redirect directly to GitHub OAuth
-  const githubOAuthUrl = `${web_base_url}/login/oauth/authorize?client_id=${clientId}`;
-  window.location.href = githubOAuthUrl;
+  // The server redirects to GitHub with a state that it checks in the callback
+  window.location.href = '/api/github/v1/login';
 }
 
 export async function handleAuthCallback(): Promise<void> {

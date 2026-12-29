@@ -32,6 +32,14 @@ let respond_invalid_provider ?(src = src) ~provider ctx =
     ~data:"provider must be github or gitlab"
     ctx
 
+let respond_installation_in_use ?(src = src) ctx =
+  Logs.warn ~src (fun m -> m "%s : VCS_INSTALLATION_IN_USE" (Brtl_ctx.token ctx));
+  Sgs_eplib.respond_error
+    ~status:`Conflict
+    ~id:"VCS_INSTALLATION_IN_USE"
+    ~data:"modules of the module registry use this installation; delete them first"
+    ctx
+
 let respond_installation ctx installation =
   Brtl_ctx.set_response
     (Brtl_rspnc.create

@@ -246,6 +246,13 @@ let get config storage code installation_id_opt state setup_action =
       match (state, code) with
       | Some "stategraph", _ ->
           stategraph_install_return config installation_id_opt setup_action ctx
-      | _, Some code -> login config storage code installation_id_opt ctx
+      | _, Some code ->
+          Terrat_oauth_state.callback
+            ?installation_id:installation_id_opt
+            ~authorize_uri:(fun ~state ->
+              Terrat_vcs_service_github_ep_login.authorize_uri ~state config)
+            ~login:(login config storage code)
+            state
+            ctx
       | _, None ->
           Abb.Future.return (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx))

@@ -206,6 +206,20 @@ hooks:
 
 Use `dirspace` when different teams own the dirspaces, or when each dirspace needs its own triage, assignee, and closure. Each issue has the title `Terrateam: Drift Detected - <dir> (<workspace>)`, and Orchestration deduplicates each issue on its own. A new drift run does not open an issue again when its plan output did not change.
 
+#### Output-Only Plans
+
+A plan that changes only output values changes no infrastructure, but it counts as a change and opens an issue. To leave these plans out of drift issues, set `ignore_output_only_plans: true`:
+
+```yaml
+hooks:
+  plan:
+    post:
+      - type: drift_create_issue
+        ignore_output_only_plans: true
+```
+
+A plan that also reports `Objects have changed outside of Terraform` (or OpenTofu) still opens an issue, because something other than your code changed the infrastructure.
+
 ### Slack
 
 On GitHub, send Slack notifications with the official [GitHub Integration for Slack](https://github.com/integrations/slack):

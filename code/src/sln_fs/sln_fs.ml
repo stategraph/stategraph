@@ -43,6 +43,14 @@ let relpath ~from ~to_ =
   | [] -> "."
   | _ -> CCString.concat "/" segments
 
+let under ~root path =
+  let realpath p = try Some (Unix.realpath p) with Unix.Unix_error _ -> None in
+  match (realpath root, realpath path) with
+  | Some root, Some path when CCString.equal root path -> Some ""
+  | Some root, Some path when CCString.prefix ~pre:(root ^ "/") path ->
+      Some (CCString.drop (CCString.length root + 1) path)
+  | Some _, Some _ | Some _, None | None, _ -> None
+
 let classify_path ~scope filepath =
   let normalized = normalize_path filepath in
   let scope_rel =

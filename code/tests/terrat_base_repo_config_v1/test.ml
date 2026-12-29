@@ -137,6 +137,43 @@ let test_lock_policy_to_version_1_round_trip =
       | `None -> ()
       | _ -> failwith "Round-trip to Version_1 did not preserve lock_policy")
 
+let test_drift_create_issue_ignore_output_only_plans_round_trip =
+  Oth.test
+    ~name:"hooks: drift_create_issue ignore_output_only_plans round-trips through Version_1"
+    (fun _ ->
+      let round_tripped fields =
+        let cfg =
+          config_of_json
+            (`Assoc
+               [
+                 ( "hooks",
+                   `Assoc
+                     [
+                       ( "plan",
+                         `Assoc
+                           [
+                             ( "post",
+                               `List [ `Assoc (("type", `String "drift_create_issue") :: fields) ]
+                             );
+                           ] );
+                     ] );
+               ])
+        in
+        Repo.Version_1.to_yojson (V1.to_version_1 cfg)
+        |> Yojson.Safe.Util.member "hooks"
+        |> Yojson.Safe.Util.member "plan"
+        |> Yojson.Safe.Util.member "post"
+        |> Yojson.Safe.Util.to_list
+        |> CCList.map (Yojson.Safe.Util.member "ignore_output_only_plans")
+      in
+      let assert_ops expected actual =
+        Oth.Assert.Eq.string
+          ~expected:(Yojson.Safe.to_string (`List expected))
+          ~actual:(Yojson.Safe.to_string (`List actual))
+      in
+      assert_ops [ `Bool true ] (round_tripped [ ("ignore_output_only_plans", `Bool true) ]);
+      assert_ops [ `Null ] (round_tripped []))
+
 let storage_none_json = `Assoc [ ("plans", `Assoc [ ("method", `String "none") ]) ]
 
 let storage_none_unsafe_json =
@@ -2459,6 +2496,7 @@ let test =
       test_parameters_rule_alias_name_is_case_sensitive;
       test_parameters_rule_shadow_wins_over_bad_params;
       test_parameters_rule_first_failing_alias_wins;
+      test_drift_create_issue_ignore_output_only_plans_round_trip;
     ]
 
 let () =

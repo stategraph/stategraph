@@ -16,6 +16,23 @@ if [ -z "$STATEGRAPH_CLIENT_MAX_BODY_SIZE" ]; then
     export STATEGRAPH_CLIENT_MAX_BODY_SIZE="512m"
 fi
 
+# Requests per second of one client address, and the number of requests that it
+# can send above that rate before nginx refuses one.
+export STATEGRAPH_RATE_LIMIT="${STATEGRAPH_RATE_LIMIT:-200}"
+export STATEGRAPH_RATE_LIMIT_BURST="${STATEGRAPH_RATE_LIMIT_BURST:-1000}"
+export STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT="${STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT:-10}"
+export STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT_BURST="${STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT_BURST:-50}"
+
+# The logs of a server block. A request that a limit refuses gets a line on
+# stderr, also when the access log is off: `access_log off` would turn off both,
+# so it is not rendered.
+STATEGRAPH_ACCESS_LOGS="access_log /dev/stderr rate_limited if=\$stategraph_rate_limited;"
+if [ "$STATEGRAPH_ACCESS_LOG" != "off" ]; then
+    STATEGRAPH_ACCESS_LOGS="$STATEGRAPH_ACCESS_LOGS
+        access_log ${STATEGRAPH_ACCESS_LOG};"
+fi
+export STATEGRAPH_ACCESS_LOGS
+
 # The console creates a GitHub App by posting a form to GitHub's own domain, so
 # form-action must name it. GITHUB_WEB_BASE_URL is the same variable the server
 # and the engine read, so GitHub Enterprise is covered by setting it once.
@@ -93,7 +110,6 @@ terrat_location() {
 
         location $1 {
             limit_conn stategraph_app 3000;
-            limit_req zone=client_limit burst=5000;
 
             proxy_pass http://127.0.0.1:8180;
             proxy_set_header X-Forwarded-For \$remote_addr;
@@ -202,7 +218,7 @@ case "$STATEGRAPH_ORCHESTRATION_ON" in
         ${IPV6_LISTEN}
 
         server_name  ${iris_host};
-        access_log   ${STATEGRAPH_ACCESS_LOG};
+        ${STATEGRAPH_ACCESS_LOGS}
         server_tokens off;
 
         # Search engines must not index this host. location / and location /api
@@ -251,7 +267,6 @@ case "$STATEGRAPH_ORCHESTRATION_ON" in
 
         location /api {
             limit_conn stategraph_app 3000;
-            limit_req zone=client_limit burst=5000;
 
             # terrat's whoami and task, whose paths stategraph serves too
             # (code/src/sgs_service_terrat/sgs_service_terrat_ui.mli).
@@ -308,5 +323,5 @@ export STATEGRAPH_IRIS_SERVER
 export NGINX_WORKER_SHUTDOWN_TIMEOUT="${NGINX_WORKER_SHUTDOWN_TIMEOUT:-35}"
 
 mkdir -p /run/nginx
-envsubst '$NGINX_WORKER_SHUTDOWN_TIMEOUT $STATEGRAPH_UI_BASE $IPV6_LISTEN $STATEGRAPH_ACCESS_LOG $STATEGRAPH_CLIENT_MAX_BODY_SIZE $STATEGRAPH_GTM_SUB_FILTER $STATEGRAPH_BILLING_SUB_FILTER $STATEGRAPH_GITHUB_WEB_BASE $STATEGRAPH_SCANNER_PATHS $STATEGRAPH_TERRAT_ROUTES $STATEGRAPH_IRIS_SERVER' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+envsubst '$NGINX_WORKER_SHUTDOWN_TIMEOUT $STATEGRAPH_UI_BASE $IPV6_LISTEN $STATEGRAPH_ACCESS_LOGS $STATEGRAPH_CLIENT_MAX_BODY_SIZE $STATEGRAPH_RATE_LIMIT $STATEGRAPH_RATE_LIMIT_BURST $STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT $STATEGRAPH_UNAUTHENTICATED_RATE_LIMIT_BURST $STATEGRAPH_GTM_SUB_FILTER $STATEGRAPH_BILLING_SUB_FILTER $STATEGRAPH_GITHUB_WEB_BASE $STATEGRAPH_SCANNER_PATHS $STATEGRAPH_TERRAT_ROUTES $STATEGRAPH_IRIS_SERVER' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 exec /usr/sbin/nginx -c /etc/nginx/nginx.conf

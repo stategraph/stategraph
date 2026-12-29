@@ -1111,7 +1111,11 @@ module Hooks = struct
       [@@deriving show, yojson, eq]
     end
 
-    type t = { group_by : Group_by.t [@default `All] } [@@deriving make, show, yojson, eq]
+    type t = {
+      group_by : Group_by.t; [@default `All]
+      ignore_output_only_plans : bool; [@default false]
+    }
+    [@@deriving make, show, yojson, eq]
   end
 
   module Hook_op = struct
@@ -1971,13 +1975,15 @@ let of_version_1_hook_op =
   function
   | Op.Hook_op_drift_create_issue op ->
       let module D = Terrat_repo_config_hook_op_drift_create_issue in
-      let { D.group_by; type_ = _ } = op in
+      let { D.group_by; ignore_output_only_plans; type_ = _ } = op in
       let group_by =
         match group_by with
         | `All -> `All
         | `Dirspace -> `Dirspace
       in
-      Ok (Hooks.Hook_op.Drift_create_issue { Hooks.Drift_create_issue.group_by })
+      Ok
+        (Hooks.Hook_op.Drift_create_issue
+           { Hooks.Drift_create_issue.group_by; ignore_output_only_plans })
   | Op.Hook_op_env_exec op ->
       let module Op = Terrat_repo_config_hook_op_env_exec in
       let { Op.cmd; method_ = _; name; sensitive; trim_trailing_newlines; type_ = _ } = op in
@@ -3997,14 +4003,16 @@ let to_version_1_hooks_op_gates g =
 let to_version_1_hooks_hook_list =
   let module Op = Terrat_repo_config.Hook_op in
   CCList.map (function
-    | Hooks.Hook_op.Drift_create_issue { Hooks.Drift_create_issue.group_by } ->
+    | Hooks.Hook_op.Drift_create_issue
+        { Hooks.Drift_create_issue.group_by; ignore_output_only_plans } ->
         let module D = Terrat_repo_config.Hook_op_drift_create_issue in
         let group_by =
           match group_by with
           | `All -> `All
           | `Dirspace -> `Dirspace
         in
-        Op.Hook_op_drift_create_issue { D.group_by; type_ = Some `Drift_create_issue }
+        Op.Hook_op_drift_create_issue
+          { D.group_by; ignore_output_only_plans; type_ = Some `Drift_create_issue }
     | Hooks.Hook_op.Env (Workflow_step.Env.Exec env) ->
         Op.Hook_op_env_exec (to_version_1_hooks_op_env_exec env)
     | Hooks.Hook_op.Env (Workflow_step.Env.Source env) ->

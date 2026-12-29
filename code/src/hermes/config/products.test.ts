@@ -148,6 +148,7 @@ test("area child routes light exactly one child", () => {
     ["orchestration", "/stacks", "stacks"],
     ["orchestration", "/stacks/detail", "stacks"],
     ["orchestration", "/repositories", "repositories"],
+    ["orchestration", "/registry", "registry"],
     ["orchestration", "/workspaces/detail", "workspaces"],
     ["orchestration", "/drift", "drift"],
     ["orchestration", "/audit", "audit"],
@@ -301,10 +302,11 @@ test("routes outside the state areas, coming-soon screens and the routes a scree
   }
 });
 
-const ALL_ON = { security: true, costs: true };
-const SECURITY_OFF = { security: false, costs: true };
-const COSTS_OFF = { security: true, costs: false };
-const ALL_OFF = { security: false, costs: false };
+const ALL_ON = { security: true, costs: true, registry: true };
+const SECURITY_OFF = { security: false, costs: true, registry: true };
+const COSTS_OFF = { security: true, costs: false, registry: true };
+const REGISTRY_OFF = { security: true, costs: true, registry: false };
+const ALL_OFF = { security: false, costs: false, registry: false };
 
 test("the sidebar lists Security and Costs only when the server runs them", () => {
   const ids = (entries: NavEntry[]) => entries.map((e) => e.product.id);
@@ -372,6 +374,28 @@ test("routes outside Security and Costs are open whatever the server runs", () =
       assert.equal(serverFeatureGate(pathname, features), "open", pathname);
     }
   }
+});
+
+test("the Orchestration area lists the module registry only when the server runs it", () => {
+  const orchestrationChildren = (features: typeof ALL_ON | null) =>
+    navForFeatures(mainNav, features)
+      .find((e) => e.product.id === "orchestration")!
+      .children!.map((c) => c.product.id);
+  assert.ok(orchestrationChildren(ALL_ON).includes("registry"));
+  assert.ok(!orchestrationChildren(REGISTRY_OFF).includes("registry"));
+  assert.ok(!orchestrationChildren(null).includes("registry"));
+  assert.deepEqual(
+    orchestrationChildren(REGISTRY_OFF),
+    orchestrationChildren(ALL_ON).filter((id) => id !== "registry"),
+  );
+});
+
+test("the module registry route is off when the server does not run it", () => {
+  assert.equal(serverFeatureGate("/registry", REGISTRY_OFF), "off");
+  assert.equal(serverFeatureGate("/registry", null), "pending");
+  assert.equal(serverFeatureGate("/registry", ALL_ON), "open");
+  assert.equal(serverFeatureGate("/repositories", REGISTRY_OFF), "open");
+  assert.equal(serverFeatureGate("/orchestration", REGISTRY_OFF), "open");
 });
 
 test("every Security and Costs screen in the sidebar is covered by the gate", () => {

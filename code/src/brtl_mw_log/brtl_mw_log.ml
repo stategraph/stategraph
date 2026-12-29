@@ -68,7 +68,16 @@ let post_handler config ctx =
     | None -> 0.0
   in
   Logs.info (fun m ->
-      m "%s : %s : %s : %f : %s : %s" remote_addr token meth duration (Uri.to_string uri) status);
+      m
+        "%s : %s : %s : %f : %s : %s body=%d session=%s"
+        remote_addr
+        token
+        meth
+        duration
+        (Uri.to_string uri)
+        status
+        (CCString.length (Brtl_ctx.body ctx))
+        (if Brtl_mw_session.has_session ctx then "yes" else "no"));
   config.Config.metrics uri meth_raw duration;
   Abb.Future.return ctx
 

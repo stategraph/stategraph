@@ -1369,6 +1369,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/registry/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenants/list-registry-modules"];
+        put?: never;
+        post: operations["tenants/create-registry-module"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenants/get-registry-module"];
+        put?: never;
+        post?: never;
+        delete: operations["tenants/delete-registry-module"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenants/list-registry-module-releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/registry/modules/{module_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sync the releases of the module from the version tags of its repository now. The server also syncs every module about every ten minutes. */
+        post: operations["tenants/sync-registry-module"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/registry/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenants/list-registry-namespaces"];
+        put?: never;
+        post: operations["tenants/create-registry-namespace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/registry/namespaces/{namespace}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["tenants/delete-registry-namespace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/reopen": {
         parameters: {
             query?: never;
@@ -2351,6 +2448,7 @@ export interface components {
             /** @description URL that starts the Stategraph GitHub App installation flow: GITHUB_APP_URL, or the page of the App the console created. Absent when neither exists, in which case the console offers to create the App, or tells the operator to install it from GitHub by hand. */
             github_app_url?: string;
             orchestration: components["schemas"]["orchestration-availability"];
+            registry: components["schemas"]["registry-availability"];
             security: components["schemas"]["security-availability"];
         };
         "caps-default-request": {
@@ -2935,6 +3033,134 @@ export interface components {
         "preview-response": {
             task: components["schemas"]["task"];
             token: string;
+        };
+        /** @description Whether the server serves the module registry: STATEGRAPH_REGISTRY_ENABLED is "true" or "1". When it is on, the server answers /.well-known/terraform.json and the module registry protocol under /api/v1/registry/modules/. */
+        "registry-availability": {
+            enabled: boolean;
+        };
+        /** @description The service discovery document of the Terraform remote service discovery protocol, served at /.well-known/terraform.json when the module registry is on. */
+        "registry-discovery": {
+            /** @description The base URL of the module registry protocol, relative to the host. */
+            "modules.v1": string;
+        };
+        /** @description A module of the module registry: a repository of a VCS installation of the tenant, whose version tags are its releases. */
+        "registry-module": {
+            /**
+             * Format: date-time
+             * @description When the module was added.
+             */
+            created_at: string;
+            /** @description How a run clones the repository: https, with the credentials of the run for the VCS host, or ssh. */
+            git_scheme: string;
+            /**
+             * Format: uuid
+             * @description The id of the module.
+             */
+            id: string;
+            /** @description Why the last sync of the tags failed. Absent when it succeeded. */
+            last_sync_error?: string;
+            /**
+             * Format: date-time
+             * @description When the last sync of the tags of the repository ended. Absent before the first sync.
+             */
+            last_synced_at?: string;
+            /** @description The name of the module. */
+            name: string;
+            /** @description The namespace of the module. */
+            namespace: string;
+            /** @description The repository, as owner/name. */
+            repository: string;
+            /** @description The source address of the module for a module block: the host of the server, the namespace, the name and the system. */
+            source: string;
+            /** @description The folder of the module in the repository, or the empty string for its root. */
+            subdir: string;
+            /** @description The target system of the module, such as aws. */
+            system: string;
+            /** @description The prefix of the version tags of the module, such as vpc/ for the tags vpc/v1.2.0; the empty string for tags such as v1.2.0. */
+            tag_prefix: string;
+            /** @description The VCS provider of the repository: github. */
+            vcs_provider: string;
+        };
+        /** @description Add a module to the module registry: a repository of a GitHub installation of the tenant, in a namespace of the tenant. */
+        "registry-module-create-request": {
+            /** @description https or ssh. Defaults to https. */
+            git_scheme?: string;
+            /** @description The name of the module: letters, digits, dashes and underscores, at most 64 characters, starting and ending with a letter or a digit. It is stored in lower case. */
+            name: string;
+            /** @description A namespace that the tenant holds. */
+            namespace: string;
+            /** @description The repository, as owner/name, of a GitHub installation of the tenant. */
+            repository: string;
+            /** @description The folder of the module in the repository. Defaults to the root of the repository. */
+            subdir?: string;
+            /** @description The target system of the module: lower case letters and digits, at most 64 characters. */
+            system: string;
+            /** @description The prefix of the version tags of the module. Defaults to none. */
+            tag_prefix?: string;
+        };
+        /** @description The modules of the module registry of the tenant. */
+        "registry-module-list-response": {
+            modules: components["schemas"]["registry-module"][];
+        };
+        /** @description A release of a module: a version tag of its repository and the commit that the first sync saw it at. */
+        "registry-module-release": {
+            /** @description The commit of the release. It stays when the tag moves. */
+            commit_sha: string;
+            /**
+             * Format: date-time
+             * @description When a sync first saw the tag.
+             */
+            first_seen_at: string;
+            /** @description The tag of the release. */
+            tag: string;
+            /**
+             * Format: date-time
+             * @description When a sync no longer found the tag. Absent while the tag exists. The release stays.
+             */
+            tag_deleted_at?: string;
+            /**
+             * Format: date-time
+             * @description When a sync first saw the tag at another commit. Absent while the tag stays at its commit.
+             */
+            tag_moved_at?: string;
+            /** @description The version of the release. */
+            version: string;
+        };
+        /** @description The releases of one module. */
+        "registry-module-release-list-response": {
+            releases: components["schemas"]["registry-module-release"][];
+        };
+        /** @description One release of a module in the module registry protocol. */
+        "registry-module-version": {
+            /** @description The version of the release, without the tag prefix and the leading v of its tag. */
+            version: string;
+        };
+        /** @description The releases of one module in the module registry protocol. */
+        "registry-module-version-list": {
+            versions: components["schemas"]["registry-module-version"][];
+        };
+        /** @description The answer of the module registry protocol to a list of the versions of one module: one entry in modules, which lists every release of the module. */
+        "registry-module-versions": {
+            modules: components["schemas"]["registry-module-version-list"][];
+        };
+        /** @description A namespace of the module registry that the tenant holds. Every module in it belongs to the tenant. */
+        "registry-namespace": {
+            /**
+             * Format: date-time
+             * @description When the tenant claimed the namespace.
+             */
+            created_at: string;
+            /** @description The namespace, in lower case. */
+            namespace: string;
+        };
+        /** @description Claim a namespace of the module registry for the tenant. A namespace is unique on the server. */
+        "registry-namespace-create-request": {
+            /** @description The namespace: letters, digits, dashes and underscores, at most 64 characters, starting and ending with a letter or a digit. It is stored in lower case. */
+            namespace: string;
+        };
+        /** @description The namespaces of the module registry that the tenant holds. */
+        "registry-namespace-list-response": {
+            namespaces: components["schemas"]["registry-namespace"][];
         };
         "resources-summary": {
             [key: string]: {
@@ -8845,6 +9071,401 @@ export interface operations {
             };
         };
     };
+    "tenants/list-registry-modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-module-list-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+        };
+    };
+    "tenants/create-registry-module": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["registry-module-create-request"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-module"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
+    "tenants/get-registry-module": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-module"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "tenants/delete-registry-module": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "tenants/list-registry-module-releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-module-release-list-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "tenants/sync-registry-module": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module after the sync. last_sync_error says why a sync failed; the releases then stay as they were. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-module"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "tenants/list-registry-namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-namespace-list-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+        };
+    };
+    "tenants/create-registry-namespace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["registry-namespace-create-request"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["registry-namespace"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
+    "tenants/delete-registry-namespace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["response"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+        };
+    };
     "tenants/reopen": {
         parameters: {
             query?: never;
@@ -9762,6 +10383,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description VCS_INSTALLATION_IN_USE: modules of the module registry use the installation, so it stays with its tenant. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
         };
     };
     "tenants/unlink-vcs-installation": {
@@ -9810,6 +10440,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description VCS_INSTALLATION_IN_USE: modules of the module registry use the installation, so it stays linked. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
             };
         };
     };

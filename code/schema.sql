@@ -2662,6 +2662,61 @@ CREATE TABLE public.providers (
 
 
 --
+-- Name: registry_module_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.registry_module_versions (
+    module_id uuid NOT NULL,
+    version text NOT NULL,
+    tag text NOT NULL,
+    commit_sha text NOT NULL,
+    first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    tag_moved_at timestamp with time zone,
+    tag_deleted_at timestamp with time zone
+);
+
+
+--
+-- Name: registry_modules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.registry_modules (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    namespace text NOT NULL,
+    name text NOT NULL,
+    system text NOT NULL,
+    vcs_provider text NOT NULL,
+    installation_core_id uuid NOT NULL,
+    repo_id bigint NOT NULL,
+    repo_path text NOT NULL,
+    subdir text DEFAULT ''::text NOT NULL,
+    tag_prefix text DEFAULT ''::text NOT NULL,
+    git_scheme text DEFAULT 'https'::text NOT NULL,
+    last_synced_at timestamp with time zone,
+    last_sync_error text,
+    sync_claimed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT registry_modules_git_scheme_check CHECK ((git_scheme = ANY (ARRAY['https'::text, 'ssh'::text]))),
+    CONSTRAINT registry_modules_name_check CHECK ((name = lower(name))),
+    CONSTRAINT registry_modules_system_check CHECK ((system = lower(system))),
+    CONSTRAINT registry_modules_vcs_provider_check CHECK ((vcs_provider = ANY (ARRAY['github'::text, 'gitlab'::text])))
+);
+
+
+--
+-- Name: registry_namespaces; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.registry_namespaces (
+    namespace text NOT NULL,
+    tenant_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT registry_namespaces_namespace_check CHECK ((namespace = lower(namespace)))
+);
+
+
+--
 -- Name: resource_cloud_ids; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4245,6 +4300,46 @@ ALTER TABLE ONLY public.providers
 
 
 --
+-- Name: registry_module_versions registry_module_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_module_versions
+    ADD CONSTRAINT registry_module_versions_pkey PRIMARY KEY (module_id, version);
+
+
+--
+-- Name: registry_modules registry_modules_address_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_modules
+    ADD CONSTRAINT registry_modules_address_key UNIQUE (namespace, name, system);
+
+
+--
+-- Name: registry_modules registry_modules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_modules
+    ADD CONSTRAINT registry_modules_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: registry_namespaces registry_namespaces_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_namespaces
+    ADD CONSTRAINT registry_namespaces_pkey PRIMARY KEY (namespace);
+
+
+--
+-- Name: registry_namespaces registry_namespaces_tenant_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_namespaces
+    ADD CONSTRAINT registry_namespaces_tenant_key UNIQUE (namespace, tenant_id);
+
+
+--
 -- Name: resource_cloud_ids resource_cloud_ids_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4418,6 +4513,14 @@ ALTER TABLE ONLY public.tenant_users
 
 ALTER TABLE ONLY public.tenant_vcs_installations
     ADD CONSTRAINT tenant_vcs_installations_pkey PRIMARY KEY (provider, installation_core_id);
+
+
+--
+-- Name: tenant_vcs_installations tenant_vcs_installations_tenant_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tenant_vcs_installations
+    ADD CONSTRAINT tenant_vcs_installations_tenant_key UNIQUE (provider, installation_core_id, tenant_id);
 
 
 --
@@ -5247,6 +5350,27 @@ CREATE INDEX instances_state_id_fq_resource_address_idx ON public.instances USIN
 --
 
 CREATE INDEX outputs_state_id_module_idx ON public.outputs USING btree (state_id, module_) WHERE (module_ IS NOT NULL);
+
+
+--
+-- Name: registry_modules_installation_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX registry_modules_installation_idx ON public.registry_modules USING btree (vcs_provider, installation_core_id, tenant_id);
+
+
+--
+-- Name: registry_modules_tenant_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX registry_modules_tenant_id_idx ON public.registry_modules USING btree (tenant_id);
+
+
+--
+-- Name: registry_namespaces_tenant_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX registry_namespaces_tenant_id_idx ON public.registry_namespaces USING btree (tenant_id);
 
 
 --
@@ -6577,6 +6701,46 @@ ALTER TABLE ONLY public.outputs
 
 ALTER TABLE ONLY public.providers
     ADD CONSTRAINT providers_state_id_fkey FOREIGN KEY (state_id) REFERENCES public.states(id);
+
+
+--
+-- Name: registry_module_versions registry_module_versions_module_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_module_versions
+    ADD CONSTRAINT registry_module_versions_module_id_fkey FOREIGN KEY (module_id) REFERENCES public.registry_modules(id) ON DELETE CASCADE;
+
+
+--
+-- Name: registry_modules registry_modules_installation_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_modules
+    ADD CONSTRAINT registry_modules_installation_fkey FOREIGN KEY (vcs_provider, installation_core_id, tenant_id) REFERENCES public.tenant_vcs_installations(provider, installation_core_id, tenant_id);
+
+
+--
+-- Name: registry_modules registry_modules_namespace_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_modules
+    ADD CONSTRAINT registry_modules_namespace_fkey FOREIGN KEY (namespace, tenant_id) REFERENCES public.registry_namespaces(namespace, tenant_id);
+
+
+--
+-- Name: registry_modules registry_modules_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_modules
+    ADD CONSTRAINT registry_modules_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: registry_namespaces registry_namespaces_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registry_namespaces
+    ADD CONSTRAINT registry_namespaces_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
 
 --

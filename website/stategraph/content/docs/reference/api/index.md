@@ -219,7 +219,7 @@ The body of a `400` depends on the endpoint. Many endpoints return a structured 
 
 ## Rate limiting
 
-The API limits the request rate, to prevent abuse and keep usage fair. A request over the limit gets `429 Too Many Requests`. Retry it with exponential backoff.
+The API limits the request rate, to prevent abuse and keep usage fair. A request over the limit gets `429 Too Many Requests`. Retry it with exponential backoff. On a self-hosted server, [environment variables](/docs/admin/operations/environment-variables#rate-limits) set the limits.
 
 ## Endpoint pages
 
