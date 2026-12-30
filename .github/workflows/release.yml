@@ -98,7 +98,7 @@ jobs:
     permissions:
       contents: write
       packages: write
-      # depot/build-push-action authenticates to Depot over OIDC
+      # Depot and scripts/check_release_scan identify the run by its OIDC token
       id-token: write
 
     steps:
@@ -185,6 +185,22 @@ jobs:
           docker pull -q "$IMAGE"
           docker run --rm --entrypoint /usr/local/bin/stategraph-server "$IMAGE" version
 
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.70.0
+
+      # create-multi-arch-manifest makes the release tags, and needs this job. A
+      # fixable HIGH or CRITICAL finding with no risk acceptance fails the job,
+      # and so does a failed scan. The log is public, so it gets the number of
+      # findings only.
+      - name: Scan before the release
+        run: |
+          set -euo pipefail
+          trivy image --quiet --scanners vuln --platform "linux/${MATRIX_ARCH}" \
+            --format json --output "${RUNNER_TEMP}/scan.json" "$IMAGE"
+          ./scripts/check_release_scan "${IMAGE%%:*}:latest=${RUNNER_TEMP}/scan.json"
+
   # The FIPS image is built from docker/terrat/Dockerfile.fips, which carries no
   # prebuilt base image, so this job compiles OpenSSL and the opam switch
   # itself whenever Depot's layer cache misses. No other job takes it as a
@@ -205,7 +221,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # depot/build-push-action authenticates to Depot over OIDC
+      # Depot and scripts/check_release_scan identify the run by its OIDC token
       id-token: write
 
     steps:
@@ -247,8 +263,38 @@ jobs:
         run: |
           echo "OS_REFRESH=$(date -u +%F)" >> "$GITHUB_ENV"
 
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.70.0
+
       # Depot keeps the layer cache and the dune cache mount between builds, so
-      # the build needs no registry cache.
+      # the builds need no registry cache, and the push below reuses the layers
+      # of this build.
+      - name: Build terrat-ee-fips for the scan
+        uses: depot/build-push-action@v1
+        with:
+          project: ${{ vars.DEPOT_PROJECT_ID }}
+          context: .
+          file: docker/terrat/Dockerfile.fips
+          target: terrat-ee-fips
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          build-args: |
+            OS_REFRESH=${{ env.OS_REFRESH }}
+            GIT_SHA=${{ github.sha }}
+          tags: scan:fips
+
+      # A fixable HIGH or CRITICAL finding with no risk acceptance fails the job,
+      # and so does a failed scan. The log is public, so it gets the number of
+      # findings only.
+      - name: Scan before the push
+        run: |
+          set -euo pipefail
+          trivy image --quiet --scanners vuln --format json --output "${RUNNER_TEMP}/scan.json" scan:fips
+          ./scripts/check_release_scan "${LATEST_IMAGE}=${RUNNER_TEMP}/scan.json"
+
       - name: Build and push terrat-ee-fips (amd64)
         uses: depot/build-push-action@v1
         with:
