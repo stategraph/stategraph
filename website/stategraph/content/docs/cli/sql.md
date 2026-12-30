@@ -128,7 +128,7 @@ Stategraph SQL supports a subset of standard SQL, including:
 - `ORDER BY`, for example `ORDER BY type ASC`
 - `LIKE`, `ILIKE`, `NOT LIKE`, and `NOT ILIKE`, with the `%` and `_` wildcards
 
-Queries cannot contain comments (`--` or `/* */`).
+Queries can contain comments: `--` to the end of the line, and `/* */`.
 
 ## stategraph sql schema
 

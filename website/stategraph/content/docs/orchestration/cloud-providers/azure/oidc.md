@@ -14,6 +14,7 @@ Setup has two steps:
 ## Prerequisites
 
 - The [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/)
+- The [GitHub CLI](https://cli.github.com/), logged in to an account with access to your repository
 - An Azure subscription with permission to create App Registrations and assign RBAC roles
 
 ## Setup
@@ -48,6 +49,15 @@ export GITHUB_ORG="<github-org-or-username>"
 export REPO_NAME="<repository-name>"
 ```
 
+Then get the ID of the repository and the start of its token subject (`sub`) from GitHub:
+
+```bash
+export REPO_ID=$(gh api "repos/$GITHUB_ORG/$REPO_NAME" --jq .id)
+export SUBJECT_PREFIX=$(gh api "repos/$GITHUB_ORG/$REPO_NAME/actions/oidc/customization/sub" --jq .sub_claim_prefix)
+```
+
+`SUBJECT_PREFIX` is `repo:org/repo`, or `repo:org@ORG_ID/repo@REPO_ID` for a repository with [immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims). GitHub uses the format with IDs for each repository that was created, renamed, or transferred after July 15, 2026.
+
 4. Create an App Registration, and note the `appId` in the output:
 
 ```bash
@@ -76,7 +86,7 @@ Then create a flexible federated credential through the Microsoft Graph beta API
 az rest --method POST \
   --uri "https://graph.microsoft.com/beta/applications/${APP_OBJECT_ID}/federatedIdentityCredentials" \
   --headers "Content-Type=application/json" \
-  --body "{'name': 'stategraph-github', 'issuer': 'https://token.actions.githubusercontent.com', 'audiences': ['api://AzureADTokenExchange'], 'description': 'Stategraph GitHub Actions OIDC', 'claimsMatchingExpression': {'value': 'claims[\'sub\'] matches \'repo:${GITHUB_ORG}/${REPO_NAME}:*\'', 'languageVersion': 1}}"
+  --body "{'name': 'stategraph-github', 'issuer': 'https://token.actions.githubusercontent.com', 'audiences': ['api://AzureADTokenExchange'], 'description': 'Stategraph GitHub Actions OIDC', 'claimsMatchingExpression': {'value': 'claims[\'sub\'] matches \'${SUBJECT_PREFIX}:*\' and claims[\'repository_id\'] eq \'${REPO_ID}\'', 'languageVersion': 1}}"
 ```
 
 Make sure that the credential exists:
@@ -102,11 +112,15 @@ az role assignment create \
 
 Orchestration runs on branches and pull requests, so the federated credential must match any ref in your repository. The standard Azure `subject` field needs an exact match, with no wildcards. The `claimsMatchingExpression` property with the `matches` operator accepts the `*` (multi-character) and `?` (single-character) wildcards in the `sub` claim. It is a preview feature, [Flexible Federated Identity Credentials](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-flexible-federated-identity-credentials).
 
-Other expressions for the `sub` claim:
+For GitHub, Entra ID also requires a match on `repository_id` or `repository_owner_id`.
 
-- `claims['sub'] matches 'repo:org/repo:ref:refs/heads/*'`: any branch only
-- `claims['sub'] matches 'repo:org/repo:ref:refs/tags/*'`: any tag only
-- `claims['sub'] eq 'repo:org/repo:ref:refs/heads/main'`: one specific branch
+Other expressions for the `sub` claim. Keep the `repository_id` match in each one:
+
+- `claims['sub'] matches 'SUBJECT_PREFIX:ref:refs/heads/*'`: any branch only
+- `claims['sub'] matches 'SUBJECT_PREFIX:ref:refs/tags/*'`: any tag only
+- `claims['sub'] eq 'SUBJECT_PREFIX:ref:refs/heads/main'`: one specific branch
+
+If you rename or transfer the repository, its subject changes. Get `SUBJECT_PREFIX` again and update the credential.
 
 ## Configure Orchestration for OIDC
 
@@ -187,7 +201,7 @@ workflows:
 
 For more patterns, see [Cloud credentials](/docs/orchestration/security/cloud-credentials).
 
-## Next Steps
+## Next steps
 
 - [Multi-environment](/docs/orchestration/workflows/advanced/multi-environment): structure directories and workflows per environment
 - [Apply requirements](/docs/reference/orchestration/configuration/apply-requirements): require approvals and passing checks before an apply

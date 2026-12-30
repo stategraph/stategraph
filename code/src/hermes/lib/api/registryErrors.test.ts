@@ -32,10 +32,23 @@ const tests: TestCase[] = [
       "That namespace is taken.",
   },
   {
-    name: "an unknown repository points at the owner and name",
+    name: "an unknown repository points at its path",
     fn: () =>
       registryErrorMessage(apiError(400, "REGISTRY_REPOSITORY_NOT_FOUND"), "x").includes(
-        "owner and name"
+        "Check its path"
+      ),
+  },
+  {
+    name: "a server without GitLab says so",
+    fn: () =>
+      registryErrorMessage(apiError(400, "REGISTRY_GITLAB_NOT_CONFIGURED"), "x") ===
+      "GitLab is not configured on this server.",
+  },
+  {
+    name: "a GitLab group that cannot be read points at its access token",
+    fn: () =>
+      registryErrorMessage(apiError(502, "REGISTRY_GITLAB_UNAVAILABLE"), "x").includes(
+        "Check the access token"
       ),
   },
   {

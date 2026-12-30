@@ -40,7 +40,7 @@ On GitLab CI, the step lines are the same, but directory paths start with the ch
 The profiler script does this arithmetic for you. Pass it the URL of the slow GitHub job:
 
 ```bash
-curl -sO https://raw.githubusercontent.com/stategraph/stategraph/main/docs/public/terrateam-run-profile.py
+curl -sO https://raw.githubusercontent.com/stategraph/stategraph/3c57013b453d0bdbef5baf7d2573a509edcdb256/docs/public/terrateam-run-profile.py
 python3 terrateam-run-profile.py https://github.com/OWNER/REPO/actions/runs/12345678901/job/97731319483
 ```
 
@@ -345,7 +345,7 @@ batch_runs:
 With `batch_runs` enabled, workspaces beyond `max_workspaces_per_batch` go into more work manifests.
 
 !!! note "Concurrency"
-    Orchestration limits the runs of one operation with `work_manifests.concurrent_runs`, which is `10` by default. A change to 100 workspaces with `max_workspaces_per_batch: 1` makes 100 work manifests, and with the default `max_work_manifests_per_node: 9` they take `ceil(100 / 9) = 12` runs — so the `concurrent_runs` default of `10` binds first, and the operation runs `10` at a time until they are done. Each run is a separate container with its own filesystem, so each one downloads its own providers. Set `max_workspaces_per_batch` high enough that each work manifest is worth its own setup.
+    Orchestration limits the runs of one operation with `work_manifests.concurrent_runs`, which is `10` by default. A change to 100 workspaces with `max_workspaces_per_batch: 1` makes 100 work manifests. With the default `merge_steps: setup`, each plan starts its own run, so the operation takes 100 runs, 10 at a time. With `merge_steps: setup_and_plan` and the default `max_work_manifests_per_node: 9`, up to 9 plans share a run, so it takes at least 12 runs. Each run is a separate container with its own filesystem, so each one downloads its own providers. Set `max_workspaces_per_batch` high enough that each work manifest is worth its own setup.
 
 See [batch_runs](/docs/reference/orchestration/configuration/batch-runs).
 

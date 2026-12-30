@@ -28,6 +28,18 @@ Leave optional variables unset, not empty: several Orchestration variables treat
 | `STATEGRAPH_ENABLE_CORS` | `false` | Send CORS headers. Development only, with the console on another origin |
 | `STATEGRAPH_CORS_DEFAULT_ORIGIN` | `http://localhost:3000` | Origin that CORS allows |
 | `STATEGRAPH_LOG_FORMAT` | `text` | Server log format: `text` or `json`. With `json`, each line is one JSON object with the fields `time`, `level`, `src`, and `msg` |
+| `STATEGRAPH_LOGGERS` | unset | Logging subsystems, comma-separated. `+<name>` logs a subsystem that is quiet by default, and `-<name>` keeps only its errors. An entry without `+` or `-` stops the server at start |
+
+### Shutdown
+
+The defaults fit a stop grace period of 60 seconds. On a platform with a shorter one, lower them together, and keep `NGINX_WORKER_SHUTDOWN_TIMEOUT` below `NGINX_SHUTDOWN_WAIT`.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NGINX_SHUTDOWN_WAIT` | `40` | Longest wait, in seconds, for the web server to stop |
+| `NGINX_WORKER_SHUTDOWN_TIMEOUT` | `35` | Seconds that the web server gives requests in progress |
+| `BACKEND_SHUTDOWN_WAIT` | `10` | Longest wait, in seconds, for the Stategraph server to stop |
+| `RUNSVDIR_SHUTDOWN_WAIT` | `5` | Longest wait, in seconds, for the process supervisor to stop |
 
 ## HTTP
 
@@ -78,7 +90,7 @@ Local email and password sign-in needs no variable. For the sign-in modes, see [
 | `STATEGRAPH_OAUTH_TYPE` | unset | `google`, `github`, or `oidc`. Unset: single sign-on is off |
 | `STATEGRAPH_OAUTH_CLIENT_ID` | | OAuth client ID. Required with `STATEGRAPH_OAUTH_TYPE` |
 | `STATEGRAPH_OAUTH_CLIENT_SECRET` | | OAuth client secret. Required with `STATEGRAPH_OAUTH_TYPE` |
-| `STATEGRAPH_OAUTH_REDIRECT_BASE` | `http://localhost:<port>` | Base URL of the `/oauth2/{provider}/callback` callbacks. Set it to the public URL, as in `STATEGRAPH_UI_BASE` |
+| `STATEGRAPH_OAUTH_REDIRECT_BASE` | `http://localhost:8180` | Base URL of the `/oauth2/{provider}/callback` callbacks. Set it to the value of `STATEGRAPH_UI_BASE`, also on a local container. The default is an internal port of the container |
 | `STATEGRAPH_OAUTH_EMAIL_DOMAIN` | `*` | Email domains that can sign in, comma-separated. With `*`, any identity that the provider authenticates signs in, and the first to sign in while no instance admin exists becomes one. Restrict it to your domain on any public deployment |
 | `STATEGRAPH_OAUTH_DISPLAY_NAME` | `Google`, `GitHub`, or `SSO` | Provider name on the sign-in button |
 | `STATEGRAPH_OAUTH_COOKIE_SECRET` | random per process | Signs the sign-in CSRF cookie, and encrypts the stored credentials that read the users' groups again: 16, 24, or 32 characters. Set it on each replica of a multi-replica deployment, or a sign-in that starts on one replica fails on another. Keep it stable: when it changes, users lose their group grants until they sign in again |
@@ -86,10 +98,10 @@ Local email and password sign-in needs no variable. For the sign-in modes, see [
 | `STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES` | unset | The groups lifetimes of some tenants, as `<tenant id or name>=<minutes>` entries separated by whitespace, each from `5` to `10080`. For example `Default=30 3f2a6c9e-4b1d-4e8a-9c7f-1d2e3f4a5b6c=120`. A UUID names a tenant by id, anything else by name; an entry by id wins over one by name, and a tenant created after the start takes its entry too. These lifetimes win over the ones that tenant admins set, which the API and the CLI then refuse to change. A malformed entry, a value out of bounds, or a tenant named twice stops the server at start |
 | `STATEGRAPH_OAUTH_GROUPS_GRACE_HOURS` | `24` | The groups grace of a tenant that sets none, from `0` to `168`: how long past the groups lifetime the group grants hold while the identity provider does not answer, so that an outage of the provider does not take them away. An answer of the provider ends it, and a user it no longer vouches for loses the grants at once. `0` removes the group grants at the end of the lifetime when the provider does not answer. See [When a change of groups takes effect](/docs/admin/access-control/group-rules#when-a-change-of-groups-takes-effect) |
 | `STATEGRAPH_OAUTH_GROUPS_TENANTS_GRACE_HOURS` | unset | The groups graces of some tenants, as `<tenant id or name>=<hours>` entries separated by whitespace, each from `0` to `168`. For example `Default=0`. The entries work as those of `STATEGRAPH_OAUTH_GROUPS_TENANTS_TTL_MINUTES` |
-| `STATEGRAPH_OAUTH_OIDC_ISSUER_URL` | | OIDC issuer URL, required with `STATEGRAPH_OAUTH_TYPE=oidc`. The provider must support discovery at `{issuer}/.well-known/openid-configuration` |
+| `STATEGRAPH_OAUTH_OIDC_ISSUER_URL` | | OIDC issuer URL, required with `STATEGRAPH_OAUTH_TYPE=oidc`. The provider must support discovery at `{issuer}/.well-known/openid-configuration`. The value must equal the `issuer` field of that document, a trailing slash included |
 | `STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE` | unset | Scopes that OIDC sign-in requests after `openid email profile`, separated by whitespace. Add `groups` for a provider that sends the `groups` claim only on request, such as Okta, and `offline_access` so that the groups are read again after the groups lifetime. See [OIDC groups](/docs/admin/access-control/oidc#groups) |
 | `STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM` | `groups` | Top-level ID token claim that holds the user's groups, for example `cognito:groups` for AWS Cognito. See [OIDC groups](/docs/admin/access-control/oidc#groups) |
-| `STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT` | `false` | Use the Auth0 logout endpoint for OIDC sign-out |
+| `STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT` | `false` | Use the Auth0 logout endpoint for OIDC sign-out. Set it to `true` for an Auth0 custom domain. An issuer URL that contains `.auth0.com` uses that endpoint without it |
 | `STATEGRAPH_OAUTH_GOOGLE_GROUP` | unset | Google Groups whose members can sign in, comma-separated. Needs the two variables below |
 | `STATEGRAPH_OAUTH_GOOGLE_ADMIN_EMAIL` | unset | Google Workspace super admin email, for Google Groups API access. With the service account key and no group, every user signs in and group rules get all of the user's groups |
 | `STATEGRAPH_OAUTH_GOOGLE_SERVICE_ACCOUNT_JSON` | unset | Google Admin API service account key, as inline JSON or a file path |
@@ -128,13 +140,14 @@ A missing or invalid sign-in variable stops the server at start, with the reason
 | `TERRAT_DEFAULT_TIER` | `unlimited` | Default tier of a new installation |
 | `TERRAT_EVENT_EVALUATOR_SLOTS` | `20` | Concurrent event evaluations |
 | `TERRAT_STATEMENT_TIMEOUT` | `5s` | Statement timeout for the Orchestration queries |
+| `TERRAT_VCS_CALL_TIMEOUT` | `20` | Timeout, in seconds, of one call to GitHub or GitLab. It must be a positive number: another value stops Stategraph at start |
 | `TERRAT_REPO_TREE_RETENTION_DAYS` | `7` | Days of repo-tree history the daily retention task keeps: at least N days, up to N+1 day bounds, because the partitions are whole days. It must be an integer of at least 1: another value stops Orchestration at start |
 | `TERRAT_INSTALLATION_RETENTION` | `off` | Deletion of the data of uninstalled GitHub and GitLab installations by a daily task. `off` runs no task. `schedule` records when the data of each uninstalled installation is due for deletion and deletes nothing. `delete` also deletes the data of each installation whose deletion is due and has no hold. Another value stops Orchestration at start |
 | `TERRAT_INSTALLATION_RETENTION_DAYS` | `30` | Days the data of an installation is kept after its uninstall. It must be an integer of at least 1: another value stops Orchestration at start |
 | `TERRAT_INSTALLATION_RETENTION_NOTICE_DAYS` | `7` | Days a deletion is recorded before it is due, at the least. It must be an integer of at least 0: another value stops Orchestration at start |
 | `GITHUB_WORKFLOW_PATH_OVERRIDE` | unset | Path of the GitHub Actions workflow file that Orchestration dispatches, in place of the default |
 | `TERRATUNNEL_API_ENDPOINT` | unset | Development only: `TERRAT_API_BASE` comes from a tunnel |
-| `INFRACOST_PRICING_API_ENDPOINT` / `SELF_HOSTED_INFRACOST_API_KEY` | empty | Infracost pricing API endpoint and key, for cost estimation in pull requests. See [Cost estimation in pull requests](/docs/orchestration/external-tools/infracost) |
+| `INFRACOST_PRICING_API_ENDPOINT` / `SELF_HOSTED_INFRACOST_API_KEY` | empty | Infracost pricing API endpoint and key, for cost estimation in pull requests. Without them, Orchestration uses the price book when `PRICING_DB_HOST` is set. See [Cost estimation in pull requests](/docs/orchestration/external-tools/infracost) |
 
 ### Upgrade from two databases
 
@@ -160,6 +173,9 @@ An instance admin creates the GitHub App from the console, and Stategraph stores
 | `GITHUB_WEBHOOK_SECRET` | | Webhook secret of the App. Required with `GITHUB_APP_ID`: unset or empty, Orchestration does not start |
 | `GITHUB_APP_URL` | unset | App install URL, behind the console **Install on GitHub** button. An App created from the console carries its own. Unset with `GITHUB_APP_ID`, the console says to install the App from the GitHub organization settings. Leave it unset, not empty |
 | `GITHUB_API_BASE_URL` | `https://api.github.com` | GitHub Enterprise Server API base |
+| `GITHUB_API_CACHE_CAPACITY_MB` | `100` | Capacity, in MB, of the process-wide cache that revalidates GitHub responses. Unset reads as the default. Only a positive integer is accepted: an empty, malformed, zero, or negative value stops Orchestration at start |
+| `GITHUB_API_CACHE_404_TTL_SECONDS` | `60` | Lifetime, in seconds, of a cached GitHub 404 response. Unset reads as the default. Only a positive integer is accepted: an empty, malformed, zero, or negative value stops Orchestration at start |
+| `GITHUB_API_CACHE_404_CAPACITY_KB` | `1024` | Capacity, in KB, of the cache that replays GitHub 404 responses. Same validation as `GITHUB_API_CACHE_404_TTL_SECONDS` |
 | `GITHUB_WEB_BASE_URL` | `https://github.com` | GitHub Enterprise Server web base |
 | `GITHUB_RATE_LIMIT_MAX_WAIT` | `10` | Longest pause, in seconds, that the GitHub client takes before a request. A longer pause fails the request instead of waiting for it. An unreadable `retry-after` header counts as a 30-second wait, so at the default such a request fails. The tenant-claim GitHub client ignores every `GITHUB_RATE_LIMIT_*` knob. It must be a positive number: another value stops Orchestration at start |
 | `GITHUB_RATE_LIMIT_LOG_WAIT_THRESHOLD` | `5` | Pause length, in seconds, at or above which the client logs and reports a rate-limit wait. Shorter pauses are taken in silence. It must be a positive number: another value stops Orchestration at start |
@@ -171,7 +187,7 @@ An instance admin creates the GitHub App from the console, and Stategraph stores
 | `GITLAB_APP_ID` | unset | Application ID of a GitLab OAuth application. A non-empty value turns on GitLab in Orchestration |
 | `GITLAB_APP_SECRET` | unset | Application secret. Required with `GITLAB_APP_ID`, or Orchestration does not start |
 | `GITLAB_ACCESS_TOKEN` | unset | Access token with the `api` scope. Required with `GITLAB_APP_ID`, or Orchestration does not start |
-| `GITLAB_API_BASE_URL` | `https://gitlab.com` | Root URL of a self-managed instance, for example `https://gitlab.example.com`, without `/api/v4`. Only Orchestration reads it |
+| `GITLAB_API_BASE_URL` | `https://gitlab.com` | Root URL of a self-managed instance, for example `https://gitlab.example.com`, without `/api/v4`. Orchestration and the GitLab connect step of the console use it |
 | `GITLAB_WEB_BASE_URL` | `https://gitlab.com` | Web URL of a self-managed instance, for example `https://gitlab.example.com`. Only Orchestration reads it |
 
 ## Cost estimation
@@ -186,10 +202,20 @@ See [Enable cost estimation](/docs/admin/self-hosting/cost).
 | `STATEGRAPH_COST_SCHEDULE_HOURS` | `24` | Interval of the scheduled per-state cost recompute |
 | `STATEGRAPH_COST_EVENT_DEBOUNCE_HOURS` | `6` | Minimum gap before an apply triggers a recompute |
 | `STATEGRAPH_COST_PRICING_CALL_TIMEOUT_SECONDS` | `30` | Timeout of one pricing call |
-| `PRICING_DB_HOST` / `PRICING_DB_PORT` / `PRICING_DB_USER` / `PRICING_DB_PASSWORD` / `PRICING_DB_NAME` | `db` / `5432` / `stategraph` / `stategraph` / `cloud_pricing` | Price-book database. It does not take `DB_*`, but the `load-pricing-data` loader does, for host, port, user, and password |
-| `PRICING_DB_SSLMODE` | `disable` | Set it for a remote pricing database |
+| `PRICING_DB_HOST` / `PRICING_DB_PORT` / `PRICING_DB_USER` / `PRICING_DB_PASSWORD` / `PRICING_DB_NAME` | `db` / `5432` / `stategraph` / `stategraph` / `cloud_pricing` | Price-book database. It does not take `DB_*`, but the `load-pricing-data` loader does, for host, port, user, and password. When `PRICING_DB_HOST` is set, Orchestration also answers Infracost pricing requests from this database, unless `INFRACOST_PRICING_API_ENDPOINT` and `SELF_HOSTED_INFRACOST_API_KEY` are both set |
+| `PRICING_DB_SSLMODE` | `disable` | `disable` or `require`. Set it to `require` for a remote pricing database. With `PRICING_DB_HOST` set, `verify-ca` and `verify-full` can stop Stategraph at start, and the pricing service does not accept `allow` or `prefer` |
 | `PRICING_REFRESH_HOURS` | `168` | Price-book refresh interval. `0` turns off the refresh |
+| `PRICING_DATA_URL` | the price book that Stategraph hosts | Where the loader downloads `products.csv.gz` from |
 | `LISTEN_ADDR` | `:8090` | Pricing endpoint listen address. It has no authentication: do not publish the port |
+
+## MCP server
+
+Enterprise only. See [MCP server](/docs/ai/mcp).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `STATEGRAPH_MCP_ENABLED` | `true` | `true` or `1` turns the MCP server on. Any other value that is not empty turns it off |
+| `STATEGRAPH_MCP_DOCS_URL` | the docs of your server's version | The docs that `search_docs` reads, over `https`, `http`, or `file://`. Another scheme stops the server at start. Empty turns the docs tools off |
 
 ## Security scanning
 

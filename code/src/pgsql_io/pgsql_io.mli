@@ -323,7 +323,7 @@ val ping : t -> bool Abb.Future.t
 
     An abort or an exception that stops a statement while it is being sent closes the connection
     instead: the server ends the session and rolls the transaction back, and [connected] answers
-    [false].
+    [false]. A backend message that cannot be decoded closes the connection too.
 
     Nested transactions are not supported. *)
 val tx : t -> f:(unit -> ('a, ([> err ] as 'e)) result Abb.Future.t) -> ('a, 'e) result Abb.Future.t

@@ -99,7 +99,7 @@ In `header` mode, the per-dirspace changes tables of the plan and apply comments
 
 `status_checks` controls only the per-dirspace checks. It does not change these checks:
 
-- `stategraph apply`, which stays pending until every changed dirspace is applied. Require this check in branch protection. Orchestration always creates it.
+- `stategraph apply`, which stays pending until every changed dirspace is applied. Require this check in branch protection. If [`apply_requirements.create_pending_apply_check`](/docs/reference/orchestration/configuration/apply-requirements) is `false`, Orchestration creates it only after every changed dirspace is applied.
 - `stategraph index`, `stategraph build-config`, and `stategraph build-tree`, which belong to other operations.
 
 On GitLab, checks are commit statuses on the merge request pipeline, and each status counts toward the pipeline result. Orchestration thus publishes only `stategraph apply` on GitLab, so that the plan of one directory cannot hold the full pipeline pending or failed.
@@ -133,7 +133,7 @@ With `mode: pull_request`, Orchestration keeps one summary comment per pull requ
 The comment has a table with one row per dirspace:
 
 - Status: one of the values below.
-- Change counts: `Created`, `Updated`, `Replaced`, and `Deleted`, from the resource summary of the plan step on the runner. A runner or engine that reports no counts shows `-`.
+- Change counts: `Import`, `Create`, `Update`, `Replace`, and `Delete`, from the resource summary of the plan step on the runner. A runner or engine that reports no counts shows `-`.
 - Link: a link to the dirspace in the console.
 
 The status of a dirspace is one of:
@@ -144,8 +144,9 @@ The status of a dirspace is one of:
 - `Planned`: a plan succeeded and waits for an apply.
 - `Applied`: the apply succeeded.
 - `Failed`: the plan or the apply failed, or the run stopped before it produced a result.
+- `Stale`: a plan or an apply ran, but the commits moved during the run and changed its files, or an unlock came after the run. Plan again.
 
-A totals row adds up the change counts of all dirspaces. Failures sort first, then dirspaces with changes. If the table is too large for one comment, Orchestration truncates it to the top rows and links to the console for the full list.
+A totals row adds up the change counts of all dirspaces. Rows sort by status, with `Failed` first, then `Stale` and `Planned`, and `Applied` last. Within a status, dirspaces with changes come first. If the table is too large for one comment, Orchestration truncates it to the top rows and links to the console for the full list.
 
 The plan and apply comments of each run still post next to the summary comment:
 

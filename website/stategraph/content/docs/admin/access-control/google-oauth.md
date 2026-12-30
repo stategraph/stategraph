@@ -36,7 +36,7 @@ Google OAuth signs users in to Stategraph with their Google Workspace accounts, 
 https://stategraph.example.com/oauth2/google/callback
 ```
 
-For local development:
+For local development, also set `STATEGRAPH_OAUTH_REDIRECT_BASE=http://localhost:8080`:
 
 ```text
 http://localhost:8080/oauth2/google/callback
@@ -59,6 +59,9 @@ STATEGRAPH_OAUTH_CLIENT_SECRET=GOCSPX-xxxxxxxxxxxxx
 
 # Your public URL
 STATEGRAPH_UI_BASE=https://stategraph.example.com
+
+# Callback URL base: the same URL
+STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
 ### Optional environment variables
@@ -66,13 +69,10 @@ STATEGRAPH_UI_BASE=https://stategraph.example.com
 ```bash
 # Restrict to a specific domain
 STATEGRAPH_OAUTH_EMAIL_DOMAIN=example.com
-
-# Callback URL base (set this for any non-local deployment)
-STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
 !!! note "Callback URL"
-    The callback URL is `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/google/callback`. Without `STATEGRAPH_OAUTH_REDIRECT_BASE`, the base is `http://localhost:<port>`, which works only for local development. Stategraph logs the callback URL at startup.
+    The callback URL is `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/google/callback`. Always set `STATEGRAPH_OAUTH_REDIRECT_BASE`: its default is an internal port of the container. Stategraph logs the callback URL at startup.
 
 ### Docker Compose example
 
@@ -231,6 +231,11 @@ services:
       POSTGRES_PASSWORD: "your-secure-password"
       POSTGRES_USER: "stategraph"
       POSTGRES_DB: "stategraph"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-d", "stategraph", "-U", "stategraph"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
     volumes:
       - db:/var/lib/postgresql/data/
     networks:

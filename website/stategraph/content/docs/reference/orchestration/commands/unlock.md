@@ -7,6 +7,8 @@ order: 6
 
 `stategraph unlock` is a pull request comment, not a terminal command: it releases the directory locks that pull requests or drift detection runs hold, so that other operations can proceed.
 
+An unlock also discards the plans of the pull request, and cancels its queued plans and applies. Comment `stategraph plan` before you apply it again.
+
 With [access control](/docs/reference/orchestration/configuration/access-control), the `unlock` list sets who can run it. By default, everyone can.
 
 !!! warning "Unlocking can disrupt active operations"

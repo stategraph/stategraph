@@ -266,6 +266,11 @@ delete_user_installations2 as (
     where t.installation_id = $installation_id
     returning 1
 ),
+delete_registry_run_tokens as (
+    delete from registry_tokens as t
+    where t.work_manifest_id = any(array(select w.id from work_manifest_ids as w))
+    returning 1
+),
 installation_registry_modules as (
     select rm.id
     from registry_modules as rm
@@ -338,6 +343,7 @@ select jsonb_build_object(
         + (select count(*) from delete_kv_cache_data)
         + (select count(*) from delete_kv_installation),
     'gitlab_user_installations2', (select count(*) from delete_user_installations2),
+    'registry_tokens', (select count(*) from delete_registry_run_tokens),
     'registry_module_versions', (select count(*) from delete_registry_module_versions),
     'registry_modules', (select count(*) from delete_registry_modules),
     'tenant_vcs_installations', (select count(*) from delete_tenant_vcs_installation),

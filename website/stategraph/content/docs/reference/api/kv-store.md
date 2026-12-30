@@ -47,9 +47,9 @@ Request body (schema `kv-set`):
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `data` | string | Yes | The value to store (JSON stringified if needed) |
+| `data` | any JSON value | Yes | The value to store |
 | `idx` | integer | No | Index for versioning (default: 0) |
-| `committed` | boolean | No | Whether to commit the value immediately |
+| `committed` | boolean | No | Whether to commit the value immediately (default: true) |
 | `read_caps` | array | No | Read capability restrictions for this key |
 | `write_caps` | array | No | Write capability restrictions for this key |
 
@@ -72,7 +72,7 @@ Response (schema `kv-record`):
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `key` | string | Yes | The key name |
-| `data` | string | Yes | The stored value |
+| `data` | any JSON value | Yes | The stored value |
 | `idx` | integer | Yes | Index version |
 | `version` | integer | Yes | Record version for optimistic locking |
 | `committed` | boolean | Yes | Whether the record is committed |
@@ -153,10 +153,10 @@ Request body (schema `kv-cas`):
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `data` | string | Yes | The new value to store |
+| `data` | any JSON value | Yes | The new value to store |
 | `idx` | integer | No | Index for versioning |
-| `version` | integer | Yes | Expected current version (the CAS fails if the version does not match) |
-| `committed` | boolean | No | Whether to commit the value immediately |
+| `version` | integer | No | Expected current version. The CAS fails if the version does not match. Without `version`, the CAS succeeds only when the key does not exist |
+| `committed` | boolean | No | Whether to commit the value immediately (default: true) |
 | `read_caps` | array | No | Read capability restrictions for this key |
 | `write_caps` | array | No | Write capability restrictions for this key |
 
@@ -186,11 +186,11 @@ Returns the records of the keys that match a pattern or prefix. Status codes: `2
 | `prefix` | boolean | No | Treat the key as a prefix for matching |
 | `select` | array[string] | No | Fields to select from the records |
 
-Response (schema `kv-record-list`). `records` is an array of `kv-record` objects, as in [Set value](#set-value):
+Response (schema `kv-record-list`). `results` is an array of `kv-record` objects, as in [Set value](#set-value):
 
 ```json
 {
-  "records": [
+  "results": [
     {
       "key": "string",
       "data": "string",
@@ -214,7 +214,7 @@ curl -X GET \
 GET /api/v1/{vcs}/kv/{installation_id}/count/key/{key}
 ```
 
-Counts the keys that match a pattern or prefix. Status codes: `200`, `403`.
+Counts the keys that match a pattern or prefix. Status codes: `200`, `403`, `404`.
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|

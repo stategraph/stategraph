@@ -53,30 +53,20 @@ Conftest policies use [Rego](https://www.openpolicyagent.org/docs/latest/policy-
 
 ```rego
 package main
-resource_types = {"null_resource"}
-resources[resource_type] = all {
-    some resource_type
-    resource_types[resource_type]
-    all := [name |
-        name:= input.resource_changes[_]
-        name.type == resource_type
-    ]
-}
-num_creates[resource_type] = num {
-    some resource_type
-    resource_types[resource_type]
-    all := resources[resource_type]
-    creates := [res |  res:= all[_]; res.change.actions[_] == "create"]
-    num := count(creates)
-}
-deny[msg] {
-    num_resources := num_creates["null_resource"]
-    num_resources > 0
+
+import rego.v1
+
+deny contains msg if {
+    some resource in input.resource_changes
+    resource.type == "null_resource"
+    "create" in resource.change.actions
     msg := "Resource 'null_resource' detected in Terraform plan file. Denied."
 }
 ```
 
 The `deny` rule gives an error message each time the plan creates a `null_resource`.
+
+Conftest on the runner reads policies as Rego v1. To run policies in the older v0 syntax, add `extra_args: ['--rego-version', 'v0']` to the `conftest` step.
 
 <figure class="docs-figure" data-vcs="github">
 <div class="docs-mock">
@@ -89,7 +79,7 @@ The `deny` rule gives an error message each time the plan creates a `null_resour
 
 Plan: 1 to add, 0 to change, 0 to destroy.</pre><div class="docs-mock-kv"><div><strong>Step</strong>: tf/conftest</div><div><strong>Success</strong>: ✖️</div><div><strong>Command</strong>: <span class="docs-mock-mono">conftest test --ignore .git /tmp/tmpq8n2x1/conftest.plan.json</span></div></div><pre>FAIL - /tmp/tmpq8n2x1/conftest.plan.json - main - Resource &#x27;null_resource&#x27; detected in Terraform plan file. Denied.
 
-3 tests, 2 passed, 0 warnings, 1 failure, 0 exceptions</pre></div></details><hr><details><summary><strong>Feedback?</strong></summary><p>Questions? Comments? Give feedback by commenting <code>stategraph feedback &lt;your msg&gt;</code>. Your message lands directly in our inbox.</p></details></div>
+1 test, 0 passed, 0 warnings, 1 failure, 0 exceptions</pre></div></details><hr><details><summary><strong>Feedback?</strong></summary><p>Questions? Comments? Give feedback by commenting <code>stategraph feedback &lt;your msg&gt;</code>. Your message lands directly in our inbox.</p></details></div>
 </div>
 <figcaption>A plan that failed the Conftest policy above.<br> The <code>tf/conftest</code> step shows each violation.</figcaption>
 </figure>
@@ -110,23 +100,7 @@ To use a different directory, set `CONFTEST_POLICY`. See [Specifying a custom po
 
 ## Customizing Conftest options
 
-Conftest reads its options from environment variables. For the full list, see the [Conftest documentation](https://www.conftest.dev/options/).
-
-### Specifying the Conftest version
-
-Set `CONFTEST_VERSION` to run a specific Conftest release. The runner installs that version before the step runs. Without it, the runner uses the version in its image. A fixed version keeps behavior the same across the team, and lets you try a new version before you adopt it everywhere.
-
-```yaml
-workflows:
-  - tag_query: ''
-    plan:
-      - type: env
-        name: CONFTEST_VERSION
-        cmd: ['echo', '0.40.0']
-      - type: init
-      - type: plan
-      - type: conftest
-```
+The runner image has Conftest 0.71.1. Conftest reads its options from environment variables. For the full list, see the [Conftest documentation](https://www.conftest.dev/options/).
 
 ### Specifying a custom policy directory
 

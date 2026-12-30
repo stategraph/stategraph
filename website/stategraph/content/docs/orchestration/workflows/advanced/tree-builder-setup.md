@@ -20,9 +20,9 @@ Use tree builder when the Git view of the repository does not match what a chang
 
 Tree builder sits between the repository and the workflow engine. The steps run in this order:
 
-1. Indexer: finds the directories and the initial file structure.
-2. Tree builder: runs your script, which decides which files exist and which changed.
-3. Config builder: generates the runtime configuration, which decides how to process those files.
+1. Tree builder: runs your script, which decides which files exist and which changed.
+2. Config builder: generates the runtime configuration, which decides how to process those files.
+3. Indexer: maps the modules and symlinks that the directories use.
 4. Plan and apply: runs the engine against the final file set.
 
 You can change file discovery without changing the configuration logic, and the other way round.

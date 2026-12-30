@@ -28,6 +28,9 @@ work_manifests:
 | `start_timeout_sec` | integer | Seconds that a dispatched run has to call home before Orchestration aborts it as stale. Default is `180`. The value must be at least `1` and at most `2147483647`, a value outside that range is a configuration error. |
 | `stale_timeout_sec` | integer | Seconds that a run may stay in the `running` state before the hourly sweep aborts it. Default is `86400`, one day. The value must be at least `1` and at most `2147483647`, a value outside that range is a configuration error. |
 
+!!! note "GitLab"
+    On GitLab, `concurrent_runs` and `stale_timeout_sec` have no effect. Orchestration always uses their defaults, `10` and `86400`.
+
 ## How many runs one job runs at once
 
 A job makes one work manifest for each batch of directories and workspaces that it plans or applies. With [batch_runs](/docs/reference/orchestration/configuration/batch-runs) disabled, one job can still make several work manifests: the batches separate the run parameters of the dirspaces and keep one directory out of two batches, so a job with several environments or several workspaces in one directory makes one work manifest for each. The three setup runs, the config builder, the tree builder, and the index, each add a work manifest of the same job, one per branch target.

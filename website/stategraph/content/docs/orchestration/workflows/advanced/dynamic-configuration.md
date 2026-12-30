@@ -36,15 +36,13 @@ Put as much of the config builder logic as possible in the `script` value, or ma
 Orchestration assembles the final configuration in this order. Each step is merged over the one before it.
 
 1. Centralized defaults
-2. Centralized overrides
-3. Repository defaults
-4. Repository overrides
-5. Repository forced configuration
-6. Default branch configuration
-7. Feature branch configuration
-8. Config builder output
+2. Repository defaults
+3. Config builder output
+4. Feature branch configuration
+5. Centralized overrides
+6. Repository overrides
 
-Some sections, such as access control, always come from the default branch configuration. See [Centralized configuration](/docs/orchestration/governance/centralized-config) for the first five steps. To see the result, comment [`stategraph repo-config`](/docs/reference/orchestration/commands/repo-config) on a pull request. Orchestration replies with the full merged configuration.
+Some sections, such as access control, always come from the default branch configuration. If the central repository has a forced configuration for the repository, Orchestration merges only the centralized defaults, the config builder output, and the forced configuration, in that order. See [Centralized configuration](/docs/orchestration/governance/centralized-config) for the files of the central repository. To see the result, comment [`stategraph repo-config`](/docs/reference/orchestration/commands/repo-config) on a pull request. Orchestration replies with the full merged configuration.
 
 ### Configuration
 

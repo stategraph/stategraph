@@ -18,6 +18,13 @@ let respond_error ~status ~id ~data ctx =
 let respond_internal_error ?(body = "") ctx =
   Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Internal_server_error body) ctx
 
+(* Log one unexpected-code line and answer the plain 500: the arms this serves differ only in
+   their code and detail text, so [respond_internal_error] carries the answer and the caller
+   carries the words. [src] is the log source, as in [respond_db_err]. *)
+let respond_unexpected_err ?(src = src) ~code ~detail ctx =
+  Logs_lib.err ~src (fun m -> m "%s : %s : %s" (Brtl_ctx.token ctx) code detail);
+  respond_internal_error ctx
+
 (* The half every access responder ([respond_tenant_access_err], and those of [Sgs_common]) shares.  Split out so an endpoint that checks more than one
    kind of access can name each refusal by its own constructor and answer the database faults once,
    instead of matching two [*_access_err] unions whose Pgsql halves overlap. *)
@@ -79,6 +86,16 @@ let respond_tenant_access_err ctx = function
               ~id:"TENANT_MEMBERSHIP_REQUIRED"
               ~data:"You are not a member of this tenant"))
         ctx
+
+let with_member_db storage tenant user ~f =
+  Pgsql_pool.with_conn storage ~f:(fun db ->
+      let open Abbs_fc.Infix_result_monad in
+      Sgs_tenant.enforce_user user tenant db >>= fun () -> f db)
+
+let as_admin tenant ~f =
+  Sgs_user_session.with_user
+    ~caps:(Sgs_user_session.Caps.admin_tenant (Uuidm.to_string (Sgs_tenant.id tenant)))
+    ~f:(fun user -> Brtl_ep.run_json ~f:(fun ctx -> f user ctx))
 
 (* The two write verbs of the tenant resource ([Sgs_tenant.create] and [Sgs_tenant.rename] share them)
    refuse a name for the same two reasons.

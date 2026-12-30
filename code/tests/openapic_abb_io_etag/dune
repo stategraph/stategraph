@@ -1,0 +1,12 @@
+(test
+ (name test)
+ (libraries
+  abb
+  abb_fc
+  abb_scheduler_luv
+  containers
+  openapi
+  openapic
+  openapic_abb_io_etag
+  oth_abb
+  uri))

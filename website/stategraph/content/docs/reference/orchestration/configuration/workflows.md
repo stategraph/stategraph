@@ -201,7 +201,7 @@ The `oidc` step gets short-lived credentials from AWS, Azure, or GCP through Ope
 | `type` | string | | Must be `oidc`. |
 | `provider` | string | | `aws`, `azure`, or `gcp`. Required for `azure` and `gcp`. Default is `aws`. |
 | `role_arn` | string | aws | The ARN of the IAM role to use. Required. |
-| `assume_role_arn` | string | aws | The ARN of an IAM role to assume into, after `role_arn`. Default is the value of `role_arn`. |
+| `assume_role_arn` | string | aws | The ARN of an IAM role to assume with the credentials of `role_arn`. Without it, the step uses `role_arn`. |
 | `assume_role_enabled` | boolean | aws | `false` skips the assume into `assume_role_arn`. Default is `true`. |
 | `audience` | string | aws | The AWS audience name. Default is `sts.amazonaws.com`. |
 | `region` | string | aws | The AWS region, set as `AWS_REGION`. Default is `us-east-1`. |
@@ -211,7 +211,7 @@ The `oidc` step gets short-lived credentials from AWS, Azure, or GCP through Ope
 | `workload_identity_provider` | string | gcp | The full identifier of the Workload Identity Provider, with the project number, pool name, and provider name. Required. |
 | `access_token_lifetime` | integer | gcp | The lifetime of the access token, in seconds. Default is `3600`. |
 | `audience` | string | gcp | The GCP audience name. Default is `https://iam.googleapis.com/` followed by `workload_identity_provider`. |
-| `access_token_subject` | string | gcp | The email address of a user to impersonate for [Domain-Wide Delegation](https://developers.google.com/workspace/guides/create-credentials). |
+| `access_token_subject` | string | gcp | The email address of a user to impersonate for [Domain-Wide Delegation](https://developers.google.com/workspace/guides/create-credentials). Leave this key out. The step then uses the credentials of `service_account`, so grant the roles that the run needs to that service account. |
 | `client_id` | string | azure | The App Registration client ID. Required. |
 | `tenant_id` | string | azure | The Azure AD (Entra ID) tenant ID. Required. |
 | `subscription_id` | string | azure | The default Azure subscription ID. |

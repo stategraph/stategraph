@@ -2202,9 +2202,9 @@ module Socket = struct
     Future.with_state (fun s ->
         let el = el_of s in
         let p = Future.Promise.create ~abort:(abort_of el state) () in
-        let rec send' ~total ~pos = function
+        let rec send' ~total = function
           | [] -> ignore (Future.run_with_state (Future.Promise.set p (Ok total)) s)
-          | wb :: bufs as all_bufs ->
+          | wb :: bufs ->
               (* Re-check the handle before each chunk.  The chain re-arms a poll per
                  chunk, so a close landing mid-write would otherwise drain the
                  rest of [bufs] into whatever took the descriptor number. *)
@@ -2212,13 +2212,13 @@ module Socket = struct
                 match result with
                 | Ok _ when not (Abb_fd_socket.is_closed t) -> (
                     try
-                      let len = wb.Abb_intf.Write_buf.len - pos in
-                      let n =
-                        write_chunk (Abb_fd_socket.fd t) ~buf:wb.Abb_intf.Write_buf.buf ~pos ~len
-                      in
+                      let { Abb_intf.Write_buf.buf; pos; len } = wb in
+                      let n = write_chunk (Abb_fd_socket.fd t) ~buf ~pos ~len in
                       let total = total + n in
-                      if n = len then send' ~total ~pos:0 bufs
-                      else send' ~total ~pos:(pos + n) all_bufs
+                      if n < len then
+                        let rest = { Abb_intf.Write_buf.buf; pos = pos + n; len = len - n } in
+                        send' ~total (rest :: bufs)
+                      else send' ~total bufs
                     with exn ->
                       ignore (Future.run_with_state (Future.Promise.set p (err_of exn)) s))
                 | Ok _ | Error _ ->
@@ -2232,7 +2232,7 @@ module Socket = struct
                   unpinned_ctx = unpinned_of_state s;
                 }
         in
-        send' ~total:0 ~pos:0 bufs;
+        send' ~total:0 bufs;
         (s, Future.Promise.future p))
 
   let unix_of_domain = function

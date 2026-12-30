@@ -410,6 +410,95 @@ let test_rate_limit_rejected_differs_from_unset =
       | Ok _ -> Oth.Assert.false_ "a rejected knob was accepted"
       | Error err -> Oth.Assert.false_ (Terrat_config.show_err err))
 
+let test_api_cache_capacity_default =
+  Oth.test ~tags:[ "github_app" ] ~name:"an unset api cache capacity is 100 megabytes" (fun _ ->
+      let github = github_of_env_ok [] in
+      Oth.Assert.Eq.int ~expected:100 ~actual:(Terrat_config.Github.api_cache_capacity_mb github))
+
+let test_api_cache_capacity_passthrough =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"an api cache capacity set in the environment passes through"
+    (fun _ ->
+      let github = github_of_env_ok [ ("GITHUB_API_CACHE_CAPACITY_MB", "250") ] in
+      Oth.Assert.Eq.int ~expected:250 ~actual:(Terrat_config.Github.api_cache_capacity_mb github))
+
+(* An empty value is an error, not the default: a mis-set knob must surface. *)
+let assert_api_cache_capacity_rejected r =
+  match Oth.Assert.error r with
+  | `Key_error msg ->
+      Oth.Assert.Eq.string
+        ~expected:"GITHUB_API_CACHE_CAPACITY_MB: must be a positive integer"
+        ~actual:msg
+  | err -> Oth.Assert.false_ (Terrat_config.show_err err)
+
+let api_cache_capacity_rejection_tests =
+  CCList.map
+    (fun (value, label) ->
+      Oth.test
+        ~tags:[ "github_app" ]
+        ~name:(Printf.sprintf "a GITHUB_API_CACHE_CAPACITY_MB of %s is a config error" label)
+        (fun _ ->
+          assert_api_cache_capacity_rejected
+            (github_of_env [ ("GITHUB_API_CACHE_CAPACITY_MB", value) ])))
+    [ ("", "empty value"); ("0", "0"); ("-1", "-1"); ("soon", "soon") ]
+
+let test_api_cache_404_defaults =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"unset 404 cache knobs are 60 seconds of TTL and 1024 kilobytes of capacity"
+    (fun _ ->
+      let github = github_of_env_ok [] in
+      Oth.Assert.Eq.int ~expected:60 ~actual:(Terrat_config.Github.api_cache_404_ttl_seconds github);
+      Oth.Assert.Eq.int
+        ~expected:1024
+        ~actual:(Terrat_config.Github.api_cache_404_capacity_kb github))
+
+let test_api_cache_404_passthrough =
+  Oth.test
+    ~tags:[ "github_app" ]
+    ~name:"404 cache knobs set in the environment pass through"
+    (fun _ ->
+      let github =
+        github_of_env_ok
+          [
+            ("GITHUB_API_CACHE_404_TTL_SECONDS", "120"); ("GITHUB_API_CACHE_404_CAPACITY_KB", "4096");
+          ]
+      in
+      Oth.Assert.Eq.int
+        ~expected:120
+        ~actual:(Terrat_config.Github.api_cache_404_ttl_seconds github);
+      Oth.Assert.Eq.int
+        ~expected:4096
+        ~actual:(Terrat_config.Github.api_cache_404_capacity_kb github))
+
+(* The 404 cache knobs accept the same values as GITHUB_API_CACHE_CAPACITY_MB: an unset value is
+   the default and an empty value is an error. *)
+let assert_api_cache_404_rejected key r =
+  match Oth.Assert.error r with
+  | `Key_error msg ->
+      Oth.Assert.Eq.string
+        ~expected:(Printf.sprintf "%s: must be a positive integer" key)
+        ~actual:msg
+  | err -> Oth.Assert.false_ (Terrat_config.show_err err)
+
+let api_cache_404_rejection_tests =
+  CCList.map
+    (fun (key, value, label) ->
+      let name = Printf.sprintf "a %s of %s is a config error" key label in
+      Oth.test ~tags:[ "github_app" ] ~name (fun _ ->
+          assert_api_cache_404_rejected key (github_of_env [ (key, value) ])))
+    [
+      ("GITHUB_API_CACHE_404_TTL_SECONDS", "", "empty value");
+      ("GITHUB_API_CACHE_404_TTL_SECONDS", "0", "0");
+      ("GITHUB_API_CACHE_404_TTL_SECONDS", "-1", "-1");
+      ("GITHUB_API_CACHE_404_TTL_SECONDS", "soon", "soon");
+      ("GITHUB_API_CACHE_404_CAPACITY_KB", "", "empty value");
+      ("GITHUB_API_CACHE_404_CAPACITY_KB", "0", "0");
+      ("GITHUB_API_CACHE_404_CAPACITY_KB", "-1", "-1");
+      ("GITHUB_API_CACHE_404_CAPACITY_KB", "soon", "soon");
+    ]
+
 let test =
   Oth.serial
     ([
@@ -425,8 +514,14 @@ let test =
        test_rate_limit_passthrough;
        test_rate_limit_max_wait_not_a_positive_number;
        test_rate_limit_rejected_differs_from_unset;
+       test_api_cache_capacity_default;
+       test_api_cache_capacity_passthrough;
+       test_api_cache_404_defaults;
+       test_api_cache_404_passthrough;
      ]
     @ knob_rejection_tests
+    @ api_cache_capacity_rejection_tests
+    @ api_cache_404_rejection_tests
     @ [
         test_retention_days_empty;
         test_retention_days_passthrough;

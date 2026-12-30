@@ -1,5 +1,5 @@
 module type IO = sig
-  include Openapi.IO with type 'a t = 'a Abb.Future.t
+  include Openapi.IO with type 'a fut = 'a Abb.Future.t
 
   val pp_err : Format.formatter -> err -> unit
 end
@@ -79,21 +79,25 @@ module Make (Io : IO) : sig
 
   (** A rate-limit instance of any implementation together with the state it holds. A client holds
       one; a caller builds one and never unpacks it. A client may serve several calls at once, so
-      the recorded state moves under those calls and each pause is best-effort. The type keeps its
-      name under the convention's exemption for a helper type beside its only use. *)
-  type rate_limit = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> rate_limit
+      the recorded state moves under those calls and each pause is best-effort. *)
+  module Rate_limit_state : sig
+    type t = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> t
+  end
 
   type t
 
-  (** [create ?user_agent ?call_timeout ?rate_limit ~base_url auth] builds a client. [user_agent]
-      names the client on the [user-agent] header and defaults to ["Openapic"]. [call_timeout] is
-      the per-request timeout [call] enforces, if one is wanted. [rate_limit] is the instance the
-      client asks before every request and feeds every response to; without one the client sends
-      every request at once. *)
+  (** [create ?user_agent ?call_timeout ?rate_limit ?io ~base_url auth] builds a client.
+      [user_agent] names the client on the [user-agent] header and defaults to ["Openapic"].
+      [call_timeout] is the per-request timeout [call] enforces, if one is wanted. [rate_limit] is
+      the instance the client asks before every request and feeds every response to; without one the
+      client sends every request at once. [io] is the transport value every request is sent through:
+      a supplied value is stored and used unchanged for the life of the client, while omission calls
+      [Io.create ()] once, at client creation. *)
   val create :
     ?user_agent:string ->
     ?call_timeout:float ->
-    ?rate_limit:rate_limit ->
+    ?rate_limit:Rate_limit_state.t ->
+    ?io:Io.t ->
     base_url:Uri.t ->
     Authorization.t ->
     t
@@ -116,9 +120,11 @@ module Make (Io : IO) : sig
   end
 
   (** A request URL that names its own origin goes out on the client's scheme, host and port. Every
-      outcome is logged: the request before it is dispatched, then the response or the error once
-      one is determined. A response that determines before the timeout feeds the rate-limit instance
-      even when the timeout wins the race. *)
+      request uses the client's stored [io], so concurrent calls share one transport value. A
+      timeout aborts the in-flight call. The client has no close or release operation, so the caller
+      owns the lifetime of a supplied [io]. Every outcome is logged: the request before it is
+      dispatched, then the response or the error once one is determined. A response that determines
+      before the timeout feeds the rate-limit instance even when the timeout wins the race. *)
   val call :
     ?log:'a Log.t ->
     t ->

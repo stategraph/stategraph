@@ -24,6 +24,17 @@ module Case_insensitive_list = Oth.Assert.Make (struct
 end)
 
 let () =
+  Oth.Assert.all_true [];
+  Oth.Assert.all_true [ true; true ];
+  Oth.Assert.all_false [];
+  Oth.Assert.all_false [ false; false ];
+  let msg = failure_message (fun () -> Oth.Assert.all_true [ true; false; false ]) in
+  check "all_true reports the first false position" (CCString.mem ~sub:"position 1" msg);
+  check "all_true stops at the first false" (not (CCString.mem ~sub:"position 2" msg));
+  let msg = failure_message (fun () -> Oth.Assert.all_false [ false; true; true ]) in
+  check "all_false reports the first true position" (CCString.mem ~sub:"position 1" msg);
+  check "all_false stops at the first true" (not (CCString.mem ~sub:"position 2" msg));
+
   check
     "a member passes"
     (not (fails (fun () -> Oth.Assert.List.str_mem ~searched:"b" [ "a"; "b"; "c" ])));

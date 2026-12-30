@@ -44,7 +44,7 @@ stategraph tenant gaps analyze \
   --format json
 ```
 
-Gap analysis runs in the background. The first call for a provider starts a scan and returns `{"status": "running", "started_at": "<timestamp>"}`, or a `status`, `started_at`, `error` row in table format. Run the command again when the scan finishes. Later calls read from the cache. For the full flow, see [Gap analysis](/docs/infrastructure-as-a-database/query/gap-analysis).
+Gap analysis runs in the background. The first call for a provider starts a scan and returns `{"status": "running", "started_at": "<timestamp>"}`, or a `status`, `started_at`, `error` row in table format. Run the command again when the scan finishes. Later calls read from the cache for 3 hours. After that, the next call starts a new scan and returns the `running` status again. In a script, check that the output has a `summary` before you use it. For the full flow, see [Gap analysis](/docs/infrastructure-as-a-database/query/gap-analysis).
 
 The default table has the columns `resource_type`, `service`, `id`, `region`, and `arn`, then a summary line of managed, unmanaged, and total cloud resource counts.
 
@@ -82,6 +82,8 @@ stategraph tenant gaps analyze \
   --provider aws \
   --source no-cache
 ```
+
+The command starts the scan and returns the `running` status. To read the result, run it again without `--source no-cache`: each `no-cache` call starts another scan.
 
 ## stategraph tenant gaps config
 
@@ -163,7 +165,18 @@ echo "Gap Analysis Report - $(date)"
 echo "================================"
 echo ""
 
-result=$(stategraph tenant gaps analyze --tenant $TENANT_ID --provider aws --source no-cache --format json)
+# Start a new scan, then wait for its result
+stategraph tenant gaps analyze --tenant $TENANT_ID --provider aws --source no-cache --format json > /dev/null || exit 1
+while true; do
+  result=$(stategraph tenant gaps analyze --tenant $TENANT_ID --provider aws --format json) || exit 1
+  echo "$result" | jq -e '.summary' > /dev/null && break
+  if [ "$(echo "$result" | jq -r '.status')" = "failed" ]; then
+    echo "$result" | jq -r '.error' >&2
+    exit 1
+  fi
+  # The failed status shows for 10 seconds, so check more often than that
+  sleep 5
+done
 
 total=$(echo $result | jq '.summary.total_aws_resources')
 managed=$(echo $result | jq '.summary.managed_by_stategraph')

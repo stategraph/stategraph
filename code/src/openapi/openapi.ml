@@ -103,25 +103,28 @@ module Request = struct
 end
 
 module type IO = sig
-  type 'a t
+  type 'a fut
+  type t
   type err
 
-  val ( >>= ) : 'a t -> ('a -> 'b t) -> 'b t
-  val return : 'a -> 'a t
+  val ( >>= ) : 'a fut -> ('a -> 'b fut) -> 'b fut
+  val return : 'a -> 'a fut
+  val create : unit -> t
 
   val call :
     ?body:string ->
     headers:(string * string) list ->
     meth:[ `Get | `Post | `Delete | `Patch | `Put ] ->
+    t ->
     Uri.t ->
-    (string Response.t, [> `Io_err of err ]) result t
+    (string Response.t, [> `Io_err of err ]) result fut
 end
 
 module Make (Io : IO) = struct
   let ( >>= ) = Io.( >>= )
 
-  let call { Request.meth; url; headers; body; responses } =
-    Io.call ?body ~headers ~meth url
+  let call io { Request.meth; url; headers; body; responses } =
+    Io.call ?body ~headers ~meth io url
     >>= function
     | Ok resp -> (
         let status = CCInt.to_string (Response.status resp) in

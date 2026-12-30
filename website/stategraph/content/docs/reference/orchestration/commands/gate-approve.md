@@ -15,6 +15,8 @@ stategraph gate approve <token> [<token> ...]
 
 `<token>` is the unique token of a gate, from the gate failure message. One comment can approve several tokens. To approve a gate without a token, approve the pull request.
 
+The author of the pull request cannot approve its gates. An approval counts for the latest commit only: after a push, approve the gate again.
+
 ## Security considerations
 
 !!! warning "Gate approvals bypass failed checks"

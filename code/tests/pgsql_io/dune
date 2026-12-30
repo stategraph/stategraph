@@ -1,3 +1,18 @@
 (test
  (name test)
+ (modules test)
  (libraries oth pgsql_io))
+
+(test
+ (name disconnect)
+ (modules disconnect)
+ (libraries
+  abb_fc
+  abb_intf
+  abb_scheduler_luv
+  abb_test
+  containers
+  oth
+  oth_abb
+  pgsql_io
+  unix))

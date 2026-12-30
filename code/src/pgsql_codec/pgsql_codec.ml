@@ -60,8 +60,8 @@ end = struct
     else (Error `Length, st)
 
   let bytes n st =
-    assert (n >= 0);
-    if st.State.pos + n <= st.State.stop then
+    if n < 0 then (Error `Invalid_frame, st)
+    else if st.State.pos + n <= st.State.stop then
       let s = Bytes.sub_string st.State.buf st.State.pos n in
       (Ok s, { st with State.pos = st.State.pos + n })
     else (Error (`Needed_bytes (n - (st.State.stop - st.State.pos))), st)
@@ -355,23 +355,22 @@ module Decode = struct
     | 'D' ->
         int16
         >>= fun columns ->
-        assert (columns > 0);
-        repeat
-          columns
-          (int32
-          >>= fun n ->
-          match Int32.to_int n with
-          | -1 -> return None
-          | n -> bytes n >>= fun s -> return (Some s))
-        >>= fun data -> return (DataRow { data })
+        if columns < 0 then fail `Invalid_frame
+        else
+          repeat
+            columns
+            (int32
+            >>= fun n ->
+            match Int32.to_int n with
+            | -1 -> return None
+            | n -> bytes n >>= fun s -> return (Some s))
+          >>= fun data -> return (DataRow { data })
     | 'I' -> return EmptyQueryResponse
     | 'E' ->
-        consume (len - 4) (bytes 1 >>= fun code -> string >>= fun msg -> return (code.[0], msg))
+        consume (len - 1) (bytes 1 >>= fun code -> string >>= fun msg -> return (code.[0], msg))
         >>= fun msgs ->
         bytes 1
-        >>= fun s ->
-        assert (s.[0] = '\000');
-        return (ErrorResponse { msgs })
+        >>= fun s -> if s.[0] = '\000' then return (ErrorResponse { msgs }) else fail `Invalid_frame
     | 'V' ->
         int32
         >>= fun n ->
@@ -389,12 +388,11 @@ module Decode = struct
         return (NegotiateProtocolVersion { minor_version; unrecognized_options })
     | 'n' -> return NoData
     | 'N' ->
-        consume (len - 4) (bytes 1 >>= fun code -> string >>= fun msg -> return (code.[0], msg))
+        consume (len - 1) (bytes 1 >>= fun code -> string >>= fun msg -> return (code.[0], msg))
         >>= fun msgs ->
         bytes 1
         >>= fun s ->
-        assert (s.[0] = '\000');
-        return (NoticeResponse { msgs })
+        if s.[0] = '\000' then return (NoticeResponse { msgs }) else fail `Invalid_frame
     | 'A' ->
         int32
         >>= fun pid ->

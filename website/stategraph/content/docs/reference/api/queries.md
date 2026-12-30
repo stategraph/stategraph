@@ -83,7 +83,7 @@ Returns the status of the gap analysis configuration.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `provider` | query | Yes | Cloud provider (for example `aws`) |
+| `provider` | query | Yes | Cloud provider: `aws` or `gcp` |
 
 Response:
 
@@ -109,13 +109,13 @@ GET /api/v1/tenants/{tenant_id}/gaps
 
 Returns unmanaged resources. Gap analysis runs asynchronously:
 
-1. The first request for a provider starts a background scan and returns `{ "status": "running", "started_at": <ts> }`.
-2. When the scan completes, repeat the request to get the result.
-3. Later calls get the result from the cache.
+1. The first request for a provider starts a background scan and returns `202` with `{ "status": "running", "started_at": "..." }`.
+2. Repeat the request, without `source=no-cache`, until it returns `200` with the result. `202` with `"status": "failed"` has the reason in `error`. A request more than 10 seconds after the failure starts a new scan.
+3. Later calls get the result from the cache, for 3 hours. `source=no-cache` starts a new scan on each request.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `provider` | query | Yes | Cloud provider |
+| `provider` | query | Yes | Cloud provider: `aws` or `gcp` |
 | `source` | query | No | `cache` (default) or `no-cache` |
 
 Response:
@@ -123,6 +123,7 @@ Response:
 ```json
 {
   "summary": {
+    "total_cloud_resources": 1500,
     "total_aws_resources": 1500,
     "managed_by_stategraph": 1200,
     "unmanaged": 300,

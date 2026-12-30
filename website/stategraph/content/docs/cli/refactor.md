@@ -20,6 +20,7 @@ Use it for structural HCL changes, such as:
 
 ```bash
 # 1. Start a session from your root module
+mkdir -p .stategraph
 stategraph refactor start
 
 # 2. Make HCL edits, then run step to detect changes
@@ -44,15 +45,18 @@ The session state is in the `.stategraph` directory of your root module.
 
 ### `stategraph refactor start`
 
-Starts a session, and takes a snapshot of the current HCL and state as the base for later `step` calls.
+Starts a session, and takes a snapshot of the current HCL as the base for later `step` calls. It does not read the state.
+
+The command writes the session to `.stategraph/refactor.json`. Create the `.stategraph` directory first:
 
 ```bash
+mkdir -p .stategraph
 stategraph refactor start
 ```
 
 ### `stategraph refactor step [OLD=NEW ...]`
 
-Detects what changed since the last `start` or `step`, maps removed addresses to added addresses, and prints each mapping as `OLD -> NEW`. Run it as many times as you need.
+Detects what changed since the last `start` or `step`, maps removed addresses to added addresses, and prints each mapping as `OLD -> NEW`. Run it as many times as you need. New addresses that replace nothing are listed under `New entries:`. When no removed address is left without a match, `step` exits 0.
 
 When detection cannot find where something moved, `step` exits non-zero and lists the unmatched `added` and `removed` addresses. An example is a resource that you renamed and changed at the same time. Give explicit mappings, one for each argument:
 
@@ -62,7 +66,7 @@ stategraph refactor step aws_instance.web=aws_instance.frontend
 
 ### `stategraph refactor complete`
 
-Ends the session, writes the mappings to a `moved` blocks file in your module, and prints the file name. Terraform and OpenTofu apply `moved` blocks on the next plan, so you do not need `terraform state mv`.
+Ends the session, writes the mappings as `moved` blocks to `moved_stategraph.tf` in your module, and prints the file name. The command overwrites an existing `moved_stategraph.tf`. To keep the blocks of an earlier session, move them to another file first. Terraform and OpenTofu apply `moved` blocks on the next plan, so you do not need `terraform state mv`.
 
 ```bash
 stategraph refactor complete
@@ -78,17 +82,17 @@ stategraph refactor abort
 
 ## How plan and apply drive a session
 
-When a session is active (a `.stategraph` directory is present), `stategraph tf plan` and `stategraph tf apply` run `step` and `complete` for you:
+When a session is active (the file `.stategraph/refactor.json` is present), `stategraph tf plan` and `stategraph tf apply` run `step` and `complete` for you:
 
 - `stategraph tf plan` runs a `step`, prints `WARNING: Running in refactor mode.`, and adds the detected `moved` blocks to the plan.
-- If a move is ambiguous, the plan stops, lists the unmatched added and removed addresses, and prints `Run 'stategraph refactor step' to resolve.` Give the `OLD=NEW` mapping to `stategraph refactor step`, then plan again.
-- `stategraph tf apply` also runs a step. After the commit succeeds, it prints `WARNING: Running in refactor mode. Finalizing refactor session.` and runs `complete`, which writes the `moved` blocks file and ends the session.
+- If a move is ambiguous, the plan stops, lists the unmatched added and removed addresses, and prints `Run 'stategraph refactor step' to resolve.` Give the `OLD=NEW` mapping to `stategraph refactor step`, then plan again. The plan also stops the first time it finds a new address that replaces nothing. When no removed address is left without a match, the session records the new address, so run the plan again.
+- `stategraph tf apply` without a plan file also runs a step, as part of its plan. With or without a plan file, after the commit succeeds, `apply` prints `WARNING: Running in refactor mode. Finalizing refactor session.` and runs `complete`, which writes the `moved` blocks file and ends the session.
 
 ## Notes
 
 - A session covers only the module where you ran `start`. Run it from the directory where you run `stategraph tf plan`.
 - `stategraph tf mtx` does not drive a refactor session. Use [`tf plan`](/docs/cli/tf) and `tf apply` in the module directory.
-- Do not commit `.stategraph/` during a refactor.
+- Do not commit `.stategraph/refactor.json`.
 - Refactor mode handles moves that are visible in HCL. It does not handle changes in provider behavior, for example an upstream provider that renames an attribute.
 
 ## Next Steps

@@ -9,7 +9,7 @@ Restructure a root module, such as repeated resources carved into one reusable m
 
 ## How Stategraph does it
 
-- `stategraph refactor start` opens a session for the root module. `stategraph refactor step` records each address move on the server: `OLD=NEW`.
+- `stategraph refactor start` opens a session for the root module. `stategraph refactor step` records each address move in the session, in the `.stategraph` directory of the root module: `OLD=NEW`.
 - While the session is open, `stategraph tf plan` carries the moves. Each moved resource shows its previous address and a `no-op` action.
 - `stategraph tf apply plan.json` rewrites the state addresses, writes `moved_stategraph.tf`, and closes the session. No resource is created or destroyed.
 - Until the apply, `stategraph refactor abort` discards the session and leaves state as it was.
@@ -34,6 +34,7 @@ You have my authorization to finalize the refactor with apply once the plan show
 The agent writes `modules/ecr_repository`, replaces each pair of resources with a module call, and records the moves:
 
 ```bash
+mkdir -p .stategraph
 stategraph refactor start
 stategraph refactor step aws_ecr_repository.api_server=module.ecr_api_server.aws_ecr_repository.this aws_ecr_lifecycle_policy.api_server=module.ecr_api_server.aws_ecr_lifecycle_policy.this
 stategraph tf plan --detailed-exitcode --skip-costs --skip-security --out plan.json

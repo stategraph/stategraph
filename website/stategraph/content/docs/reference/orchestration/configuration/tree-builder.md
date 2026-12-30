@@ -55,19 +55,19 @@ The tree builder runs as separate work manifests on your CI runner, not inline w
 
 1. If the database already has a tree for the commit, Orchestration uses it, and no new runs are needed.
 2. If not, Orchestration queues a `build-tree` run. The runner executes your script and returns the file list with the IDs.
-3. Orchestration then queues a `build-config` run, which loads `.stategraph/config.yml` for that commit.
+3. If the [config builder](/docs/reference/orchestration/configuration/config-builder) is on, Orchestration then queues a `build-config` run, which runs the config builder script for that commit.
 4. Orchestration stores the tree (commit SHA, paths, and IDs) in the database. Later events on that commit skip both runs.
 
 A file is changed when its `id` differs between the feature branch tree and the destination branch tree.
 
 ### The Pull Request Run Sequence
 
-Both branches of a pull request need a file inventory. With the tree builder and build config enabled, a new pull request where Orchestration has seen neither branch produces up to 5 runs (up to 7 with the indexer):
+Both branches of a pull request need a file inventory. With the tree builder and the [config builder](/docs/reference/orchestration/configuration/config-builder) on, a new pull request where Orchestration has seen neither branch produces up to 5 runs (up to 7 with the indexer):
 
 1. Destination branch: `build-tree` (runs your script).
-2. Destination branch: `build-config` (loads `.stategraph/config.yml`).
+2. Destination branch: `build-config` (runs the config builder script).
 3. Feature branch: `build-tree` (runs your script).
-4. Feature branch: `build-config` (loads `.stategraph/config.yml`).
+4. Feature branch: `build-config` (runs the config builder script).
 5. Feature branch: plan or apply (waits for both trees).
 
 - The two branches build in parallel, so you see runs for both at the same time.
@@ -82,9 +82,9 @@ With the tree builder, GitHub shows more check runs on your pull request than th
 | Check name | Branch | What it does |
 | --- | --- | --- |
 | `stategraph build-tree main` | destination | Runs your script against `main` and stores the inventory. |
-| `stategraph build-config main` | destination | Loads `.stategraph/config.yml` from `main`. |
+| `stategraph build-config main` | destination | With the config builder on: runs its script against `main`. |
 | `stategraph build-tree` | feature | Runs your script against your branch and stores the inventory. |
-| `stategraph build-config` | feature | Loads `.stategraph/config.yml` from your branch. |
+| `stategraph build-config` | feature | With the config builder on: runs its script against your branch. |
 | `stategraph plan` | feature | Compares inventories and runs the plan. |
 
 These checks are normal. The destination branch checks (`... main`) are there because Orchestration needs both sides of the diff. Later pull requests to the same `main` commit do not show them.

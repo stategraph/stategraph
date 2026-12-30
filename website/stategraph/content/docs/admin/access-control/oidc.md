@@ -24,6 +24,9 @@ STATEGRAPH_OAUTH_CLIENT_SECRET=your-client-secret
 
 # Your Stategraph URL
 STATEGRAPH_UI_BASE=https://stategraph.example.com
+
+# Callback URL base: the same URL
+STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
 ### Optional environment variables
@@ -31,9 +34,6 @@ STATEGRAPH_UI_BASE=https://stategraph.example.com
 ```bash
 # Restrict to an email domain
 STATEGRAPH_OAUTH_EMAIL_DOMAIN=example.com
-
-# Callback URL base (if different from the UI base)
-STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 
 # Scopes that sign-in requests after openid email profile, separated by whitespace
 STATEGRAPH_OAUTH_OIDC_EXTRA_SCOPE=groups
@@ -43,7 +43,7 @@ STATEGRAPH_OAUTH_OIDC_GROUPS_CLAIM=groups
 ```
 
 !!! note "Callback URL"
-    Register the callback URL `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/oidc/callback` with your OIDC provider. Without `STATEGRAPH_OAUTH_REDIRECT_BASE`, the base is `http://localhost:<port>`, for local development only. Stategraph logs the callback URL at startup.
+    Register the callback URL `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/oidc/callback` with your OIDC provider. Always set `STATEGRAPH_OAUTH_REDIRECT_BASE`: its default is an internal port of the container. For a container on your own machine, the value is `http://localhost:8080`. Stategraph logs the callback URL at startup.
 
 With OIDC, the sign-in page forwards to your identity provider without a click.
 
@@ -117,17 +117,19 @@ Use **Token Preview** on the authorization server to check that the ID token has
 
 1. In the Auth0 Dashboard, go to **Applications** > **Create Application**.
 2. Select **Regular Web Applications**.
-3. In Settings, set **Allowed Callback URLs** to `https://stategraph.example.com/oauth2/oidc/callback` and **Allowed Logout URLs** to `https://stategraph.example.com`.
+3. In Settings, set **Allowed Callback URLs** to `https://stategraph.example.com/oauth2/oidc/callback` and **Allowed Logout URLs** to `https://stategraph.example.com/login`.
 4. Copy the Domain, Client ID, and Client Secret.
 
 #### Configuration
 
 ```bash
 STATEGRAPH_OAUTH_TYPE=oidc
-STATEGRAPH_OAUTH_OIDC_ISSUER_URL=https://your-tenant.auth0.com
+STATEGRAPH_OAUTH_OIDC_ISSUER_URL=https://your-tenant.auth0.com/
 STATEGRAPH_OAUTH_CLIENT_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 STATEGRAPH_OAUTH_CLIENT_SECRET=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
+
+Keep the trailing slash: it is part of the Auth0 issuer. For an Auth0 custom domain, also set `STATEGRAPH_OAUTH_OIDC_USE_AUTH0_LOGOUT=true`.
 
 ### Azure AD (Entra ID)
 
@@ -210,6 +212,8 @@ The issuer URL is the base URL of your OIDC provider. Most providers publish the
 ```text
 {issuer_url}/.well-known/openid-configuration
 ```
+
+Set `STATEGRAPH_OAUTH_OIDC_ISSUER_URL` to the exact value of the `issuer` field in that document, a trailing slash included. With another value, the server does not accept requests.
 
 For example:
 

@@ -86,8 +86,8 @@ let eval_union =
         not (Sg_caps_reach.is_empty actions.C.modified && Sg_caps_reach.is_empty actions.C.pulled_in)
       in
       let e_eng = R.eval rules ~groups:[ "eng-web" ] in
-      Oth.Assert.true_ (reaches_something e_eng.C.preview);
-      Oth.Assert.true_ (Sg_caps_trie_scope.is_empty e_eng.C.admin);
+      Oth.Assert.all_true
+        [ reaches_something e_eng.C.preview; Sg_caps_trie_scope.is_empty e_eng.C.admin ];
       let e_plat = R.eval rules ~groups:[ "platform" ] in
       Oth.Assert.true_ (Sg_caps_trie_scope.is_full e_plat.C.admin);
       Oth.Assert.not_true (reaches_something e_plat.C.preview);
@@ -111,8 +111,11 @@ let eval_unions_read_sensitive =
       let rules = [ rule (R.Group "eng-*") first; rule (R.Group "sre-*") second ] in
       (* Two groups whose conditions match, each granting one state: the join reads both. *)
       let both = R.eval rules ~groups:[ "eng-web"; "sre-oncall" ] in
-      Oth.Assert.true_ (reads_sensitive both ~tenant:"t1" ~state:"s1");
-      Oth.Assert.true_ (reads_sensitive both ~tenant:"t1" ~state:"s2");
+      Oth.Assert.all_true
+        [
+          reads_sensitive both ~tenant:"t1" ~state:"s1";
+          reads_sensitive both ~tenant:"t1" ~state:"s2";
+        ];
       Oth.Assert.not_true (reads_sensitive both ~tenant:"t1" ~state:"s3");
       (* One of the two matches, so only its state is read. *)
       let one = R.eval rules ~groups:[ "eng-web" ] in

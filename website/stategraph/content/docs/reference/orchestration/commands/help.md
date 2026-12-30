@@ -11,7 +11,7 @@ Stategraph Orchestration takes its commands from comments on a pull request, not
 - GitHub and GitLab accept the same commands.
 - Backticks around the command are ignored, so `` `stategraph plan` `` pasted as inline code still runs.
 - Only new comments run commands. Editing a comment does not.
-- On GitHub, a comment with an unknown command gets a reply with the list of commands.
+- A comment with an unknown command gets a reply with the list of commands.
 
 ## Usage
 

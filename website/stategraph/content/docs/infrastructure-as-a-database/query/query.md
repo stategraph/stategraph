@@ -57,6 +57,7 @@ To query by resource type or provider, use the `resources` table.
 | `updated_at` | timestamp | Last update time |
 | `deleted_at` | timestamp | Deletion time (if deleted) |
 | `deleted_by` | uuid | User who deleted it (if deleted) |
+| `schema_version` | integer | Version of the data that Stategraph derives from the configuration of the state |
 
 ### resources
 
@@ -159,9 +160,17 @@ Terraform check results:
 
 - `cost_snapshots` and `cost_snapshot_resources`: see [Querying Cost Data](/docs/infrastructure-as-a-database/cost/queries).
 - `hcl`, `hcl_refs`, `files`, `tfvars`, `transaction_subgraphs`, `revision_hashes`, and `revision_tx_hashes`.
+- `security_scans` and `security_scan_findings`: see [Security scanning](/docs/infrastructure-as-a-database/security).
+- `transaction_plan_operations`, `transaction_output_chunks`, `focus_billing_sources`, and `tenant_members`, which shows rows only to users who manage the members of the tenant.
 - With Stategraph Orchestration on: GitHub and GitLab data for your tenant, such as runs, pull requests, gates, drift schedules, pull request stacks, and unlock timestamps.
 
+With Orchestration on, SQL queries also read the Orchestration tables. `github_work_manifests` holds the runs, and `github_pull_requests` the pull requests. For GitLab, use `gitlab_work_manifests` and `gitlab_pull_requests`. `github_pull_request_dirspace_summaries` holds the state of each directory and workspace of a GitHub pull request: `applied`, `planned`, `failed`, or `stale`. `work_manifest_results` holds the success or failure of each directory and workspace in a run. `dirspace_pull_request_locks` holds the directories and workspaces that each pull request locks, and `drift_schedules` the drift schedules.
+
 `stategraph sql schema` lists all tables and columns.
+
+### Sensitive values
+
+Results show `__SENSITIVE__` in place of sensitive attributes, outputs, and variables. To read the values, use `--sensitive` with `stategraph sql query`, or `sensitive=true` with the API. The server returns them only for the states that your read-sensitive grant covers. See [SQL commands](/docs/cli/sql).
 
 ## Query examples
 
@@ -401,7 +410,7 @@ WHERE resource_address = 'aws_security_group.main'
 ## Tips
 
 - Select only the columns that you need, for faster queries.
-- Filters on `type` and `address` use an index and are fast.
+- Filters on `state_id`, alone or with `address`, use an index and are fast.
 - Build complex queries step by step.
 
 ## Error messages
@@ -411,6 +420,11 @@ WHERE resource_address = 'aws_security_group.main'
 | `QUERY_ERR` | Invalid SQL syntax | Check the query structure |
 | `UNKNOWN_COLUMN_ERR` | The column does not exist | Check the column names |
 | `TYPE_MISMATCH_ERR` | Wrong data type in a comparison | Cast the values |
+| `TABLE_ACCESS_ERR` | The table does not exist or is not open to queries | List the tables with `stategraph sql schema` |
+| `FUNC_ACCESS_ERR` | The function is not open to queries | Use a supported function |
+| `CONSTRUCT_NOT_ALLOWED_ERR` | The SQL construct is not supported | Rewrite the query without it |
+| `AMBIGUOUS_COLUMN_ERR` | More than one table has the column | Prefix the column with its table |
+| `TIMEOUT_ERR` | The query ran too long | Add filters or a `LIMIT` |
 
 ## Next steps
 

@@ -9,7 +9,7 @@ Stategraph Orchestration shows the monthly cost change of each pull request in t
 
 ## Enabling Cost Estimation
 
-Cost estimation is on by default. To turn it off, or to change the currency, set `cost_estimation` in `.stategraph/config.yml`:
+Cost estimation is on by default on Stategraph Cloud, and on a self-hosted server that has an Infracost backend. On a self-hosted server without one, it is off: set `enabled: true` and give the runner [your own key](#infracost-api-key). To turn it off, or to change the currency, set `cost_estimation` in `.stategraph/config.yml`:
 
 ```yaml
 cost_estimation:
@@ -51,7 +51,7 @@ When Infracost cannot make the estimate, the section shows **Error calculating C
 
 Infracost gets its prices from a cloud pricing API. The runner reaches it in one of two ways, on GitHub Actions and GitLab CI runners alike:
 
-- Through the Stategraph server. On [Stategraph Cloud](https://app.stategraph.cloud), you need no key: the server has its own Infracost credentials. On a self-hosted deployment, this is off until you set `INFRACOST_PRICING_API_ENDPOINT` and `SELF_HOSTED_INFRACOST_API_KEY` on the server. See [Environment variables](/docs/admin/operations/environment-variables).
+- Through the Stategraph server. On [Stategraph Cloud](https://app.stategraph.cloud), you need no key: the server has its own Infracost credentials. On a self-hosted deployment, this is off until the server has a price source. To use the [price book](/docs/admin/self-hosting/cost) of your server, set `STATEGRAPH_COST_ENABLED=true`, which loads it, and set `PRICING_DB_HOST` to its database host. Or set `INFRACOST_PRICING_API_ENDPOINT` and `SELF_HOSTED_INFRACOST_API_KEY`, and the server forwards the requests to that pricing API. When both are configured, the server uses the pricing API. See [Environment variables](/docs/admin/operations/environment-variables).
 - With your own key. When `INFRACOST_API_KEY` is set, the runner uses the public Infracost API directly. Get a free key on the [Infracost website](https://www.infracost.io/), or use your [Infracost Cloud](https://www.infracost.io/docs/infracost_cloud/get_started/) account.
 
 To give the runner your key:
@@ -66,7 +66,7 @@ For both procedures in full, see [Secrets and variables](/docs/orchestration/con
 
 ## Customizing Infracost
 
-The runner reads these environment variables. Set them with an [`env` hook](/docs/reference/orchestration/configuration/hooks), in a [workflow](/docs/reference/orchestration/configuration/workflows), or as GitHub secrets or GitLab CI/CD variables.
+The runner reads these environment variables. Set them with an [`env` hook](/docs/reference/orchestration/configuration/hooks) under `hooks.all.pre` or `hooks.plan.pre`, or as GitHub secrets or GitLab CI/CD variables. An `env` step in a [workflow](/docs/reference/orchestration/configuration/workflows) runs after the estimate and does not change it.
 
 | Variable | Description |
 |----------|-------------|

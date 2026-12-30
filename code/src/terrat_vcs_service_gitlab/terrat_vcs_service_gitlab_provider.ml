@@ -2380,13 +2380,22 @@ module Db = struct
               Logs.info (fun m ->
                   m "%s : QUERY_WORK_MANIFEST : id=%a : time=%f" request_id Uuidm.pp id time))
             (fun () ->
+              let module Wm = Terrat_work_manifest3 in
               query_work_manifest ~request_id db id
-              >>| function
-              | Some wm ->
-                  let module Wm = Terrat_work_manifest3 in
-                  assert (wm.Wm.state = Wm.State.Queued);
-                  Some (wm, compute_node, job_id)
-              | None -> None)
+              >>= function
+              | Some wm -> (
+                  match wm.Wm.state with
+                  | Wm.State.Queued -> Abbs_fc.return_ok (Some (wm, compute_node, job_id))
+                  | (Wm.State.Running | Wm.State.Completed | Wm.State.Aborted) as state ->
+                      Logs.err (fun m ->
+                          m
+                            "%s : QUERY_WORK_MANIFEST : id=%a : unexpected_state=%s"
+                            request_id
+                            Uuidm.pp
+                            id
+                            (Wm.State.to_string state));
+                      Abbs_fc.return_err `Error)
+              | None -> Abbs_fc.return_ok None)
       | _ :: _ -> assert false
     in
     let open Abb.Future.Infix_monad in

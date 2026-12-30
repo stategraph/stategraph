@@ -21,7 +21,7 @@ GitHub OAuth signs the members of your GitHub organizations in to Stategraph wit
 https://stategraph.example.com/oauth2/github/callback
 ```
 
-For local development:
+For local development, also set `STATEGRAPH_OAUTH_REDIRECT_BASE=http://localhost:8080`:
 
 ```text
 http://localhost:8080/oauth2/github/callback
@@ -46,6 +46,9 @@ STATEGRAPH_OAUTH_GITHUB_ORG=acme,acme-other-entity
 
 # Your public URL
 STATEGRAPH_UI_BASE=https://stategraph.example.com
+
+# Callback URL base: the same URL
+STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
 ### Optional environment variables
@@ -53,15 +56,12 @@ STATEGRAPH_UI_BASE=https://stategraph.example.com
 ```bash
 # Restrict to an email domain. Skip this if some of your developers have a personal primary email on GitHub: they could not sign in
 STATEGRAPH_OAUTH_EMAIL_DOMAIN=example.com
-
-# Callback URL base (set this for any non-local deployment)
-STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
 Anyone can create a GitHub account, so Stategraph requires `STATEGRAPH_OAUTH_GITHUB_ORG`: without at least one organization, Stategraph does not start.
 
 !!! note "Callback URL"
-    The callback URL is `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/github/callback`. Without `STATEGRAPH_OAUTH_REDIRECT_BASE`, the base is `http://localhost:<port>`, which works only for local development. Stategraph logs the callback URL at startup.
+    The callback URL is `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/github/callback`. Always set `STATEGRAPH_OAUTH_REDIRECT_BASE`: its default is an internal port of the container. Stategraph logs the callback URL at startup.
 
 ### What Stategraph reads from GitHub
 

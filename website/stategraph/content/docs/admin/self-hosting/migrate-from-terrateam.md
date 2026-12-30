@@ -19,7 +19,7 @@ The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, 
 |---|---|---|
 | Image | `terrat-oss` or `terrat-ee` | `stategraph-server-oss:<version>` or `stategraph-server:<version>` |
 | Databases | `terrateam` | `terrateam`: the Terrateam tables in the schema `orchestration`, and the Stategraph tables in the schema `public` |
-| Console | Terrateam console, GitHub sign-in | Stategraph console, local or OIDC sign-in |
+| Console | Terrateam console, GitHub sign-in | Stategraph console, with local, Google, GitHub, or OIDC sign-in |
 | Webhook and runner URLs | `https://<host>/api/github/v1/...` | the same |
 | License | none | Open Source: none. Licensed build: `STATEGRAPH_LICENSE_KEY` |
 | PostgreSQL | 14 or later | 15 or later |
@@ -32,7 +32,7 @@ The PostgreSQL server, the Terrateam database, the GitHub App, the webhook URL, 
 4. Set `GITHUB_APP_URL` to the page of the App, for example `https://github.com/apps/<slug>`.
 5. For the licensed build, get a license key.
 6. Make a backup of the Terrateam database.
-7. Change API clients that call `GET /api/v1/whoami` to `GET /api/v1/terrateam/whoami`. All other API paths stay the same.
+7. Change API clients that call `GET /api/v1/whoami` to `GET /api/v1/terrateam/whoami`, and `GET /api/v1/tasks/{id}` to `GET /api/v1/terrateam/tasks/{id}`. All other API paths stay the same.
 
 ## Environment
 
@@ -157,7 +157,7 @@ To go back to Terrateam before step 5, scale the Stategraph service to zero, mov
 
 ## After the start
 
-1. Open the old URL and create the first instance admin in the setup screen. On the licensed build, the setup screen asks for the license key first, unless `STATEGRAPH_LICENSE_KEY` is set. With Google or OIDC sign-in, the first person who signs in becomes the instance admin.
+1. Open the old URL and create the first instance admin in the setup screen. On the licensed build, the setup screen asks for the license key first, unless `STATEGRAPH_LICENSE_KEY` is set. With Google, GitHub, or OIDC sign-in, the first person who signs in becomes the instance admin.
 2. Open **Getting started**, then **Connect GitHub**, and link each installation to a tenant. With the API: `PUT /api/v1/tenants/{tenant_id}/vcs-installations/github/{installation_core_id}`, with the ids from `GET /api/v1/vcs-installations/github/unclaimed`. For a GitLab group, use `gitlab` as the provider and the `core_id` from the `orchestration.gitlab_installations_map` table.
 3. Open **Orchestration**. It shows the runs from before the migration.
 4. Open a pull request. The plan runs with the same workflow. Pull requests that were planned before the migration keep their plans.

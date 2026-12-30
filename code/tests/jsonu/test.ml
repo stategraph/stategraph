@@ -42,16 +42,22 @@ let test_assoc =
       let base = `Assoc [ ("foo", `Int 1); ("bar", `String "foo") ] in
       let override = `Assoc [ ("foo", `Int 2); ("bar", `String "baz") ] in
       let res = CCResult.get_exn (Jsonu.merge ~base override) in
-      Oth.Assert.true_ (Yojson.Safe.Util.member "foo" res = `Int 2);
-      Oth.Assert.true_ (Yojson.Safe.Util.member "bar" res = `String "baz"))
+      Oth.Assert.all_true
+        [
+          Yojson.Safe.Util.member "foo" res = `Int 2;
+          Yojson.Safe.Util.member "bar" res = `String "baz";
+        ])
 
 let test_assoc_extra_keys_in_base =
   Oth.test ~name:"Test Assoc extra keys in base" (fun _ ->
       let base = `Assoc [ ("foo", `Int 1); ("bar", `String "foo") ] in
       let override = `Assoc [ ("foo", `Int 2) ] in
       let res = CCResult.get_exn (Jsonu.merge ~base override) in
-      Oth.Assert.true_ (Yojson.Safe.Util.member "foo" res = `Int 2);
-      Oth.Assert.true_ (Yojson.Safe.Util.member "bar" res = `String "foo"))
+      Oth.Assert.all_true
+        [
+          Yojson.Safe.Util.member "foo" res = `Int 2;
+          Yojson.Safe.Util.member "bar" res = `String "foo";
+        ])
 
 let test_type_mismatch_err =
   Oth.test ~name:"Test type mismatch err" (fun _ ->
@@ -71,11 +77,12 @@ let test_type_mismatch_err =
 let test_null_is_identity =
   Oth.test ~name:"Test null_is_identity" (fun _ ->
       (* null override preserves base when null_is_identity is true *)
-      Oth.Assert.true_
-        (Jsonu.merge ~null_is_identity:true ~base:(`Bool true) `Null = Ok (`Bool true));
-      Oth.Assert.true_ (Jsonu.merge ~null_is_identity:true ~base:(`Int 1) `Null = Ok (`Int 1));
-      Oth.Assert.true_
-        (Jsonu.merge ~null_is_identity:true ~base:(`String "s") `Null = Ok (`String "s"));
+      Oth.Assert.all_true
+        [
+          Jsonu.merge ~null_is_identity:true ~base:(`Bool true) `Null = Ok (`Bool true);
+          Jsonu.merge ~null_is_identity:true ~base:(`Int 1) `Null = Ok (`Int 1);
+          Jsonu.merge ~null_is_identity:true ~base:(`String "s") `Null = Ok (`String "s");
+        ];
       (* null base is still replaced by override *)
       Oth.Assert.true_ (Jsonu.merge ~null_is_identity:true ~base:`Null (`Int 1) = Ok (`Int 1));
       (* null base with null override stays null *)
@@ -84,11 +91,17 @@ let test_null_is_identity =
       let base = `Assoc [ ("foo", `Int 1); ("bar", `String "hello") ] in
       let override = `Assoc [ ("foo", `Null) ] in
       let res = CCResult.get_exn (Jsonu.merge ~null_is_identity:true ~base override) in
-      Oth.Assert.true_ (Yojson.Safe.Util.member "foo" res = `Int 1);
-      Oth.Assert.true_ (Yojson.Safe.Util.member "bar" res = `String "hello");
+      Oth.Assert.all_true
+        [
+          Yojson.Safe.Util.member "foo" res = `Int 1;
+          Yojson.Safe.Util.member "bar" res = `String "hello";
+        ];
       (* default behavior unchanged: null override replaces base *)
-      Oth.Assert.true_ (Jsonu.merge ~base:(`Bool true) `Null = Ok `Null);
-      Oth.Assert.true_ (Jsonu.merge ~base:(`Int 1) `Null = Ok `Null);
+      Oth.Assert.all_true
+        [
+          Jsonu.merge ~base:(`Bool true) `Null = Ok `Null;
+          Jsonu.merge ~base:(`Int 1) `Null = Ok `Null;
+        ];
       ())
 
 let test_list_append_mode =
@@ -179,8 +192,11 @@ let test_list_dedup_object_key_order =
       let base = `List [ hook [ ("type", `String "run"); ("cmd", `String "echo") ] ] in
       let override = `List [ hook [ ("cmd", `String "echo"); ("type", `String "run") ] ] in
       (* The same hook, written with its keys in the other order, is the same item. *)
-      Oth.Assert.true_ (Jsonu.merge ~list:`Prepend_dedup ~base override = Ok override);
-      Oth.Assert.true_ (Jsonu.merge ~list:`Append_dedup ~base override = Ok base);
+      Oth.Assert.all_true
+        [
+          Jsonu.merge ~list:`Prepend_dedup ~base override = Ok override;
+          Jsonu.merge ~list:`Append_dedup ~base override = Ok base;
+        ];
       ())
 
 (* The shape of #1789: the config builder emits the same post hook the repository configuration

@@ -4,6 +4,7 @@ module type Shared =
      and type Api.Account.t = Terrat_vcs_api_github.Account.t
      and type Api.Config.t = Terrat_vcs_api_github.Config.t
      and type Api.Config.vcs_config = Terrat_vcs_api_github.Config.vcs_config
+     and type Api.Config.api_cache = Terrat_vcs_api_github.Config.api_cache
      and type Api.User.Id.t = string
      and type Api.User.t = Terrat_vcs_api_github.User.t
      and type Api.Pull_request.Id.t = int

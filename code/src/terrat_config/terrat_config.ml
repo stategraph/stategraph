@@ -37,6 +37,15 @@ module Github = struct
   let default_github_app_url = Uri.of_string "https://github.com/apps/stategraph"
   let default_github_web_base_url = Uri.of_string "https://github.com"
 
+  (* The capacity of the process-wide GitHub response cache, in megabytes. *)
+  let default_api_cache_capacity_mb = 100
+
+  (* The lifetime of a cached GitHub 404 response, in seconds. *)
+  let default_api_cache_404_ttl_seconds = 60
+
+  (* The capacity of the GitHub 404 response cache, in kilobytes. *)
+  let default_api_cache_404_capacity_kb = 1024
+
   (* The longest pause the client takes before a request, in seconds. A computed pause
      beyond it fails the request instead of stalling it. The value mirrors
      [Githubc2_abb.default_max_wait]. *)
@@ -47,6 +56,9 @@ module Github = struct
 
   type t = {
     api_base_url : Uri.t;
+    api_cache_404_capacity_kb : int;
+    api_cache_404_ttl_seconds : int;
+    api_cache_capacity_mb : int;
     app_client_id : string;
     app_client_secret : (string[@opaque]);
     app_id : string;
@@ -62,6 +74,9 @@ module Github = struct
   [@@deriving show]
 
   let api_base_url t = t.api_base_url
+  let api_cache_404_capacity_kb t = t.api_cache_404_capacity_kb
+  let api_cache_404_ttl_seconds t = t.api_cache_404_ttl_seconds
+  let api_cache_capacity_mb t = t.api_cache_capacity_mb
   let app_client_id t = t.app_client_id
   let app_client_secret t = t.app_client_secret
   let app_id t = t.app_id
@@ -202,6 +217,27 @@ let load_positive_float ~getenv ~key ~default =
       of_opt fail (CCFloat.of_string_opt v)
       >>= fun v -> of_opt fail (if v > 0.0 && Float.is_finite v then Some v else None)
 
+(* Unset or empty reads as the default. A present value must parse, and [pred] must accept the
+   parsed value. [fail] runs only for a present value, and its error serves parse and range
+   failures alike. *)
+let load_int ~getenv ~key ~default ~fail ~pred =
+  match getenv key with
+  | None | Some "" -> Ok default
+  | Some v ->
+      let error = fail () in
+      let open CCResult.Infix in
+      of_opt error (CCInt.of_string v) >>= fun v -> of_opt error (if pred v then Some v else None)
+
+(* Unset reads as the default. A present value must parse and be greater than zero, so an empty
+   value is an error: a mis-set cache knob must surface instead of silently using the default. *)
+let load_positive_int ~getenv ~key ~default =
+  match getenv key with
+  | None -> Ok default
+  | Some v ->
+      let error = `Key_error (Printf.sprintf "%s: must be a positive integer" key) in
+      let open CCResult.Infix in
+      of_opt error (CCInt.of_string v) >>= fun v -> of_opt error (if v > 0 then Some v else None)
+
 let vcs_call_timeout ~getenv =
   load_positive_float ~getenv ~key:"TERRAT_VCS_CALL_TIMEOUT" ~default:default_vcs_call_timeout
 
@@ -280,6 +316,21 @@ let github_of_parts
       Uri.of_string
       (getenv "GITHUB_WEB_BASE_URL")
   in
+  load_positive_int
+    ~getenv
+    ~key:"GITHUB_API_CACHE_CAPACITY_MB"
+    ~default:Github.default_api_cache_capacity_mb
+  >>= fun api_cache_capacity_mb ->
+  load_positive_int
+    ~getenv
+    ~key:"GITHUB_API_CACHE_404_TTL_SECONDS"
+    ~default:Github.default_api_cache_404_ttl_seconds
+  >>= fun api_cache_404_ttl_seconds ->
+  load_positive_int
+    ~getenv
+    ~key:"GITHUB_API_CACHE_404_CAPACITY_KB"
+    ~default:Github.default_api_cache_404_capacity_kb
+  >>= fun api_cache_404_capacity_kb ->
   vcs_call_timeout ~getenv
   >>= fun call_timeout ->
   load_positive_float
@@ -296,6 +347,9 @@ let github_of_parts
   Ok
     {
       Github.api_base_url;
+      api_cache_404_capacity_kb;
+      api_cache_404_ttl_seconds;
+      api_cache_capacity_mb;
       app_client_id;
       app_client_secret;
       app_id;
@@ -385,28 +439,21 @@ let load_session_cookie_name ~getenv =
   | Some name when CCString.for_all is_cookie_name_char name -> Ok name
   | Some _ -> Error (`Key_error "TERRAT_SESSION_COOKIE_NAME: must be a valid cookie name")
 
+let load_days ~getenv ~key ~min ~default =
+  load_int
+    ~getenv
+    ~key
+    ~default
+    ~fail:(fun () -> `Key_error (Printf.sprintf "%s: must be an integer of at least %d" key min))
+    ~pred:(fun v -> v >= min)
+
 (* The floor is one day, so zero would keep nothing. *)
 let load_repo_tree_retention_days ~getenv =
-  match getenv "TERRAT_REPO_TREE_RETENTION_DAYS" with
-  | None | Some "" -> Ok default_repo_tree_retention_days
-  | Some days ->
-      let open CCResult.Infix in
-      of_opt
-        (`Key_error "TERRAT_REPO_TREE_RETENTION_DAYS: must be an integer of at least 1")
-        (CCInt.of_string days)
-      >>= fun days ->
-      of_opt
-        (`Key_error "TERRAT_REPO_TREE_RETENTION_DAYS: must be an integer of at least 1")
-        (if days >= 1 then Some days else None)
-
-let load_days ~getenv ~key ~min ~default =
-  match getenv key with
-  | None | Some "" -> Ok default
-  | Some days ->
-      let fail = `Key_error (Printf.sprintf "%s: must be an integer of at least %d" key min) in
-      let open CCResult.Infix in
-      of_opt fail (CCInt.of_string days)
-      >>= fun days -> of_opt fail (if days >= min then Some days else None)
+  load_days
+    ~getenv
+    ~key:"TERRAT_REPO_TREE_RETENTION_DAYS"
+    ~min:1
+    ~default:default_repo_tree_retention_days
 
 let load_installation_retention ~getenv =
   let module R = Installation_retention in

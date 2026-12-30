@@ -72,6 +72,8 @@ hooks:
       - type: drift_create_issue
 ```
 
+The hook opens issues for the `terraform`, `tofu`, `terragrunt`, and `cdktf` engines. Drift of any other engine opens no issue.
+
 - On GitHub, you need no setup. The runner opens the issue with the token that Orchestration provides for the run.
 - On GitLab, add a project, group, or personal access token with the `api` scope as a masked CI/CD variable named `TERRATEAM_DRIFT_ACCESS_TOKEN`. The runner opens the issue with it.
 - GitLab drift issues have the labels `terrateam` and `drift`. The runner searches the open issues with these labels to avoid duplicates.
@@ -84,6 +86,16 @@ hooks:
     post:
       - type: drift_create_issue
         group_by: dirspace
+```
+
+A plan that changes only output values also opens an issue. To leave these plans out, set `ignore_output_only_plans: true`. A plan that also reports objects that changed outside of Terraform still opens an issue:
+
+```yaml
+hooks:
+  plan:
+    post:
+      - type: drift_create_issue
+        ignore_output_only_plans: true
 ```
 
 See the [drift configuration reference](/docs/reference/orchestration/configuration/drift#grouping) for details.

@@ -270,6 +270,7 @@ let stategraph_tables =
             make ~name:"resolvable" ~type_:Type_.Bool ();
             make ~name:"from_depends_on" ~type_:Type_.Bool ();
             make ~name:"to_call" ~type_:Type_.Text ();
+            make ~name:"ref_state_id" ~type_:Type_.Uuid ();
           ];
       Table.make
         ~name:"tf_modules"

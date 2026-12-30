@@ -49,6 +49,8 @@ stategraph tf plan --tenant <tenant-id> [--out <plan-file>] [options]
 | `--var-file` | No | Path to a variable file |
 | `--force` | No | Add a node address to the plan. Accepts globs, for example `data.*`. Repeatable. |
 | `--skip-refresh` | No | Skip the state refresh (passes `-refresh=false` to `terraform plan`) |
+| `--skip-data-source-refresh` | No | Do not check whether the result of a data source changed. When the configuration has not changed, the plan then reports no changes. By default, each plan refreshes the data sources first, to detect a result that moved. |
+| `--upgrade` | No | Resolve each module version constraint again, to the newest release that it allows. By default, a constraint keeps the release that it resolved to. |
 | `--skip-costs` | No | Skip the cost-delta preview after the plan diff |
 | `--costs-wait` | No | Maximum seconds to wait for the cost delta. Default: `3`. Not with `--skip-costs`. |
 | `--skip-security` | No | Skip the security-impact preview after the plan diff |
@@ -127,9 +129,9 @@ stategraph tf apply [options] [<plan-file>]
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--skip-revision-check` | No | Skip the revision hash check between plan and apply |
-| `--auto-approve` | No | Skip the approval prompt when you apply without a plan file. No effect with a plan file. |
+| `--auto-approve` | No | Skip the approval prompt when you apply without a plan file. With a plan file, the flag is an error. |
 
-The plan file records the state revision. If the state changed after the plan, `apply` stops, so you never apply a stale plan. Plan again.
+The plan file records a hash of your HCL, tfvars, and attached files. If they changed after the plan, `apply` stops. Plan again. The server also runs a [conflict check](/docs/infrastructure-as-a-database/resource-locking): if another transaction committed changes to overlapping resources after the plan, it rejects the apply. `--skip-revision-check` does not skip the conflict check.
 
 ### Applying without a plan file
 
@@ -143,7 +145,7 @@ The prompt needs an interactive terminal. When stdin is not a tty, or with `--si
 
 When the plan has no changes, `apply` does not prompt.
 
-In this form, `apply` accepts the `stategraph tf plan` options for its new plan, except `--out`, `--diagnostics`, and `--detailed-exitcode`. A saved plan file already has these choices, and several of the options then cause a usage error.
+In this form, `apply` accepts the `stategraph tf plan` options for its new plan, except `--out`, `--upgrade`, `--diagnostics`, and `--detailed-exitcode`. A saved plan file already has these choices, so `--auto-approve`, `--var`, `--var-file`, `--force`, `--skip-refresh`, `--skip-data-source-refresh`, `--skip-costs`, `--costs-wait`, `--skip-security`, and `--security-wait` are errors with a plan file.
 
 ### Example
 
@@ -208,9 +210,7 @@ b_number = 42
 c_bool = true
 ```
 
-A sensitive output prints as `<sensitive>`, so the default mode works without the read-sensitive grant.
-`--json`, `--raw` and `<name>` ask the server for sensitive values, so they need a token that holds
-the read-sensitive grant for the state. Without it the command stops and names the grant as the next step.
+A sensitive output prints as `<sensitive>`, so the default mode works without the read-sensitive grant. To print a sensitive output, `--json`, `--raw` and `<name>` need a token that holds the read-sensitive grant for the state. Without the grant, `<name>` stops if that output is sensitive, and `--json` without a name stops if any output is sensitive. The error names the grant as the next step.
 
 ```bash
 # One value, as JSON

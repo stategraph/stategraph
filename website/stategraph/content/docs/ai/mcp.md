@@ -27,6 +27,8 @@ Each tool reads through the Stategraph API with the token of the agent, so the a
 | `pull_request_locks` | The dirspace locks of a repository, and the pull request that holds each |
 | `pull_request_gates` | The gates of a pull request and their approvals |
 
+The server also offers MCP resources from its own version: the SQL schema (`stategraph://schema/sql`), the OpenAPI document (`stategraph://schema/openapi`), the schema of `.stategraph/config.yml` (`stategraph://schema/repo-config`), and each docs page, with its URL as the URI.
+
 Sensitive values are masked: the values of sensitive attributes, outputs, and variables come back as `__SENSITIVE__`. The `query` tool reads them as stored when it sets `sensitive` to true and the token of the agent holds the read-sensitive grant for the state. See [Access Tokens and Capabilities](/docs/admin/access-control/access-tokens) for the grant.
 
 ## 1. Give the agent its own identity
@@ -109,7 +111,7 @@ Set these on the Stategraph server:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `STATEGRAPH_MCP_ENABLED` | `true` | Any value other than `true` or `1` turns the MCP server off. `/api/v1/mcp` then returns 404. |
-| `STATEGRAPH_MCP_DOCS_URL` | The docs of your server's version | The docs that `search_docs` reads, over `https` or `file://`. `https://stategraph.com/llms-full.txt` gives the docs of the newest release. Empty turns the docs tools off. |
+| `STATEGRAPH_MCP_DOCS_URL` | The docs of your server's version | The docs that `search_docs` reads, from a `file`, `http`, or `https` URL. Any other scheme stops the server at startup. `https://stategraph.com/llms-full.txt` gives the docs of the newest release. Empty turns the docs tools off. |
 
 The Orchestration tools read the Orchestration tables, so they need Orchestration turned on.
 

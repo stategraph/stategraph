@@ -22,7 +22,7 @@ module Rate_limit : sig
     ?on_wait:(float -> unit) ->
     ?sleep:(float -> unit Abb.Future.t) ->
     unit ->
-    Openapic_abb.rate_limit
+    Openapic_abb.Rate_limit_state.t
 
   (** Exposed for testing. *)
   module Tests : sig

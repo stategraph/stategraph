@@ -71,7 +71,9 @@ If `.stategraph/config.yml` turns on a Pro setting on an Open Source server, Orc
 - More than one entry under `drift.schedules`
 - Any `apply_requirements.checks[].approved.require_completed_reviews: true`
 - `notifications.summary.enabled: true`
-- A `stategraph gate approve <token>` comment, or any workflow gate with a token
+- A `stategraph gate approve <token>` comment
+
+Open Source accepts a workflow gate but does not enforce it, so a failed step with a gate does not stop the apply.
 
 Open Source reads only the `.stategraph/config.yml` in each repository, so it has no centralized configuration. It does not register the API access token routes.
 

@@ -42,7 +42,7 @@ The response (schema `stacks`) includes:
 - The stack definitions.
 - The stack graph: the dependencies that set the execution order, that is, which stacks must complete before others can start.
 - The dirspaces (directory and workspace pairs) of each stack.
-- The status of each stack (pending, running, completed, or failed), and its plan and apply status.
+- The `state` of each stack and of each dirspace: `plan_pending`, `plan_failed`, `apply_pending`, `apply_ready`, `apply_failed`, `apply_success`, or `no_changes`.
 
 Use it to:
 

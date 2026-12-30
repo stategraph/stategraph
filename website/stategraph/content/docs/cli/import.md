@@ -30,7 +30,7 @@ stategraph import tf --tenant <tenant-id> --name <state-name> [options] [<state-
 | `--tenant` | Yes | Tenant ID (UUID), or set `STATEGRAPH_TENANT_ID` |
 | `--name` | For a new state | Name of the state to create. With `--overwrite` and no `stategraph.json`, the command creates a new state with this name. |
 | `--workspace` | No | Workspace for the state (default: `"default"`) |
-| `--group` | No | Group ID for the state |
+| `--group` | No | Group ID for the state. Default: the group in `stategraph.json`, when the file exists. Otherwise, the state gets a new group. |
 | `--overwrite` | No | Overwrite an existing state, with the state ID from `stategraph.json`. The import replaces the contents of the state: anything committed to it that this import does not contain is deleted. Transaction history, cost data, and security data stay. |
 | `--hcl` | No | Import only the HCL configuration, with no state file. Omit `<state-file>`. The recorded resources and instances of the state do not change. Only its configuration, variable values, attached files, and revision hashes are replaced. |
 | `--no-write-config` | No | Do not write a `stategraph.json` file |

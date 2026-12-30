@@ -7,7 +7,15 @@ order: 3
 
 Four layers make sure that only runs that Stategraph Orchestration dispatches can assume your AWS roles: three conditions in the IAM trust policy, on the claims of the GitHub Actions OIDC token, and access control that blocks runs for pull requests that change the CI configuration.
 
-The default AWS OIDC trust policy scopes access by repository. A policy that matches only `repo:ORG/REPO:*` trusts every workflow and every trigger in the repository: any workflow in it can get an OIDC token and assume the role. A pull request that adds a workflow file, or edits the existing one, can assume the role and read the credentials. Each layer below adds a stronger condition.
+The default AWS OIDC trust policy scopes access by repository. A policy that matches only the repository trusts every workflow and every trigger in the repository: any workflow in it can get an OIDC token and assume the role. A pull request that adds a workflow file, or edits the existing one, can assume the role and read the credentials. Each layer below adds a stronger condition.
+
+In the policies, replace `SUBJECT_PREFIX` with the start of the token subject (`sub`) of your repository:
+
+```bash
+gh api repos/ORG/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
+
+The value is `repo:ORG/REPO`, or `repo:ORG@ORG_ID/REPO@REPO_ID` for a repository with [immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims). GitHub uses the format with IDs for each repository that was created, renamed, or transferred after July 15, 2026.
 
 ## Layer 1: Restrict to the Orchestration workflow
 
@@ -28,7 +36,7 @@ With GitHub's `job_workflow_ref` claim, only the workflow file that Orchestratio
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
         },
         "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:ORG/REPO:*",
+          "token.actions.githubusercontent.com:sub": "SUBJECT_PREFIX:*",
           "token.actions.githubusercontent.com:job_workflow_ref": "ORG/REPO/.github/workflows/stategraph.yml@*"
         }
       }
@@ -64,7 +72,7 @@ Add `actor`, `repository`, and `workflow` conditions. `workflow` is the `name` f
           "token.actions.githubusercontent.com:workflow": "WORKFLOW_NAME"
         },
         "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:ORG/REPO:*"
+          "token.actions.githubusercontent.com:sub": "SUBJECT_PREFIX:*"
         }
       }
     }
@@ -90,10 +98,12 @@ access_control:
 
 | Setting | Protects | Effect |
 | --- | --- | --- |
-| `ci_config_update` | `.github/workflows/stategraph.yml` on GitHub, `.gitlab-ci.yml` on GitLab | Blocks operations on pull requests that change the CI configuration file unless the author matches the ruleset |
-| `terrateam_config_update` | `.stategraph/config.yml` | Blocks operations on pull requests that change the Orchestration configuration unless the author matches the ruleset |
+| `ci_config_update` | `.github/workflows/stategraph.yml` on GitHub, `.gitlab-ci.yml` on GitLab | Blocks an operation on a pull request that changes the CI configuration file unless the user who starts it matches the ruleset |
+| `terrateam_config_update` | `.stategraph/config.yml` | Blocks an operation on a pull request that changes the Orchestration configuration unless the user who starts it matches the ruleset |
 
-`terrateam_config_update` also covers the legacy `.terrateam/config.yml` path.
+The rulesets check the user who starts the plan or apply, not the author. Review changes to these files before you comment on the pull request of another person.
+
+`terrateam_config_update` also covers the legacy `.terrateam/config.yml` path. `ci_config_update` covers the legacy `.github/workflows/terrateam.yml` when the repository has no `stategraph.yml`.
 
 ### Additional hardening
 
@@ -140,7 +150,7 @@ gh api \
 
 ### Update the trust policy
 
-With the customized `sub` claim, the trust policy can require all of these conditions:
+Get `SUBJECT_PREFIX` again after you customize the claim. The trust policy can then require all of these conditions:
 
 ```json
 {
@@ -160,7 +170,7 @@ With the customized `sub` claim, the trust policy can require all of these condi
           "token.actions.githubusercontent.com:repository": "ORG/REPO"
         },
         "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:ORG/REPO:ref:*:event_name:workflow_dispatch:repository_visibility:private:runner_environment:self-hosted"
+          "token.actions.githubusercontent.com:sub": "SUBJECT_PREFIX:ref:*:event_name:workflow_dispatch:repository_visibility:private:runner_environment:self-hosted"
         }
       }
     }
@@ -172,7 +182,7 @@ This policy accepts a token only when:
 
 - The GitHub App dispatched the run (`actor`).
 - The named workflow runs (`workflow`).
-- The event is `workflow_dispatch`, not a manual or other trigger.
+- The event is `workflow_dispatch`, not a push, a pull request, or a schedule. The `actor` condition refuses manual dispatches.
 - The repository is private.
 - The runner is self-hosted.
 

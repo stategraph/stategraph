@@ -31,7 +31,7 @@ It reads these parts of each `terragrunt.hcl`:
 - `dependencies` blocks: several dependencies.
 - `include` blocks: parent configuration files.
 - Local `terraform.source` references. It ignores remote sources.
-- `locals.extra_atlantis_dependencies`: custom dependencies.
+- `locals.extra_terrateam_dependencies`, or `locals.extra_atlantis_dependencies` if the first is not set: custom dependencies.
 
 ### What gets generated
 
@@ -104,6 +104,16 @@ config_builder:
 
 See the [engine reference](/docs/reference/orchestration/configuration/engine) for every Terragrunt engine key.
 
+### Script flags
+
+Add flags after the script name, for example `script: terragrunt-config-builder --scan-tf-files`.
+
+| Flag | Description |
+|------|-------------|
+| `--scan-tf-files` | Also tracks the local modules that the `.tf` files of a module use, and the files that the `.tf` files and `terragrunt.hcl` read, for example with `templatefile()`, `file()`, or `read_terragrunt_config()`. |
+| `--exclude-file-pattern GLOB` | Drops each generated file pattern that matches the glob. Repeat the flag for more globs. A glob with no `/` matches the file name in any directory. A glob with a `/` matches the path from the root of the repository. Only `*`, `**`, and `?` are supported. |
+| `--no-create-and-select-workspace` | Sets `create_and_select_workspace: false` on each generated `dirs` entry. |
+
 ## Example output
 
 ### Repository structure
@@ -146,7 +156,8 @@ aws.hcl
         "file_patterns": [
           "${DIR}/terragrunt.hcl",
           "${DIR}/*.tf",
-          "${DIR}/*.tfvars"
+          "${DIR}/*.tfvars",
+          "${DIR}/.terraform.lock.hcl"
         ]
       }
     },
@@ -157,6 +168,7 @@ aws.hcl
           "${DIR}/terragrunt.hcl",
           "${DIR}/*.tf",
           "${DIR}/*.tfvars",
+          "${DIR}/.terraform.lock.hcl",
           "non-prod/us-east-1/qa/mysql/terragrunt.hcl"
         ],
         "depends_on": "dir:non-prod/us-east-1/qa/mysql"
@@ -170,7 +182,7 @@ aws.hcl
 - Each `webserver-cluster` module depends on the `mysql` module next to it.
 - The file patterns include the `terragrunt.hcl` of the dependency, so a change there also triggers the dependent module.
 
-Directories that Terragrunt generates at run time, for example with `terragrunt stack generate`, do not exist in the checkout yet. Set `create_if_missing: true` on those `dirs` entries. See the [dirs reference](/docs/reference/orchestration/configuration/dirs).
+Directories that Terragrunt generates at run time, for example with `terragrunt stack generate`, do not exist in the checkout yet. Set `create_if_missing: true` on those `dirs` entries. Also turn on the [tree builder](/docs/reference/orchestration/configuration/tree-builder), and make its script list a file in each generated directory, in addition to the files of the repository. Orchestration plans a directory only if the file tree has a file directly in it. See the [dirs reference](/docs/reference/orchestration/configuration/dirs).
 
 ## Next steps
 

@@ -43,7 +43,7 @@ parameters:
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `action` | string | The command that the alias runs: `plan`, `apply`, `apply-force`, or `apply-autoapprove`. |
+| `action` | string | The command that the alias runs: `plan`, `apply`, or `apply-force`. `apply-autoapprove` is also a valid value, but Orchestration does not run that command. |
 | `params` | object | A parameter name as the key, and as the value the string that the alias sets. |
 
 ## Rules
@@ -63,6 +63,8 @@ stategraph mode=DEBUG plan dir:staging
 ## How a parameter reaches a run
 
 Stategraph Orchestration resolves the parameters when it evaluates the comment, stores them on the run, and passes each parameter to the run as an environment variable, with the name unchanged.
+
+A `cmd` that names a parameter, such as `$log_level`, fails when the comment does not set it. To make a parameter optional, run a script file that reads the variable with a default, such as `${log_level:-INFO}`.
 
 ## Example configuration
 

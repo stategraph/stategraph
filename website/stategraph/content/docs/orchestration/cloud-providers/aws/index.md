@@ -4,7 +4,7 @@ description: Connect Stategraph Orchestration to AWS with static IAM access keys
 order: 1
 ---
 
-Stategraph Orchestration gets credentials for your AWS account from static access keys or from OIDC. Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
+Stategraph Orchestration gets credentials for your AWS account from static access keys or from OIDC. OIDC works on GitHub Actions only: on GitLab CI, use [static credentials](/docs/orchestration/cloud-providers/aws/static-credentials). Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
 
 ## Setup options
 

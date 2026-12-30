@@ -253,6 +253,13 @@ type get_repo_collaborator_permission_err = Githubc2_abb.call_err [@@deriving sh
 type get_org_membership_err = Githubc2_abb.call_err [@@deriving show]
 type list_tags_err = Githubc2_abb.call_err [@@deriving show]
 
+type branches_contain_commit_err =
+  [ Githubc2_abb.call_err
+  | `Graphql_err of string list
+  | `Not_found
+  ]
+[@@deriving show]
+
 (* [id] is the git blob sha, which is the same idea as the id the tree builder script gives, thus
    the two fill the same column. *)
 module Tree_entry = struct
@@ -269,8 +276,9 @@ let max_get_tree_chunks = 20
    sleeps here. Each computed pause reports once, through [on_pause]; a pause past the
    configured ceiling also refuses the request with [`Rate_limit_err], which the retry
    in [call] stops on. *)
-let create config auth =
+let create ?io config auth =
   Githubc2_abb.create
+    ?io
     ~base_url:(Terrat_config.Github.api_base_url config)
     ~user_agent:"Terrateam"
     ~call_timeout:(Terrat_config.Github.call_timeout config)
@@ -279,8 +287,8 @@ let create config auth =
     ~on_pause:(fun wait -> Metrics.Pause_histograph.observe Metrics.rate_limit_pause_seconds wait)
     auth
 
-let with_client config auth f =
-  let client = create config auth in
+let with_client ?io config auth f =
+  let client = create ?io config auth in
   f client
 
 let call ?(tries = 3) t req =
@@ -684,6 +692,54 @@ let update_comment ~owner ~repo ~comment_id ~body client =
       Abbs_fc.return_err `Not_found
   | Error (#Githubc2_abb.call_err as err) -> Abbs_fc.return_err err
 
+(* The [data] of the answer to a GraphQL query.  A GraphQL error comes back as a 200 with an [errors]
+   array, so it has to be pulled apart rather than relying on the status code. *)
+let graphql ~query ~variables ~of_yojson client =
+  let open Abbs_fc.Infix_result_monad in
+  let module Resp = struct
+    module Err = struct
+      type t = { message : string } [@@deriving of_yojson { strict = false }]
+    end
+
+    type t = {
+      data : Yojson.Safe.t; [@default `Null]
+      errors : Err.t list option; [@default None]
+    }
+    [@@deriving of_yojson { strict = false }]
+  end in
+  let of_yojson json =
+    CCResult.flat_map
+      (function
+        | { Resp.errors = Some (_ :: _ as errs); _ } ->
+            Ok (Error (`Graphql_err (CCList.map (fun { Resp.Err.message } -> message) errs)))
+        | { Resp.data = `Null; _ } -> Ok (Error `Not_found)
+        | { Resp.data; _ } -> CCResult.map CCResult.return (of_yojson data))
+      (Resp.of_yojson json)
+  in
+  let request url =
+    Openapi.Request.make
+      ~body:(`Assoc [ ("query", `String query); ("variables", `Assoc variables) ])
+      ~headers:[]
+      ~url_params:[]
+      ~query_params:[]
+      ~url
+      ~responses:
+        [
+          ("200", Openapi.of_json_body (fun r -> `OK r) of_yojson); ("404", fun _ -> Ok `Not_found);
+        ]
+      `Post
+  in
+  call client (request "/graphql")
+  >>= fun resp ->
+  match Openapi.Response.value resp with
+  | `OK data -> Abb.Future.return data
+  | `Not_found -> (
+      call client (request "/api/graphql")
+      >>= fun resp ->
+      match Openapi.Response.value resp with
+      | `OK data -> Abb.Future.return data
+      | `Not_found -> Abbs_fc.return_err `Not_found)
+
 (* [reviewDecision] is GitHub's own verdict on whether the pull request
    satisfies the target branch's required-review rule, including CODEOWNERS
    matching.  There is no REST equivalent, so this has to go through GraphQL.
@@ -692,27 +748,7 @@ let update_comment ~owner ~repo ~comment_id ~body client =
 let fetch_pull_request_review_decision ~owner ~repo ~pull_number client =
   Prmths.Counter.inc_one (Metrics.fn_call_total "fetch_pull_request_review_decision");
   let open Abbs_fc.Infix_result_monad in
-  let module Body = struct
-    module Variables = struct
-      type t = {
-        owner : string;
-        repo : string;
-        pull_number : int;
-      }
-      [@@deriving to_yojson]
-    end
-
-    type t = {
-      query : string;
-      variables : Variables.t;
-    }
-    [@@deriving to_yojson]
-  end in
-  let module Resp = struct
-    module Err = struct
-      type t = { message : string } [@@deriving of_yojson { strict = false }, show]
-    end
-
+  let module Data = struct
     module Pull_request = struct
       type t = { review_decision : string option [@key "reviewDecision"] [@default None] }
       [@@deriving of_yojson { strict = false }]
@@ -723,19 +759,11 @@ let fetch_pull_request_review_decision ~owner ~repo ~pull_number client =
       [@@deriving of_yojson { strict = false }]
     end
 
-    module Data = struct
-      type t = { repository : Repository.t option [@default None] }
-      [@@deriving of_yojson { strict = false }]
-    end
-
-    type t = {
-      data : Data.t option; [@default None]
-      errors : Err.t list option; [@default None]
-    }
+    type t = { repository : Repository.t option [@default None] }
     [@@deriving of_yojson { strict = false }]
   end in
-  let create_review_decision_request url =
-    let query =
+  graphql
+    ~query:
       {|
         query($owner: String!, $repo: String!, $pull_number: Int!) {
             repository(owner: $owner, name: $repo) {
@@ -745,51 +773,132 @@ let fetch_pull_request_review_decision ~owner ~repo ~pull_number client =
             }
         }
       |}
-    in
-    let body = { Body.query; variables = { Body.Variables.owner; repo; pull_number } } in
-    Openapi.Request.make
-      ~body:(Body.to_yojson body)
-      ~headers:[]
-      ~url_params:[]
-      ~query_params:[]
-      ~url
-      ~responses:
-        [
-          ("200", Openapi.of_json_body (fun r -> `OK r) Resp.of_yojson);
-          ("404", fun _ -> Ok `Not_found);
-        ]
-      `Post
+    ~variables:
+      [ ("owner", `String owner); ("repo", `String repo); ("pull_number", `Int pull_number) ]
+    ~of_yojson:Data.of_yojson
+    client
+  >>? function
+  | {
+      Data.repository =
+        Some { Data.Repository.pull_request = Some { Data.Pull_request.review_decision } };
+    } -> Ok review_decision
+  | { Data.repository = Some { Data.Repository.pull_request = None } | None } -> Error `Not_found
+
+(* A comparison with a commit that the repository does not have answers a GraphQL error that names no
+   cause, thus the commit is looked up first. *)
+let branches_contain_commit ~owner ~repo ~commit_sha client =
+  Prmths.Counter.inc_one (Metrics.fn_call_total "branches_contain_commit");
+  let open Abbs_fc.Infix_result_monad in
+  let module Lookup = struct
+    module Repository = struct
+      type t = { object_ : Yojson.Safe.t [@key "object"] } [@@deriving of_yojson { strict = false }]
+    end
+
+    type t = { repository : Repository.t option [@default None] }
+    [@@deriving of_yojson { strict = false }]
+  end in
+  let module Compare = struct
+    module Status = struct
+      type t =
+        | Ahead
+        | Behind
+        | Diverged
+        | Identical
+
+      let of_yojson = function
+        | `String "AHEAD" -> Ok Ahead
+        | `String "BEHIND" -> Ok Behind
+        | `String "DIVERGED" -> Ok Diverged
+        | `String "IDENTICAL" -> Ok Identical
+        | json -> Error ("ComparisonStatus: " ^ Yojson.Safe.to_string json)
+    end
+
+    module Comparison = struct
+      type t = { status : Status.t } [@@deriving of_yojson { strict = false }]
+    end
+
+    module Ref = struct
+      type t = { compare : Comparison.t } [@@deriving of_yojson { strict = false }]
+    end
+
+    module Page_info = struct
+      type t = {
+        has_next_page : bool; [@key "hasNextPage"]
+        end_cursor : string option; [@key "endCursor"] [@default None]
+      }
+      [@@deriving of_yojson { strict = false }]
+    end
+
+    module Refs = struct
+      type t = {
+        nodes : Ref.t list;
+        page_info : Page_info.t; [@key "pageInfo"]
+      }
+      [@@deriving of_yojson { strict = false }]
+    end
+
+    module Repository = struct
+      type t = { refs : Refs.t } [@@deriving of_yojson { strict = false }]
+    end
+
+    type t = { repository : Repository.t option [@default None] }
+    [@@deriving of_yojson { strict = false }]
+  end in
+  let variables =
+    [ ("owner", `String owner); ("repo", `String repo); ("commit_sha", `String commit_sha) ]
   in
-  (* A GraphQL error comes back as a 200 with an [errors] array, so it has to be
-     pulled apart rather than relying on the status code. *)
-  let decision = function
-    | { Resp.errors = Some (_ :: _ as errs); _ } ->
-        Abbs_fc.return_err (`Graphql_err (CCList.map (fun { Resp.Err.message } -> message) errs))
-    | {
-        Resp.data =
-          Some
-            {
-              Resp.Data.repository =
-                Some { Resp.Repository.pull_request = Some { Resp.Pull_request.review_decision } };
-            };
-        _;
-      } -> Abbs_fc.return_ok review_decision
-    | _ -> Abbs_fc.return_err `Not_found
+  (* The comparison is of the commit against the branch: the branch contains a commit that is behind
+     it. *)
+  let contains { Compare.Ref.compare = { Compare.Comparison.status } } =
+    match status with
+    | Compare.Status.Behind | Compare.Status.Identical -> true
+    | Compare.Status.Ahead | Compare.Status.Diverged -> false
   in
-  let url = "/graphql" in
-  let request = create_review_decision_request url in
-  call client request
-  >>= fun resp ->
-  match Openapi.Response.value resp with
-  | `OK resp -> decision resp
-  | `Not_found -> (
-      let url = "/api/graphql" in
-      let request = create_review_decision_request url in
-      call client request
-      >>= fun resp ->
-      match Openapi.Response.value resp with
-      | `OK resp -> decision resp
-      | `Not_found -> Abbs_fc.return_err `Not_found)
+  let rec compare_pages after =
+    graphql
+      ~query:
+        {|
+          query($owner: String!, $repo: String!, $commit_sha: String!, $after: String) {
+              repository(owner: $owner, name: $repo) {
+                  refs(first: 100, after: $after, refPrefix: "refs/heads/") {
+                      nodes { compare(headRef: $commit_sha) { status } }
+                      pageInfo { hasNextPage endCursor }
+                  }
+              }
+          }
+        |}
+      ~variables:
+        (("after", CCOption.map_or ~default:`Null (fun after -> `String after) after) :: variables)
+      ~of_yojson:Compare.of_yojson
+      client
+    >>= function
+    | { Compare.repository = None } -> Abbs_fc.return_err `Not_found
+    | { Compare.repository = Some { Compare.Repository.refs = { Compare.Refs.nodes; page_info } } }
+      -> (
+        match page_info with
+        | _ when CCList.exists contains nodes -> Abbs_fc.return_ok true
+        | { Compare.Page_info.has_next_page = false; end_cursor = _ } -> Abbs_fc.return_ok false
+        | { Compare.Page_info.has_next_page = true; end_cursor = Some _ as after } ->
+            compare_pages after
+        | { Compare.Page_info.has_next_page = true; end_cursor = None } ->
+            Abbs_fc.return_err (`Graphql_err [ "refs: a next page without a cursor" ]))
+  in
+  graphql
+    ~query:
+      {|
+        query($owner: String!, $repo: String!, $commit_sha: GitObjectID!) {
+            repository(owner: $owner, name: $repo) {
+                object(oid: $commit_sha) { __typename }
+            }
+        }
+      |}
+    ~variables
+    ~of_yojson:Lookup.of_yojson
+    client
+  >>= function
+  | { Lookup.repository = None } -> Abbs_fc.return_err `Not_found
+  | { Lookup.repository = Some { Lookup.Repository.object_ = `Null } } -> Abbs_fc.return_ok false
+  | { Lookup.repository = Some { Lookup.Repository.object_ = _ } } -> compare_pages None
 
 let react_to_comment ?(content = `Rocket) ~owner ~repo ~comment_id client =
   Prmths.Counter.inc_one (Metrics.fn_call_total "react_to_comment");

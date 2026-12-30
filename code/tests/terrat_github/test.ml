@@ -1,6 +1,22 @@
 let selected ?override_path workflows =
   CCOption.map (fun (id, _, _) -> id) (Terrat_github.Workflow.select ?override_path workflows)
 
+(* A compile-only proof that [create] accepts a supplied [io]. The partial application is
+   intentional: [Terrat_config.Github.t] is abstract and this suite holds no config or
+   authorization value, so the remaining positional arguments stay unapplied. *)
+let _io =
+  Terrat_github.create
+    ~io:
+      (Githubc2_abb.make_io
+         ~cache:
+           (Githubc2_abb.Api_cache.create
+              ~capacity_mb:1
+              ~capacity_404_kb:1024
+              ~ttl_404_seconds:60
+              ())
+         ~installation_id:1
+         ())
+
 let assert_selected ~expected actual = Oth.Assert.true_ (CCOption.equal CCInt.equal expected actual)
 let terrateam = (1, "Terrateam Workflow", ".github/workflows/terrateam.yml")
 let stategraph = (2, "Stategraph", ".github/workflows/stategraph.yml")

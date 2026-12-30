@@ -1,5 +1,5 @@
 module type IO = sig
-  include Openapi.IO with type 'a t = 'a Abb.Future.t
+  include Openapi.IO with type 'a fut = 'a Abb.Future.t
 
   val pp_err : Format.formatter -> err -> unit
 end
@@ -72,15 +72,18 @@ module Make (Io : IO) = struct
       |> CCOption.map (fun next -> Openapi.Request.with_url next req)
 
     let gitlab req resp =
-      match header "x-next-page" resp with
-      | Some "" | None -> None
-      | Some next_page ->
-          req
-          |> Openapi.Request.url
-          |> CCFun.flip Uri.remove_query_param "page"
-          |> CCFun.flip Uri.add_query_param' ("page", next_page)
-          |> CCFun.flip Openapi.Request.with_url req
-          |> CCOption.return
+      CCOption.flat_map
+        (fun next_page ->
+          match next_page with
+          | "" -> None
+          | next_page ->
+              req
+              |> Openapi.Request.url
+              |> CCFun.flip Uri.remove_query_param "page"
+              |> CCFun.flip Uri.add_query_param' ("page", next_page)
+              |> CCFun.flip Openapi.Request.with_url req
+              |> CCOption.return)
+        (header "x-next-page" resp)
   end
 
   (* [`Cont] lets the request go out: the instance has already taken any pause it wanted.
@@ -100,27 +103,31 @@ module Make (Io : IO) = struct
     val decide : t -> decision Abb.Future.t
   end
 
-  (* [rate_limit] keeps its name under the convention's exemption for a helper type beside its
-     only use. *)
-  type rate_limit = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> rate_limit
+  (* A rate-limit instance of any implementation together with the state it holds. *)
+  module Rate_limit_state = struct
+    type t = Rate_limit : (module RATE_LIMIT with type t = 'a) * 'a -> t
+  end
 
   (* The client holds the instance opaquely, so only the transport unpacks it: [decide] asks it
      for the pre-request answer and [update] feeds it the latest response. *)
-  let decide = function
-    | None -> Abb.Future.return `Cont
-    | Some (Rate_limit ((module R), t)) -> R.decide t
+  let decide =
+    CCOption.map_or ~default:(Abb.Future.return `Cont) (function
+        | Rate_limit_state.Rate_limit ((module R), t) -> R.decide t)
 
   let update rate_limit ~status ~headers =
-    CCOption.iter (fun (Rate_limit ((module R), t)) -> R.update t ~status ~headers) rate_limit
+    CCOption.iter
+      (fun (Rate_limit_state.Rate_limit ((module R), t)) -> R.update t ~status ~headers)
+      rate_limit
 
   type t = {
     base_url : Uri.t;
     headers : (string * string) list;
     call_timeout : float option;
-    rate_limit : rate_limit option;
+    rate_limit : Rate_limit_state.t option;
+    io : Io.t;
   }
 
-  let create ?(user_agent = "Openapic") ?call_timeout ?rate_limit ~base_url auth =
+  let create ?(user_agent = "Openapic") ?call_timeout ?rate_limit ?io ~base_url auth =
     let base_url =
       base_url
       |> Uri.to_string
@@ -142,6 +149,7 @@ module Make (Io : IO) = struct
           ];
       call_timeout;
       rate_limit;
+      io = CCOption.get_lazy (fun () -> Io.create ()) io;
     }
 
   let call_timeout t = t.call_timeout
@@ -219,7 +227,9 @@ module Make (Io : IO) = struct
         (* Both arms dispatch through this one thunk, so every outcome is recorded
            exactly once, before the caller can observe the response. *)
         let dispatch () =
-          Api.call Openapi.Request.(req |> maybe_with_base_url t.base_url |> add_headers t.headers)
+          Api.call
+            t.io
+            Openapi.Request.(req |> maybe_with_base_url t.base_url |> add_headers t.headers)
           >>= fun res ->
           record res;
           Abb.Future.return res
@@ -239,9 +249,7 @@ module Make (Io : IO) = struct
     >>= fun resp ->
     f init resp
     >>= fun init ->
-    match page req resp with
-    | Some req -> fold' page t ~init ~f req
-    | None -> Abbs_fc.return_ok init
+    CCOption.map_or ~default:(Abbs_fc.return_ok init) (fold' page t ~init ~f) (page req resp)
 
   let fold ~page t ~init ~f req =
     let open Abbs_fc.Infix_result_monad in
@@ -252,9 +260,7 @@ module Make (Io : IO) = struct
     >>= fun resp ->
     f init resp
     >>= fun init ->
-    match page req resp with
-    | Some req -> fold' page t ~init ~f req
-    | None -> Abbs_fc.return_ok init
+    CCOption.map_or ~default:(Abbs_fc.return_ok init) (fold' page t ~init ~f) (page req resp)
 
   let collect_all ~page t req =
     let open Abbs_fc.Infix_result_monad in

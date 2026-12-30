@@ -2659,7 +2659,7 @@
             "type": "string"
           },
           "vcs_provider": {
-            "description": "The VCS provider of the repository: github.",
+            "description": "The VCS provider of the repository: github or gitlab.",
             "type": "string"
           }
         },
@@ -2680,10 +2680,10 @@
       },
       "registry-module-create-request": {
         "additionalProperties": false,
-        "description": "Add a module to the module registry: a repository of a GitHub installation of the tenant, in a namespace of the tenant.",
+        "description": "Add a module to the module registry: a repository of a GitHub installation, or a project of a GitLab group, of the tenant, in a namespace of the tenant.",
         "properties": {
           "git_scheme": {
-            "description": "https or ssh. Defaults to https.",
+            "description": "https or ssh. Defaults to https for GitHub and to ssh for GitLab.",
             "type": "string"
           },
           "name": {
@@ -2695,7 +2695,7 @@
             "type": "string"
           },
           "repository": {
-            "description": "The repository, as owner/name, of a GitHub installation of the tenant.",
+            "description": "For GitHub, the repository, as owner/name, of a GitHub installation of the tenant. For GitLab, the full path of a project in a GitLab group of the tenant, as group/project or group/subgroup/project.",
             "type": "string"
           },
           "subdir": {
@@ -2708,6 +2708,14 @@
           },
           "tag_prefix": {
             "description": "The prefix of the version tags of the module. Defaults to none.",
+            "type": "string"
+          },
+          "vcs_provider": {
+            "description": "github or gitlab. Defaults to github.",
+            "enum": [
+              "github",
+              "gitlab"
+            ],
             "type": "string"
           }
         },
@@ -2764,6 +2772,11 @@
           },
           "version": {
             "description": "The version of the release.",
+            "type": "string"
+          },
+          "yanked_at": {
+            "description": "When a sync found the commit of the release in no branch and no tag, after its tag was deleted or moved. Absent for a release that is not yanked. A yanked release is left out of the versions list, and its download still answers.",
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -11550,6 +11563,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error-response"
+                }
+              }
+            },
+            "description": "No GitLab group of the tenant that could be read holds the project, and GitLab did not answer for at least one group (REGISTRY_GITLAB_UNAVAILABLE)."
           }
         }
       }

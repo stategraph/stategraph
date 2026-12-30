@@ -11,7 +11,7 @@ The module runs the Open Source image, `ghcr.io/stategraph/stategraph-server-oss
 
 ## Before you begin
 
-- Terraform 1.0 or later
+- Terraform 1.3 or later, with the AWS provider 6.0 or later
 - AWS CLI 2 with credentials for ECS, RDS, ALB, IAM, Secrets Manager, and CloudWatch
 - A VPC with private and public subnets, or the complete example that creates one
 - An ACM certificate for HTTPS
@@ -90,6 +90,26 @@ output "database_endpoint" {
   value     = module.stategraph.database_endpoint
   sensitive = true
 }
+
+output "alb_zone_id" {
+  value = module.stategraph.alb_zone_id
+}
+
+output "ecs_cluster_name" {
+  value = module.stategraph.ecs_cluster_name
+}
+
+output "ecs_service_name" {
+  value = module.stategraph.ecs_service_name
+}
+
+output "cloudwatch_log_group_name" {
+  value = module.stategraph.cloudwatch_log_group_name
+}
+
+output "database_secret_arn" {
+  value = module.stategraph.database_secret_arn
+}
 ```
 
 ### 3. Apply
@@ -131,13 +151,13 @@ Stategraph Orchestration is on. Open **Get Started > Set up your first repositor
 | `vpc_id` | VPC for every resource | `vpc-xxxxx` |
 | `private_subnet_ids` | Private subnets for the tasks and RDS | `["subnet-xxxxx", "subnet-yyyyy"]` |
 | `public_subnet_ids` | Public subnets for the ALB | `["subnet-aaaaa", "subnet-bbbbb"]` |
-| `domain_name` | Public host name | `stategraph.example.com` |
-| `certificate_arn` | ACM certificate for HTTPS | `arn:aws:acm:...` |
 
 ### Common optional variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `domain_name` | Public host name. Set it for each deployment other than a trial | `null` |
+| `certificate_arn` | ACM certificate for HTTPS. It needs `domain_name`. Without it, the load balancer serves HTTP | `null` |
 | `environment` | Environment name | `production` |
 | `ecs_task_cpu` | Task CPU units | `1024` |
 | `ecs_task_memory` | Task memory in MB | `2048` |
@@ -150,7 +170,7 @@ Stategraph Orchestration is on. Open **Get Started > Set up your first repositor
 | `stategraph_image` | Server image. Overrides `edition` and `stategraph_version` | `null` |
 | `orchestration_enabled` | Stategraph Orchestration | `true` |
 
-The module documentation lists every variable. Stategraph settings are [environment variables](/docs/admin/operations/environment-variables) on the server container in the task definition. Reference Secrets Manager secrets in the `secrets` list of the container definition, not in `environment`.
+The module documentation lists every variable. Set other [environment variables](/docs/admin/operations/environment-variables) in `extra_environment`, a list of `{ name, value }` objects. Put secrets in `extra_secrets`, a list of `{ name, value_from }` objects. `value_from` is the ARN of a Secrets Manager secret, with an optional `:json-key::` suffix.
 
 ### VPC requirements
 
@@ -223,32 +243,34 @@ module "stategraph" {
   oauth_provider      = "google"  # or "oidc"
   oauth_client_id     = var.oauth_client_id
   oauth_client_secret = var.oauth_client_secret
+  oauth_email_domain  = "example.com"
 
   # For an OIDC provider:
   # oauth_issuer_url = "https://your-provider.example.com"
 }
 ```
 
+Without `oauth_email_domain`, every identity that the provider authenticates can sign in.
+
 In your provider, register the callback URL: `https://stategraph.example.com/oauth2/google/callback` for Google, `https://stategraph.example.com/oauth2/oidc/callback` for OIDC. Keep the client secret in an uncommitted `terraform.tfvars` file or a secrets manager.
 
 The module generates `STATEGRAPH_OAUTH_COOKIE_SECRET` and gives each task the same value, so a sign-in can finish on any task. See [Access control](/docs/admin/access-control).
 
-## Enable cost estimation
+## Enable cost estimation and security scanning
 
-Enterprise only. Set `STATEGRAPH_COST_ENABLED=true` in the server container environment of the task definition, so that each replacement task starts with cost on:
+Enterprise only. Turn them on in the module:
 
-```json
-"containerDefinitions": [
-  {
-    "name": "stategraph",
-    "environment": [
-      { "name": "STATEGRAPH_COST_ENABLED", "value": "true" }
-    ]
-  }
-]
+```hcl
+module "stategraph" {
+  # ...
+
+  edition                   = "enterprise"
+  cost_enabled              = true
+  security_scanning_enabled = true
+}
 ```
 
-At the first start, Stategraph loads the price book into `cloud_pricing` in the background. Cost estimation connects with `PRICING_DB_*`, not `DB_*`, so point `PRICING_DB_HOST` and `PRICING_DB_PASSWORD` at the RDS instance. See [Enable cost estimation](/docs/admin/self-hosting/cost).
+The module connects cost estimation to the same PostgreSQL server as Stategraph. The connection uses TLS, so an external PostgreSQL server must accept TLS connections. At the first start, Stategraph loads the price book into `cloud_pricing` in the background. See [Enable cost estimation](/docs/admin/self-hosting/cost) and [Enable security scanning](/docs/admin/self-hosting/security-scanning).
 
 ## GitLab and your own GitHub App
 
@@ -321,7 +343,7 @@ module "stategraph" {
 terraform apply
 ```
 
-To update the module, change `ref` in `source`, then run `terraform init -upgrade`, `terraform plan`, and `terraform apply`. Give the task an ECS `stopTimeout` of 60 seconds, so that Stategraph can finish requests in progress. See [Upgrades](/docs/admin/operations/upgrades).
+To update the module, change `ref` in `source`, then run `terraform init -upgrade`, `terraform plan`, and `terraform apply`. The module gives the task a `stopTimeout` of 60 seconds, so that Stategraph can finish requests in progress. Change it with `container_stop_timeout`. See [Upgrades](/docs/admin/operations/upgrades).
 
 ### Upgrade from two databases
 

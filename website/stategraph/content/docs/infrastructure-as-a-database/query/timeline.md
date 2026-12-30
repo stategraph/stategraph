@@ -90,8 +90,8 @@ Response:
 
 | Field | Description |
 |-------|-------------|
-| `action` | Type of change (`state_set`, `state_delete`, `hcl_set`, `hcl_delete`, `tfvar_set`, `tfvar_delete`, `tfvar_ephemeral`, `file_set`, `file_delete`, `refresh`) |
-| `object_type` | What changed (`instance`, `resource`, `output`, `provider`, `state_metadata`, `hcl`, `tfvar`, `file`, `check_result`, `check_result_entry`, `refresh`) |
+| `action` | Type of change (`state_set`, `state_delete`, `hcl_set`, `hcl_delete`, `tfvar_set`, `tfvar_delete`, `tfvar_ephemeral`, `file_set`, `file_delete`, `module_set`, `module_delete`, `refresh`) |
+| `object_type` | What changed (`instance`, `resource`, `output`, `provider`, `state_metadata`, `hcl`, `tfvar`, `file`, `check_result`, `check_result_entry`, `module`, `tf_module_hcl`, `refresh`) |
 | `state_id` | Affected state |
 | `data` | Change details |
 
@@ -103,11 +103,11 @@ Response:
 
 ## Transaction tags
 
-When you run Terraform from CI/CD, add tags:
+When you run Stategraph from CI/CD, add tags with `--tx-tags` or `STATEGRAPH_TX_TAGS`, as a JSON object:
 
-```hcl
-# In your Terraform backend config
-# Tags are passed via the API during state operations
+```bash
+export STATEGRAPH_TX_TAGS='{"pipeline":"github-actions","commit":"abc123"}'
+stategraph tf plan --out plan.json
 ```
 
 Common tags:

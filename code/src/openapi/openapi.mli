@@ -43,23 +43,35 @@ module Request : sig
 end
 
 module type IO = sig
-  type 'a t
+  type 'a fut
+  type t
   type err
 
-  val ( >>= ) : 'a t -> ('a -> 'b t) -> 'b t
-  val return : 'a -> 'a t
+  val ( >>= ) : 'a fut -> ('a -> 'b fut) -> 'b fut
+  val return : 'a -> 'a fut
 
-  (** Perform an HTTP calling returning a response with body, if present *)
+  (** A transport value. [create] makes one; [call] sends a request through the value it is handed,
+      so a caller that wants to share or observe state across requests builds one transport and
+      passes it to every call. [Make.call] never calls [create]: a caller that wants a default
+      transport must call [create ()] itself. *)
+  val create : unit -> t
+
+  (** Perform an HTTP call through the given transport value, returning a response with body, if
+      present. *)
   val call :
     ?body:string ->
     headers:(string * string) list ->
     meth:[ `Get | `Post | `Delete | `Patch | `Put ] ->
+    t ->
     Uri.t ->
-    (string Response.t, [> `Io_err of err ]) result t
+    (string Response.t, [> `Io_err of err ]) result fut
 end
 
 module Make (Io : IO) : sig
+  (** [call io req] sends [req] through [io], which it passes to [Io.call], and returns the
+      response. It uses the supplied [Io.t] for [Io.call] and never calls [Io.create]. *)
   val call :
+    Io.t ->
     'a Request.t ->
     ( 'a Response.t,
       [> `Conversion_err of string * string Response.t
@@ -67,7 +79,7 @@ module Make (Io : IO) : sig
       | `Io_err of Io.err
       ] )
     result
-    Io.t
+    Io.fut
 end
 
 val of_json_body :

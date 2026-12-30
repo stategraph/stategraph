@@ -274,10 +274,14 @@ A change to a `.tf` or `.tfvars` file starts a plan, also in draft pull requests
 
 ```yaml
 when_modified:
-  file_patterns: ["${DIR}/*.tf", "!**/modules/**/*.tf"]
+  file_patterns: ["${DIR}/*.tf"]
   autoplan: true
   autoplan_draft_pr: true
   autoapply: false
+dirs:
+  "modules/**":
+    when_modified:
+      file_patterns: []
 ```
 
 A change to a `.tf` file starts a plan, also in draft pull requests, except for `.tf` files in the `modules` directory and its subdirectories.
@@ -286,7 +290,7 @@ A change to a `.tf` file starts a plan, also in draft pull requests, except for 
 
 ```yaml
 dirs:
-  "database/":
+  database:
     when_modified:
       depends_on: "relative_dir:../base"
 ```

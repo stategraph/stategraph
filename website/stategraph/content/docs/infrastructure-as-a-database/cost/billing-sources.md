@@ -7,7 +7,7 @@ order: 5
 
 A billing source loads your actual cloud spend from a billing export in [FOCUS](https://focus.finops.org/), an open format that AWS, GCP, and Azure can all emit. Stategraph syncs and stores it on a schedule, and the console cost pages show it next to the estimates.
 
-Tenant administrators manage billing sources, on the console **Billing connections** page or with the CLI. An installation admin can do so for any tenant. See [Tenants](/docs/admin/access-control/tenants).
+Tenant administrators manage billing sources, on the console **Billing connections** page or with the CLI. The **Billing connections** page is available on self-hosted servers only. An installation admin can manage the sources of any tenant. See [Tenants](/docs/admin/access-control/tenants).
 
 ## Connect a billing source
 

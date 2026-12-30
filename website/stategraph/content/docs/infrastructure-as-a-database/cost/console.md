@@ -7,7 +7,7 @@ order: 7
 
 The **Costs** section of the console shows the same cost data as the [CLI and API](/docs/infrastructure-as-a-database/cost). Its working pages are **Overview**, **Explorer**, **Analysis**, and **Billing connections**.
 
-When the server has cost analysis off, the cost pages show a notice with a link to the docs, in place of data. See [Enable cost estimation](/docs/admin/self-hosting/cost).
+When the server has cost analysis off, the sidebar does not list **Costs**, and a cost URL opens Home. See [Enable cost estimation](/docs/admin/self-hosting/cost).
 
 ## Basis
 
@@ -44,7 +44,7 @@ The **Analysis** page prices one state:
 
 ## Billing connections
 
-The **Billing connections** page manages the [FOCUS billing sources](/docs/infrastructure-as-a-database/cost/billing-sources) of a tenant, which load your actual cloud spend. Like the CLI billing-source commands, the page is for the administrators of the tenant.
+The **Billing connections** page manages the [FOCUS billing sources](/docs/infrastructure-as-a-database/cost/billing-sources) of a tenant, which load your actual cloud spend. Like the CLI billing-source commands, the page is for the administrators of the tenant. The **Billing connections** page is available on self-hosted servers only.
 
 ## Next steps
 

@@ -59,7 +59,7 @@ A tag query is a boolean expression over tags.
 | `and` | All listed tags are present. This is the default when no operator is written. | `prod and api`: directories with both the `prod` and `api` tags. |
 | `or` | At least one listed tag is present. | `staging or dev`: directories with the `staging` or the `dev` tag. `dir:app or dir:database`: the `app` directory or the `database` directory. |
 | `not` | The tag is absent. | `not deprecated`: directories without the `deprecated` tag. |
-| `in` | `<path> in dir` matches directories whose path contains `<path>` as whole path components, like the glob `**/<path>/**`. Glob characters in `<path>` match only themselves. Only `dir` is accepted on the right-hand side. | `app in dir`: directories with a path component named `app`, such as `services/app/prod`. |
+| `in` | `<path> in dir` matches directories whose path contains `<path>` as whole path components, like the glob `**/<path>/**`. Glob characters in `<path>` match only themselves. The right-hand side is `dir`. In a `depends_on`, it can also be `outputs:<dir>` or `relative_outputs:<dir>`. See [Depending on outputs](/docs/reference/orchestration/configuration/when-modified#depending-on-outputs). | `app in dir`: directories with a path component named `app`, such as `services/app/prod`. |
 | Parentheses | Groups expressions and sets their order. | `(web or api) and prod`: directories with the `web` or `api` tag that also have `prod`. |
 
 `and` is the default, so a space between two terms means that both must be true of the same directory. A directory is only one directory, so `dir:app dir:database` matches nothing. To select several directories, join them with `or`.

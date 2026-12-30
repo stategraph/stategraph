@@ -2996,6 +2996,55 @@ struct
           Abbs_fc.return_ok
           work
       in
+      (* The saved response of a work manifest carries no registry token, so that no token is stored
+         in clear.  Each poll of a plan or an apply gets a token of its own.  Best effort: a run
+         without a registry token still runs, and reads the registry with a [TF_TOKEN_<host>]
+         secret of its own. *)
+      let add_registry_token s work_manifest_id response =
+        let module Wmc = Terrat_api_components.Work_manifest in
+        let module Wmp = Terrat_api_components.Work_manifest_plan in
+        let module Wma = Terrat_api_components.Work_manifest_apply in
+        let mint f =
+          let open Abb.Future.Infix_monad in
+          Tasks_base.best_effort
+            ~on_error:(fun () ->
+              Logs.err (fun m ->
+                  m
+                    "%s : REGISTRY_RUN_TOKEN_FAILED : work_manifest_id = %a"
+                    (Builder.log_id s)
+                    Uuidm.pp
+                    work_manifest_id))
+            ~default:None
+            (S.Stategraph.registry_token
+               ~request_id:(Builder.log_id s)
+               ~work_manifest:work_manifest_id)
+          >>| fun registry_token ->
+          Ok
+            (CCOption.map_or
+               ~default:response
+               (fun { Terrat_stategraph.Registry_token.env_name; token } ->
+                 f { Terrat_api_components.Work_manifest_registry_token.env_name; token })
+               registry_token)
+        in
+        match response with
+        | Wmc.Work_manifest_plan plan ->
+            mint (fun token ->
+                Wmc.Work_manifest_plan
+                  {
+                    plan with
+                    Wmp.capabilities = "registry" :: plan.Wmp.capabilities;
+                    registry_token = Some token;
+                  })
+        | Wmc.Work_manifest_apply apply ->
+            mint (fun token ->
+                Wmc.Work_manifest_apply
+                  {
+                    apply with
+                    Wma.capabilities = "registry" :: apply.Wma.capabilities;
+                    registry_token = Some token;
+                  })
+        | response -> Abbs_fc.return_ok response
+      in
       (* Two pushes close together can make two plans of one pull request.  The older one is
          replaced when newer plans of the pull request cover each of its dirspaces (RFD 2356):
          abort it before it does any work and end its node.  Its job does not make the plan again,
@@ -3060,6 +3109,7 @@ struct
             | Some response -> Abbs_fc.return_ok (`Superseded (offering, response))
             | None ->
                 handle_sha_match s compute_node work_manifest work offering
+                >>= add_registry_token s work_manifest.Wm.id
                 >>| fun served -> `Served served
           in
 

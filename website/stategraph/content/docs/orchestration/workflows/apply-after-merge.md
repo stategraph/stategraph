@@ -28,7 +28,7 @@ when_modified:
 5. Orchestration detects the merge and starts an apply.
 6. Orchestration comments on the merged pull request with the apply output, or with the error details if the apply fails.
 
-The apply uses the plan that you reviewed. If another pull request superseded that plan before the merge, the apply aborts with a **Missing Plans** comment. See [Apply runs the plan you reviewed](/docs/orchestration/workflows).
+The apply uses the plan that you reviewed. If another pull request superseded that plan before the merge, Orchestration applies nothing and posts no **Missing Plans** comment. If the other pull request still holds the lock on the directory, a comment names that pull request. When the lock is free, comment `stategraph plan` on the merged pull request, and then `stategraph apply`. See [Apply runs the plan you reviewed](/docs/orchestration/workflows).
 
 On GitLab, the **Merge request events** trigger of the project webhook tells Orchestration about the merge. Orchestration starts the apply pipeline on the destination branch, so the `.gitlab-ci.yml` on that branch must contain the Orchestration pipeline that the **Get Started** page of the console shows.
 
@@ -56,7 +56,7 @@ Production applies on merge. Staging still waits for a `stategraph apply` commen
 
 ### Apply requirements
 
-[Apply requirements](/docs/reference/orchestration/configuration/apply-requirements) stop a `stategraph apply` comment when they fail. They do not stop the apply that a merge starts. To gate a merge, use the branch protection of GitHub or GitLab, for example required reviews and status checks.
+[Apply requirements](/docs/reference/orchestration/configuration/apply-requirements) stop a `stategraph apply` comment when they fail. They do not stop the apply that a merge starts. [Gatekeeper](/docs/orchestration/governance/gatekeeper) gates do stop it. To gate a merge, use the branch protection of GitHub or GitLab, for example required reviews and status checks.
 
 ```yaml
 apply_requirements:

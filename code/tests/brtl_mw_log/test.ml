@@ -60,7 +60,9 @@ let logged ?token ~mw ~handler body =
           Brtl_mw.exec_post_handler ctx mw
           >>| fun _ ->
           match !lines with
-          | [ line ] -> snd (Oth.Assert.some (CCString.Split.right ~by:" : " line))
+          | [ line ] ->
+              let fields = CCString.Split.list_cpy ~by:" : " line in
+              CCString.concat " " (CCList.drop (CCList.length fields - 3) fields)
           | lines -> Oth.Assert.false_ (Printf.sprintf "%d log lines" (CCList.length lines))))
 
 let log = Brtl_mw_log.(create (Config.make ()))

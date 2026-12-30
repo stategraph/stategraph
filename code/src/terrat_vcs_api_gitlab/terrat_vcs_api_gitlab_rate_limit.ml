@@ -79,7 +79,7 @@ let make ~max_wait ?(on_wait = ignore) ?(sleep = Abb.Sys.sleep) () =
     let update = Instance.update
     let decide = Instance.decide
   end in
-  Openapic_abb.Rate_limit ((module R), R.create ())
+  Openapic_abb.Rate_limit_state.Rate_limit ((module R), R.create ())
 
 let is_rate_limit_error resp =
   let headers = Openapi.Response.headers resp in

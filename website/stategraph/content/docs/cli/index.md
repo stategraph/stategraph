@@ -65,12 +65,12 @@ Download the file for your platform from the [releases page](https://github.com/
 
 | Platform | File |
 |----------|------|
-| macOS (Apple Silicon) | `stategraph-macos-arm64.tar.gz` |
-| Linux (amd64) | `stategraph-linux-amd64.tar.gz` |
-| Linux (arm64) | `stategraph-linux-arm64.tar.gz` |
+| macOS (Apple Silicon) | `stategraph-<version>-macos-arm64.tar.gz` |
+| Linux (amd64) | `stategraph-<version>-linux-amd64.tar.gz` |
+| Linux (arm64) | `stategraph-<version>-linux-arm64.tar.gz` |
 
 ```bash
-tar xzf stategraph-<platform>.tar.gz
+tar xzf stategraph-<version>-<platform>.tar.gz
 sudo mv stategraph /usr/local/bin/
 ```
 
@@ -188,13 +188,14 @@ stategraph <command> <subcommand> [options]
 | Command | Description |
 |---------|-------------|
 | [`stategraph info`](/docs/cli/utilities) | Current user, tenants, and server version, in one call |
-| [`stategraph user`](/docs/cli/user) | User identity and tenant membership |
+| [`stategraph user`](/docs/cli/user) | User identity, tenant membership, access tokens, and user management |
 | [`stategraph capabilities`](/docs/cli/capabilities) | Default capabilities and group rules |
 | [`stategraph import`](/docs/cli/import) | Import a state file and its HCL in one step |
-| [`stategraph states`](/docs/cli/states) | Manage states: create, list, import, export, query, blast radius |
-| [`stategraph tf`](/docs/cli/tf) | `plan`, `apply`, `show`, and `mtx`, which plans several directories in one transaction |
+| [`stategraph states`](/docs/cli/states) | Manage states: create, list, import, export, freeze, query, blast radius |
+| [`stategraph tf`](/docs/cli/tf) | `plan`, `apply`, `show`, `output`, and `mtx`, which plans several directories in one transaction |
+| [`stategraph orc`](/docs/cli/orc) | Plan and apply a checkout without a server, and the entry points of the Orchestration runner |
 | [`stategraph refactor`](/docs/cli/refactor) | Track renames and module moves, and write `moved` blocks |
-| [`stategraph tx`](/docs/cli/transactions) | Transactions: create, list, plan-time cost, abort, logs |
+| [`stategraph tx`](/docs/cli/transactions) | Transactions: create, list, plan-time cost, abort, logs, holds |
 | [`stategraph sql`](/docs/cli/sql) | SQL queries and schema discovery |
 | [`stategraph tenant`](/docs/cli/tenant) | Gap analysis for unmanaged resources |
 | [`stategraph cost`](/docs/cli/cost) | Cost, attribution, history, and FOCUS billing sources |
@@ -216,6 +217,7 @@ stategraph <command> <subcommand> [options]
 | `stategraph gaps` | [`stategraph tenant gaps analyze`](/docs/cli/tenant) |
 | `stategraph blast-radius` | [`stategraph states instances blast-radius`](/docs/cli/states) |
 | `stategraph caps` | [`stategraph capabilities`](/docs/cli/capabilities) |
+| `stategraph osc` | [`stategraph orc`](/docs/cli/orc). Deprecated. |
 
 In a pull request comment, `stategraph plan` and `stategraph apply` are [Orchestration commands](/docs/reference/orchestration/commands).
 
@@ -341,7 +343,7 @@ stategraph states list --tenant <tenant-id> --format table
 stategraph user tenants list --format simple | awk '{print $1}'
 ```
 
-`tx` subcommands always print JSON. They reject `--format` with `unknown option --format`.
+Most `tx` subcommands print JSON and do not accept `--format`. The exceptions are `tx holds list`, which accepts `--format`, `tx costs`, which prints text, and `tx create-with-session`, which prints only the token.
 
 ## Exit Codes
 

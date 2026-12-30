@@ -21,7 +21,7 @@ Then:
 
 - Docker Compose: `docker compose pull` and `docker compose up -d`
 - Kubernetes: run `helm upgrade` with the chart `--version` that ships the release, or set `stategraph.image.tag`
-- Amazon ECS: set `stategraph_image` and run `terraform apply`
+- Amazon ECS: set `stategraph_version` and run `terraform apply`
 - Google Cloud Run: mirror the new tag into Artifact Registry, update `image:` in the service definition, and redeploy
 
 Releases follow [semantic versioning](https://semver.org/). For the CLI and images, see [Releases](/docs/reference/releases).
@@ -62,14 +62,17 @@ At stop, Stategraph refuses new requests, finishes those in progress, then shuts
 
 The first start of 4.0.0 on a deployment that kept Orchestration in a second database is the exception. Stop every server before that upgrade. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 
-For zero downtime, run several replicas and let readiness control traffic. With Google or OIDC sign-in, give each the same `STATEGRAPH_OAUTH_COOKIE_SECRET`, so that a sign-in in progress can finish on any replica. The Helm chart and the ECS module do this.
+For zero downtime, run several replicas and let readiness control traffic. With Google, GitHub, or OIDC sign-in, give each the same `STATEGRAPH_OAUTH_COOKIE_SECRET`, so that a sign-in in progress can finish on any replica. The Helm chart and the ECS module do this.
 
 ## Behavior changes to check
 
 Read the release notes of the versions that you skip. These changes affect running self-hosted deployments:
 
+- Releases after 4.0.19: Stategraph answers `429` to a client address that sends too many requests. When many users or runners share one address, raise the [rate limits](/docs/admin/operations/environment-variables#rate-limits).
+- 4.0.10: To save a state through the Terraform state backend, a token needs the `apply` capability over the whole state. If not, the save gets `403`.
 - 4.0.0: Stategraph keeps the Orchestration tables in the schema `orchestration` of its own database. A deployment with a second Orchestration database merges it at the first start. Before that upgrade, make a backup of both databases and stop every server. To go back, restore both backups: an earlier release does not start on the merged database. See [Upgrade from two databases](/docs/admin/self-hosting/orchestration#upgrade-from-two-databases).
 - 4.0.0: Orchestration runs unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`, and a failure to start it stops the server. A deployment that runs without Orchestration must set the variable to `false`. Helm chart 0.5.1 sets it.
+- 3.2.48: An access token never does more than its user can do now. When you reduce the capabilities of a user, the existing tokens of that user lose them too. From 3.2.50, open browser sessions also take a change of capabilities at their next request, without a new sign-in.
 - Releases after 2.5.8: The licensed build checks the license at each start. On a database that has users and no valid license, from `STATEGRAPH_LICENSE_KEY` or entered in the console, it exits with `LICENSE_REQUIRED`, restarts every few seconds, and `/health/ready` answers `502`. A deployment that completed setup with `STATEGRAPH_LICENSE_KEY` must keep the variable set.
 - 2.5.7: The container sets `TERRAT_SESSION_COOKIE_NAME=terrat_session`, so the Orchestration session cookie no longer collides with the console `session` cookie. A deployment that replaces the whole container environment must keep it, or a VCS OAuth callback signs console users out.
 - 2.5.6: Orchestration does not start when `GITHUB_APP_ID` is set without `GITHUB_WEBHOOK_SECRET`, and no longer accepts unsigned webhook events. A running deployment with GitHub credentials and no secret stops starting Orchestration until you set one. Only the container log shows the failure.

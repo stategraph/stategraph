@@ -1,3 +1,10 @@
+module Registry_token = struct
+  type t = {
+    env_name : string;
+    token : string;
+  }
+end
+
 module type S = sig
   val parallel_applies : bool
 
@@ -20,6 +27,11 @@ module type S = sig
 
   val release_hold :
     request_id:string -> pull_request:string -> (unit, [> `Error ]) result Abb.Future.t
+
+  val registry_token :
+    request_id:string ->
+    work_manifest:Uuidm.t ->
+    (Registry_token.t option, [> `Error ]) result Abb.Future.t
 end
 
 type t = (module S)
@@ -28,11 +40,10 @@ module Standalone = struct
   let parallel_applies = false
 
   let overlaps ~request_id:_ ~installation:_ ~tx:_ ~other_tx_ids:_ =
-    Abb.Future.return (Ok Sln_map.Uuidm.empty)
+    Abbs_fc.return_ok Sln_map.Uuidm.empty
 
-  let reserve ~request_id:_ ~installation:_ ~holder:_ ~pull_request:_ ~txs:_ =
-    Abb.Future.return (Ok ())
-
-  let release ~request_id:_ ~holder:_ = Abb.Future.return (Ok ())
-  let release_hold ~request_id:_ ~pull_request:_ = Abb.Future.return (Ok ())
+  let reserve ~request_id:_ ~installation:_ ~holder:_ ~pull_request:_ ~txs:_ = Abbs_fc.return_ok ()
+  let release ~request_id:_ ~holder:_ = Abbs_fc.return_ok ()
+  let release_hold ~request_id:_ ~pull_request:_ = Abbs_fc.return_ok ()
+  let registry_token ~request_id:_ ~work_manifest:_ = Abbs_fc.return_ok None
 end

@@ -44,7 +44,7 @@ stategraph states create --tenant <tenant-id> --name <state-name> [options]
 |--------|----------|-------------|
 | `--tenant` | Yes | Tenant ID (UUID) |
 | `--name` | Yes | Name for the state |
-| `--group` | No | Group ID for the state |
+| `--group` | No | Group ID for the state. Default: the group in `stategraph.json`, when the file exists. Otherwise, the state gets a new group. |
 | `--workspace` | No | Workspace name |
 | `--no-write-config` | No | Do not write `stategraph.json` |
 | `--silent` | No | Suppress prompt output |
@@ -227,11 +227,13 @@ stategraph states summary --state 550e8400-e29b-41d4-a716-446655440000
 Output (table):
 
 ```text
-Edges       234
-Instances   150
-Modules     8
-Providers   3
-Resources   45
+metric     count
+---------  -----
+Edges      234
+Instances  150
+Modules    8
+Providers  3
+Resources  45
 ```
 
 ## stategraph states resources summary
@@ -249,10 +251,12 @@ stategraph states resources summary --state 550e8400-e29b-41d4-a716-446655440000
 Output (table):
 
 ```text
-aws_instance          20
-aws_security_group    15
-aws_subnet            6
-aws_iam_role          12
+resource_type       instance_count
+------------------  --------------
+aws_iam_role        12
+aws_instance        20
+aws_security_group  15
+aws_subnet          6
 ```
 
 ## stategraph states instances
@@ -329,9 +333,11 @@ stategraph states modules list --state 550e8400-e29b-41d4-a716-446655440000
 Output (table):
 
 ```text
-module.vpc           10    25
-module.eks           8     45
-module.rds           4     12
+module      resource_count  instance_count
+----------  --------------  --------------
+module.vpc  10              25
+module.eks  8               45
+module.rds  4               12
 ```
 
 Columns: `module`, `resource_count`, `instance_count`.

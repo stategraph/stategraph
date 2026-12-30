@@ -12,7 +12,7 @@ The `stategraph tx` commands create, list, and abort transactions, show their co
 | Command | Description |
 |---------|-------------|
 | `stategraph tx create` | Create a transaction |
-| `stategraph tx create-with-session` | Create a transaction and a session token for it |
+| `stategraph tx create-with-session` | Create a session token that tags the transactions of the state writes made with it |
 | `stategraph tx list` | List the transactions of a tenant |
 | `stategraph tx costs` | Show the cost delta (current and planned) of a pending transaction |
 | `stategraph tx abort` | Abort an active transaction |
@@ -23,7 +23,7 @@ The `stategraph tx` commands create, list, and abort transactions, show their co
 Common options:
 
 - `--tenant` takes a tenant ID and `--tx` takes a transaction ID. Both are UUIDs.
-- `create`, `create-with-session`, and `list` require `--tenant`. The other commands require `--tx`.
+- `create`, `create-with-session`, and `list` require `--tenant`. `holds list` takes neither option. The other commands require `--tx`.
 - You can set `STATEGRAPH_TX_ID` in place of `--tx`.
 - `create` and `create-with-session` take `--tag` (`key=value`, repeatable) and `--tags` (a JSON object).
 
@@ -62,7 +62,7 @@ Output (JSON):
 
 ## stategraph tx create-with-session
 
-Use it in pipelines to scope operations to one transaction.
+Use it in pipelines that write state through the HTTP state backend. The command does not create a transaction. Each state write with the token creates one, with the tags that you give here.
 
 ```bash
 stategraph tx create-with-session --tenant <tenant-id> [options]
@@ -171,34 +171,6 @@ stategraph tx logs list --tx <transaction-id>
 stategraph tx logs list --tx 550e8400-e29b-41d4-a716-446655440000
 ```
 
-## stategraph tx holds list
-
-```bash
-stategraph tx holds list [--format json|table|simple]
-```
-
-An applied transaction may be held: an apply run by Orchestration leaves a hold on the transaction it applied until its pull request merges, is closed or is unlocked, so that no other pull request reverts the change meanwhile. An apply that overlaps a held one is refused until the hold is released. See [Lock management](/docs/orchestration/workflows/advanced/lock-management). This command lists the held applies of your tenants, with the key of each hold.
-
-### Example
-
-```bash
-stategraph tx holds list
-```
-
-## stategraph tx holds release
-
-```bash
-stategraph tx holds release --tx <transaction-id>
-```
-
-Releases the hold of an applied transaction. It takes the apply capability over the resources the transaction changed, the same right the apply itself took: the user who ran the apply has it, and so does an admin of the tenant. Without it the command is refused and says what is missing, as a denied apply does. Orchestration releases the holds of a pull request itself when it merges, is closed or is unlocked; this command is the way out when it cannot, for a repository it no longer sees, or when a release failed. A no-op on a transaction without a hold.
-
-### Example
-
-```bash
-stategraph tx holds release --tx 550e8400-e29b-41d4-a716-446655440000
-```
-
 Output (JSON):
 
 ```json
@@ -217,6 +189,42 @@ Output (JSON):
 }
 ```
 
+## stategraph tx holds list
+
+```bash
+stategraph tx holds list [--format json|table|simple]
+```
+
+An applied transaction may be held: an apply run by Orchestration leaves a hold on the transaction it applied until its pull request merges, is closed or is unlocked, so that no other pull request reverts the change meanwhile. An apply that overlaps a held one is refused until the hold is released. See [Lock management](/docs/orchestration/workflows/advanced/lock-management). This command lists the held applies of your tenants, oldest first, with the key of each hold. The table shows `id`, `state`, `created_at`, and `hold`.
+
+### Example
+
+```bash
+stategraph tx holds list
+```
+
+The command shows at most 20 held applies. For more, query the `transactions` table:
+
+```bash
+stategraph sql query "SELECT id, created_at, metadata->>'hold' AS hold FROM transactions WHERE state = 'committed' AND metadata->>'hold' IS NOT NULL ORDER BY created_at LIMIT 1000"
+```
+
+## stategraph tx holds release
+
+```bash
+stategraph tx holds release --tx <transaction-id>
+```
+
+Releases the hold of an applied transaction. It takes the apply capability over the resources the transaction changed, the same right the apply itself took: the user who ran the apply has it, and so does an admin of the tenant. Without it the command is refused and says what is missing, as a denied apply does. Orchestration releases the holds of a pull request itself when it merges, is closed or is unlocked; this command is the way out when it cannot, for a repository it no longer sees, or when a release failed. A no-op on a transaction without a hold.
+
+### Example
+
+```bash
+stategraph tx holds release --tx 550e8400-e29b-41d4-a716-446655440000
+```
+
+The command prints the transaction as JSON, as `tx create` does, with `completed_at` and `completed_by`.
+
 ## Transaction States
 
 | State | Description |
@@ -224,6 +232,7 @@ Output (JSON):
 | `open` | Created. Changes are recorded. |
 | `previewing` | Plan in progress |
 | `previewed` | Plan ready for review |
+| `commit-reserved` | Reserved by an Orchestration apply that is about to commit it |
 | `committing` | Apply in progress |
 | `committed` | The apply succeeded and the state is updated |
 | `failed` | The preview failed |

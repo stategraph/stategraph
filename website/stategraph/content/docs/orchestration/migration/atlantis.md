@@ -46,6 +46,7 @@ As with `-p`, a tag in a comment selects only directories that the pull request 
 ## Before you begin
 
 - Connect the repository to Orchestration. See [Stategraph Cloud](/docs/get-started/quickstart/cloud) or [Self-hosted](/docs/admin/self-hosting).
+- For a team allowlist or policy sets, use Stategraph Cloud or the self-hosted licensed build. `access_control` and gates are Pro features. An Open Source server rejects a configuration with `access_control.enabled: true`. It accepts a gate but does not enforce it, so a failed policy check with a gate does not stop the apply. See [Editions](/docs/get-started/editions).
 - Install Python 3.8 or later and PyYAML.
 - Get the `repos.yaml` of your Atlantis server, and its server configuration file if it has one. The script converts the repository settings without them, but requirements, workflows, hooks, and policies often live there.
 

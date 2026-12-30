@@ -36,7 +36,7 @@ With this configuration, an apply needs:
 
 - At least 1 approval from `jane` or `john`.
 - No merge conflicts.
-- Passing status checks. Status checks that match the regular expression `ci/.*` do not count.
+- Passing status checks. Status checks whose name matches the [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1) `ci/.*` do not count.
 
 To set different requirements for different directories or workspaces, use one check entry for each `tag_query`:
 
@@ -51,6 +51,7 @@ apply_requirements:
       approved:
         enabled: true
         all_of: ["user:john"]
+    - tag_query: ""
 ```
 
 Here, a change in `tf1` needs an approval from `jane`, and a change in `tf2` needs an approval from `john`.
@@ -59,7 +60,7 @@ Here, a change in `tf1` needs an approval from `jane`, and a change in `tf2` nee
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `checks` | list | The check entries. Orchestration uses the first entry whose `tag_query` matches a directory and workspace. `checks` can also be one object with the `approved`, `merge_conflicts`, and `status_checks` keys, for every directory and workspace. |
+| `checks` | list | The check entries. Orchestration uses the first entry whose `tag_query` matches a directory and workspace. An apply that includes a directory and workspace that matches no entry is blocked, so end the list with an entry that has `tag_query: ""`. That entry uses the default checks. `checks` can also be one object with the `approved`, `merge_conflicts`, and `status_checks` keys, for every directory and workspace. |
 | `create_pending_apply_check` | boolean | Creates a pending `stategraph apply` commit status on the pull request until every directory and workspace with changes is applied. With branch protection, it blocks the merge until the apply completes. Default `true`. |
 | `apply_on_approval` | boolean | An approving review starts the apply. See [Apply on approval](#apply-on-approval). GitHub only. Default `false`. |
 | `create_completed_apply_check_on_noop` | boolean | Also creates a completed `stategraph apply` commit status when the pull request changes nothing that Orchestration manages. The pull request can then merge when branch protection requires the check. Default `true`. |
@@ -71,7 +72,7 @@ Here, a change in `tf1` needs an approval from `jane`, and a change in `tf2` nee
 | `tag_query` | string | The directories and workspaces of this entry. See [tag queries](/docs/reference/orchestration/configuration/tag-queries). Required. |
 | `approved` | object | The approval requirement. See [`approved` check keys](#approved-check-keys). |
 | `merge_conflicts` | object | `enabled` (boolean, default `true`): the pull request must have no merge conflicts. |
-| `status_checks` | object | `enabled` (boolean, default `true`): all status checks must pass. `ignore_matching` (list): patterns of status check names that do not count. |
+| `status_checks` | object | `enabled` (boolean, default `true`): all status checks must pass. `ignore_matching` (list): the status checks that do not count. Each entry is a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1) that matches any part of the name, so `build` also matches `build-image`. To match a full name, use `^build$`. In a pattern, write `%-` for a hyphen. An entry that is the exact name of a check also matches. An entry that is not a valid pattern matches only as an exact name. |
 | `apply_after_merge` | object | `enabled` (boolean, default `false`): `true` permits the apply only after the pull request merges. |
 | `require_ready_for_review_pr` | boolean | `true`: a draft pull request cannot apply. Default `true`. |
 
@@ -92,7 +93,7 @@ apply_requirements:
 | --- | --- | --- |
 | `enabled` | boolean | Turns on the `approved` check. Default `false`. |
 | `any_of` | array | Approval rules. One match counts toward `any_of_count`. |
-| `any_of_count` | integer | The number of different `any_of` matches that the check needs. Default `1`. |
+| `any_of_count` | integer | The number of `any_of` matches that the check needs. A user who matches two rules counts twice. Without `any_of`, it is the number of approvals from any user. Default `1`. |
 | `all_of` | array | Approval rules that each need a matching approval. |
 | `require_completed_reviews` | boolean | `true`: all reviewers that CODEOWNERS or the VCS requires must approve before the apply. Default `false`. A Pro feature. See [CODEOWNERS enforcement](#codeowners-enforcement-require_completed_reviews). |
 
@@ -162,7 +163,7 @@ With this configuration, an approval from a member of `infra-approvers` applies 
 On GitLab, Orchestration checks each requirement against the merge request:
 
 - `approved`: an approval comes from a user who approved the merge request, or from a reviewer with the review state `reviewed`. The `user:`, `team:`, and `role:` rules match GitLab usernames, groups, and project roles. See [GitLab users, groups, and roles](/docs/reference/orchestration/configuration/access-control#gitlab-users-groups-and-roles).
-- `merge_conflicts`: passes when GitLab reports the merge request as mergeable, or as blocked only by a pipeline that is running or must succeed. Any other failed GitLab merge check fails it, such as a merge conflict, a draft, unresolved threads, or missing GitLab approvals.
+- `merge_conflicts`: passes when GitLab reports that the merge request has no conflicts. It does not pass while GitLab still computes the merge status. Other GitLab merge checks, such as unresolved threads or missing GitLab approvals, do not affect it. For drafts, see `require_ready_for_review_pr`.
 - `status_checks`: the commit statuses on the latest commit of the merge request, which include the jobs of its pipelines. The Orchestration job `terrateam_job` and the `stategraph apply` status do not count. `ignore_matching` applies to the status names.
 - `create_pending_apply_check`: adds the `stategraph apply` commit status to the merge request pipeline.
 

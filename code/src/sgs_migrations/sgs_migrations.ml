@@ -813,6 +813,10 @@ let migrations =
       ("add-state-freezes", run_sql [%blob "./migrations/2026-12-18-add-state-freezes.sql"]);
       ("add-module-registry", run_sql [%blob "./migrations/2026-12-19-add-module-registry.sql"]);
       ("add-registry-tokens", run_sql [%blob "./migrations/2026-12-22-add-registry-tokens.sql"]);
+      ( "add-registry-run-tokens",
+        run_sql [%blob "./migrations/2026-12-22-add-registry-run-tokens.sql"] );
+      ( "add-registry-yanked-releases",
+        run_sql [%blob "./migrations/2026-12-22-add-registry-yanked-releases.sql"] );
     ]
 
 let names = CCList.map fst migrations

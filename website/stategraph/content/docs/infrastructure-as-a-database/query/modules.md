@@ -139,22 +139,12 @@ ORDER BY module
 
 ### Module resource distribution
 
-MQL does not support `CASE`, so count root and module resources with two queries.
-
-Resources in the root module:
+Count root and module resources in one query:
 
 ```sql
-SELECT count(*) AS resources
+SELECT sum(CASE WHEN module IS NULL THEN 1 ELSE 0 END) AS root_resources,
+       sum(CASE WHEN module IS NOT NULL THEN 1 ELSE 0 END) AS module_resources
 FROM resources
-WHERE module IS NULL
-```
-
-Resources inside modules:
-
-```sql
-SELECT count(*) AS resources
-FROM resources
-WHERE module IS NOT NULL
 ```
 
 ### Resources by module type

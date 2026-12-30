@@ -279,5 +279,28 @@
     rather than a patch in the preview: see [wanted] in
     [sql/hints/select_hints_expansion_inputs.sql]. A later bump of this class cites it; a bump whose
     behind shape is an absence (16, 18, 19) needs only the bump, because an absence flows through
-    every reader without violating a uniqueness assertion. *)
+    every reader without violating a uniqueness assertion.
+
+    Version 21: no stored shape changes. A reader of a remote state can lose its remote reference
+    row in [hcl_refs]. One apply statement deleted each remote row of each node that the transaction
+    touched and then inserted the rows of the resolved set with [on conflict do nothing]. When the
+    resolved row was already committed, the insert found the conflict and wrote nothing, and the
+    delete removed the row ([sql/update_state_apply_tx.sql], [delete_stale_remote_refs]). A reader
+    that names its producer with a literal address kept its row through the first write and lost it
+    on the second. Without that row the cross-state walk misses the producer that the reader reads.
+    The statement now deletes only the remote rows that the resolved set does not hold.
+
+    This bump repairs the states that are already wrong. The upgrade that this counter forces
+    re-encodes the stored configuration of each behind state from its own stored rows
+    ({!Sgs_state_schema_upgrade_tx.populate_from_stored}), thus the rows in [hcl_refs] are written
+    again from the configuration of the state. No database shape change and no migration are needed.
+    The upgrade clears the config side of the state and keeps the state file: the resource,
+    instance, provider and output rows of the state stay as they were.
+
+    A repair window stays open while two versions write the same database. A v21 preview selects
+    each state whose stamp is below 21 as behind. The plan leg and the refresh leg both run the
+    stored-configuration upgrade on that state. Apply does not run this repair. A delta apply does
+    not stamp the state schema version. A pre-v21 delta writer can thus leave the stamp at v21. A
+    later v21 preview reads the stamp alone, does not select that state as behind, and does not
+    repair those rows again. *)
 val version : int

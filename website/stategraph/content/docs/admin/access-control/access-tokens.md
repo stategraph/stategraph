@@ -62,6 +62,7 @@ stategraph user access-tokens create --name <name> [capability flags]
 | `--access-token-create` | Grant `access-token-create`. |
 | `--access-token-refresh` | Grant `access-token-refresh`. |
 | `--capabilities-json <json>` | Raw capabilities JSON object. Mutually exclusive with the flags above. |
+| `--capabilities-file <file>` | As `--capabilities-json`, but read the JSON object from a file. Cannot be combined with `--capabilities-json` or the individual capability flags. |
 
 Tenant and user values are rules:
 
@@ -177,7 +178,8 @@ stategraph capabilities default show
 stategraph capabilities default set --plan
 ```
 
-- `stategraph capabilities default set` takes the same capability flags as token creation, including `--capabilities-json`, but no `--name`.
+- `stategraph capabilities default set` takes the same capability flags as token creation, including `--capabilities-json` and `--capabilities-file`, but no `--name`.
+- It replaces the whole default: new users do not get a capability that you leave out. To change one capability, save the output of `stategraph capabilities default show --format json`, edit it, and pass it with `--capabilities-file`.
 - `stategraph caps` is an alias for `stategraph capabilities`.
 - Both commands need an instance admin. They call `GET /api/v1/caps/default` and `PUT /api/v1/caps/default`, whose body is `{"capabilities": {...}}`.
 - A new default applies to users created afterward, not to existing users.

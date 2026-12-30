@@ -20,7 +20,7 @@ Create -> Preview (plan) -> Commit (apply)
 | `open` | Created, changes recorded |
 | `previewing` | Plan in progress |
 | `previewed` | Plan ready, waits for the commit |
-| `reserved` | Plan ready, held for an apply that Orchestration is about to run; overlapping transactions are rejected meanwhile |
+| `commit-reserved` | Plan ready, reserved for an apply that Orchestration is about to run. Overlapping transactions are rejected meanwhile, for one hour at most. |
 | `committing` | Apply in progress |
 | `committed` | Apply succeeded, state updated |
 | `failed` | Error during the preview, or the apply did not run |
@@ -72,6 +72,8 @@ stategraph tf apply --tenant <tenant-id> --silent --auto-approve
 
 Before the apply, the server runs a [conflict check](/docs/infrastructure-as-a-database/resource-locking). If another transaction committed changes to overlapping resources after this one was created, the server rejects the commit with the conflicting transaction IDs. Run `stategraph tf plan` again and retry.
 
+The server also rejects a commit that overlaps an apply of another pull request that is not yet merged, closed, or unlocked. See [Conflict handling](/docs/infrastructure-as-a-database/resource-locking#conflict-handling). A plan or an apply that changes a [frozen state](/docs/cli/states#stategraph-states-freeze) is refused.
+
 A failed apply reports the actual Terraform error, with resource addresses as in your configuration.
 
 ## Abort
@@ -93,6 +95,9 @@ stategraph tx logs list --tx <tx-id>
 
 # Cost delta of a pending transaction
 stategraph tx costs --tx <tx-id>
+
+# List the held applies
+stategraph tx holds list
 ```
 
 Commands that take `--tx` also read the transaction ID from `STATEGRAPH_TX_ID`. The console shows this history on the [Timeline](/docs/infrastructure-as-a-database/query/timeline). [Transaction commands](/docs/cli/transactions) has the full CLI reference and output formats.
@@ -110,6 +115,7 @@ The CLI calls these endpoints. You can call them from your own tools. See the [A
 | `/api/v1/tx/{tx_id}/abort` | POST | Abort the transaction |
 | `/api/v1/tx/{tx_id}/logs` | GET | Read the transaction log |
 | `/api/v1/tx/{tx_id}/costs` | GET | Cost delta for the transaction |
+| `/api/v1/tx/{tx_id}/release-hold` | POST | Release the hold of an applied transaction |
 
 ## Next steps
 

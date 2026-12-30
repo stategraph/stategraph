@@ -67,7 +67,25 @@ module Assert = struct
       raise (Assert_failure_msg "Expected things to be equal, but they aren't")
 
   let true_ v = if not v then raise (Assert_failure_msg "Expected true, got false")
+
+  let all_true values =
+    CCList.iteri
+      (fun index value ->
+        if not value then
+          raise
+            (Assert_failure_msg (Printf.sprintf "Expected true at position %d, got false" index)))
+      values
+
   let not_true v = if v then raise (Assert_failure_msg "Expected false, got true")
+
+  let all_false values =
+    CCList.iteri
+      (fun index value ->
+        if value then
+          raise
+            (Assert_failure_msg (Printf.sprintf "Expected false at position %d, got true" index)))
+      values
+
   let false_ msg = raise (Assert_failure_msg msg)
 
   module List = struct

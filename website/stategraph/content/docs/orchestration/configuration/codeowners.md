@@ -80,7 +80,7 @@ Two other cases:
 
 GitLab has no review verdict. With `require_completed_reviews: true`, Orchestration treats each reviewer of the merge request as an outstanding review request, whatever the state of that review. The apply stays blocked while the merge request lists a reviewer, and the blocking comment names each one.
 
-To require approval from specific people or groups, list them in `all_of` or `any_of`. On GitLab, a `team:` entry names a GitLab group by its full path, and matches the direct members of the group:
+To require approval from specific people or groups, list them in `all_of` or `any_of`. On GitLab, a `team:` entry matches the direct members of a GitLab group. Write a top-level group by its path, and a subgroup by its numeric group ID:
 
 ```yaml
 apply_requirements:
@@ -88,10 +88,10 @@ apply_requirements:
     - tag_query: 'production'
       approved:
         enabled: true
-        all_of: ['team:acme/sre']
+        all_of: ['team:1234']
 ```
 
-This configuration blocks applies in production until at least one direct member of the `acme/sre` group approves the merge request.
+This configuration blocks applies in production until at least one direct member of the group with ID `1234` approves the merge request.
 
 ## Next Steps
 

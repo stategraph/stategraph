@@ -69,6 +69,8 @@ ENV CHECKOV_VERSION=3.3.16
 # The venv's pip is pinned for the install, then removed: checkov does not need it,
 # and the libraries it vendors (setuptools, msgpack, urllib3) would stay in the image.
 ARG CHECKOV_PIP_VERSION=26.3
+# policy_sentry only calls orjson.loads, and json.loads takes the same input. The scan of
+# an IAM policy fails the build when a new Checkov version needs orjson.
 RUN CHECKOV_SHA256="43e5383418a8b52d39747e2daaec4da4a6b7db3e2f64ab6c93f8b89c044c7665" && \
     python3 -m venv /opt/checkov-venv && \
     /opt/checkov-venv/bin/pip install --no-cache-dir "pip==${CHECKOV_PIP_VERSION}" && \
@@ -76,10 +78,19 @@ RUN CHECKOV_SHA256="43e5383418a8b52d39747e2daaec4da4a6b7db3e2f64ab6c93f8b89c044c
       -d /tmp/checkov-dl "checkov==${CHECKOV_VERSION}" && \
     echo "${CHECKOV_SHA256}  /tmp/checkov-dl/checkov-${CHECKOV_VERSION}-py3-none-any.whl" | sha256sum -c - && \
     /opt/checkov-venv/bin/pip install --no-cache-dir "/tmp/checkov-dl/checkov-${CHECKOV_VERSION}-py3-none-any.whl" && \
+    /opt/checkov-venv/bin/python -m pip uninstall -y orjson && \
+    grep -rl '^import orjson$' /opt/checkov-venv/lib/python3*/site-packages/policy_sentry | \
+      xargs sed -i 's/^import orjson$/import json as orjson/' && \
     /opt/checkov-venv/bin/python -m pip uninstall -y pip && \
     ln -s /opt/checkov-venv/bin/checkov /usr/local/bin/checkov && \
     rm -rf /tmp/checkov-dl && \
-    checkov --version
+    checkov --version && \
+    mkdir /tmp/checkov-test && \
+    printf '%s\n' 'resource "aws_iam_policy" "test" {' \
+      '  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["iam:*"], Resource = "*" }] })' \
+      '}' > /tmp/checkov-test/main.tf && \
+    checkov -d /tmp/checkov-test --check CKV_AWS_286 --compact --soft-fail | grep 'FAILED for resource' && \
+    rm -rf /tmp/checkov-test
 
 # The FOCUS billing ETL: the DuckDB CLI, its extensions and the loader. It is an
 # enterprise feature, so it gets its own stage rather than a place in
@@ -330,10 +341,9 @@ FROM ocaml-deps AS stategraph-ui-code
 
 ARG USERNAME
 
-# dune-project lives at the repo root and the top-level dune restricts
-# scanning to (dirs code api_schemas docker scripts); both must be present before any
-# dune build runs.
-COPY --chown=${USERNAME}:${USERNAME} ./dune-project ./dune /tmp/mono/
+# dune-project lives at the repo root and the top-level dune restricts scanning to (dirs code api_schemas docker scripts);
+# both must be present before any dune build runs. So must dune-workspace, which selects the release profile.
+COPY --chown=${USERNAME}:${USERNAME} ./dune-project ./dune-workspace ./dune /tmp/mono/
 COPY --chown=${USERNAME}:${USERNAME} ./api_schemas /tmp/mono/api_schemas
 COPY --chown=${USERNAME}:${USERNAME} ./scripts/check_migrations_frozen.sh /tmp/mono/scripts/check_migrations_frozen.sh
 COPY --chown=${USERNAME}:${USERNAME} ./scripts/check_migrations_registered.sh /tmp/mono/scripts/check_migrations_registered.sh

@@ -120,8 +120,9 @@ RESPONSE=$(curl -s https://api.openai.com/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
   -d "$(jq -n --arg results "$RESULTS" '{
-    model: "gpt-4o",
-    max_tokens: 1024,
+    model: "gpt-6-luna",
+    reasoning_effort: "none",
+    max_completion_tokens: 1024,
     messages: [
       {role: "system", content: "You are a Terraform expert. Analyze the following Stategraph results JSON. Summarize the changes, flag any risks or errors, and highlight anything that deserves reviewer attention. Be concise."},
       {role: "user", content: $results}
@@ -140,7 +141,7 @@ set -euo pipefail
 # Requires GOOGLE_API_KEY as a GitHub secret or GitLab CI/CD variable
 RESULTS=$(cat "$TERRATEAM_RESULTS_FILE")
 
-RESPONSE=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$GOOGLE_API_KEY" \
+RESPONSE=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=$GOOGLE_API_KEY" \
   -H "Content-Type: application/json" \
   -d "$(jq -n --arg results "$RESULTS" '{
     system_instruction: {parts: [{text: "You are a Terraform expert. Analyze the following Stategraph results JSON. Summarize the changes, flag any risks or errors, and highlight anything that deserves reviewer attention. Be concise."}]},

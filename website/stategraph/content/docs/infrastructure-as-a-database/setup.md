@@ -41,7 +41,9 @@ stategraph user tenants list
 Output:
 
 ```
-550e8400-e29b-41d4-a716-446655440000    acme
+id                                    name
+------------------------------------  ----
+550e8400-e29b-41d4-a716-446655440000  acme
 ```
 
 3. Set the tenant ID, so that commands do not need `--tenant`:

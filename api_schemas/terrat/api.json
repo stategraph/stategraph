@@ -1609,6 +1609,9 @@
           "protocol_version": {
             "type": "integer"
           },
+          "registry_token": {
+            "$ref": "#/components/schemas/work-manifest-registry-token"
+          },
           "result_version": {
             "type": "integer"
           },
@@ -2020,6 +2023,9 @@
           "protocol_version": {
             "type": "integer"
           },
+          "registry_token": {
+            "$ref": "#/components/schemas/work-manifest-registry-token"
+          },
           "result_version": {
             "type": "integer"
           },
@@ -2054,6 +2060,25 @@
           "run_kind",
           "token",
           "type"
+        ],
+        "type": "object"
+      },
+      "work-manifest-registry-token": {
+        "additionalProperties": false,
+        "description": "A token that reads the module registry of the tenant of the run while the work manifest is queued or running. Sent with the `registry` capability.",
+        "properties": {
+          "env_name": {
+            "description": "The `TF_TOKEN_<host>` variable that Terraform and OpenTofu read the token from.",
+            "type": "string"
+          },
+          "token": {
+            "description": "The registry token, valid only while the work manifest is queued or running.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "env_name",
+          "token"
         ],
         "type": "object"
       },

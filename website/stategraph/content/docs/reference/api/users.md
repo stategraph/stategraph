@@ -25,7 +25,7 @@ Response (schema `user`):
   "name": "User Name",
   "email": "user@example.com",
   "type": "user",
-  "capabilities": { "admin": {} }
+  "capabilities": { "access-token-create": true, "access-token-refresh": true, "admin": ["*"], "users-manage": ["*"], "...": "..." }
 }
 ```
 
@@ -35,19 +35,21 @@ Response (schema `user`):
 | `name` | string | Display name |
 | `email` | string | User email address |
 | `type` | enum | `user`, `api`, or `system` |
-| `capabilities` | object | The session's capability grants (admin, commit, preview, freeze, sudo, users-manage, access-token-create, access-token-refresh). See [Access tokens and capabilities](/docs/admin/access-control/access-tokens). |
+| `capabilities` | object | The session's capability grants (admin, commit, preview, freeze, sudo, users-manage, read-sensitive, access-token-create, access-token-refresh). See [Access tokens and capabilities](/docs/admin/access-control/access-tokens). |
 | `auth_origin` | string | How the user authenticates (optional) |
 | `avatar_url` | string | Avatar image URL (optional) |
 
-Admin status is in `capabilities.admin`. There is no boolean `is_admin` field. This object describes what the identity can do. For the server-wide feature flags, see [Get server capabilities](/docs/reference/api/server#get-server-capabilities).
+Admin status is in `capabilities.admin`, a list of tenant rules. `["*"]` is an installation admin, and `[]` is no admin right. There is no boolean `is_admin` field. This object describes what the identity can do. For the server-wide feature flags, see [Get server capabilities](/docs/reference/api/server#get-server-capabilities).
 
 Example request:
 
 ```bash
 curl -X GET \
   https://app.stategraph.cloud/api/v1/whoami \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+  -H "Authorization: Bearer $STATEGRAPH_API_KEY"
 ```
+
+For an access token from `POST /api/v1/access-token/refresh`, use `GET /api/v1/terrateam/whoami`. It returns the user `id` and `vcs`, the list of VCS providers with a linked account. It needs Orchestration to be on.
 
 ### Get GitHub user
 
@@ -143,7 +145,7 @@ When OAuth is configured:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `name` | string | Provider name (`google` or `oidc`) |
+| `name` | string | Provider name (`google`, `github`, or `oidc`) |
 | `display_name` | string | Label for the login button (`STATEGRAPH_OAUTH_DISPLAY_NAME`) |
 | `url` | string | Path that starts the login flow for this provider |
 
@@ -187,6 +189,7 @@ Starts the OAuth login flow for the provider, named as in `GET /api/v1/login/opt
 |-----------|------|----------|-------------|
 | `provider` | path | Yes | OAuth provider name |
 | `rd` | query | No | Redirect destination after login |
+| `screen_hint` | query | No | `signup` opens the sign-up page of the identity provider, when it supports the hint |
 
 Response: `302` redirect to the OAuth provider, `404` when OAuth is not configured or `provider` is not the configured one, or `503` when OAuth is configured but its sign-in provider is not running.
 

@@ -4,7 +4,7 @@ description: Connect Stategraph Orchestration to Azure with a service principal 
 order: 7
 ---
 
-Stategraph Orchestration gets credentials for your Azure subscription from a service principal secret or from OIDC. Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
+Stategraph Orchestration gets credentials for your Azure subscription from a service principal secret or from OIDC. OIDC works on GitHub Actions only: on GitLab CI, use [static credentials](/docs/orchestration/cloud-providers/azure/static-credentials). Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
 
 ## Setup options
 

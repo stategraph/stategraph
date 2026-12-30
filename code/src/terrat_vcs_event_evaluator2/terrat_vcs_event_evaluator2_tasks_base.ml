@@ -242,14 +242,22 @@ struct
       (S.Api.Pull_request.id pull_request)
     >>| CCOption.map Uuidm.to_string
 
+  let best_effort ~on_error ~default fut =
+    let open Abb.Future.Infix_monad in
+    fut
+    >>| function
+    | Ok v -> v
+    | Error `Error ->
+        on_error ();
+        default
+
   (* The reservation is the work manifest's: its id is the holder.  Both are best effort, because
      the commit decides on its own without them: a failure here is logged and the apply goes on. *)
   let reserve_stategraph_plans ~request_id db pull_request work_manifest_id dirspaces =
     match dirspaces with
     | [] -> Abb.Future.return ()
-    | dirspaces -> (
+    | dirspaces ->
         let module Pat = Terrat_vcs_provider2.Parallel_apply_tx in
-        let open Abb.Future.Infix_monad in
         let run =
           let open Abbs_fc.Infix_result_monad in
           S.Db.query_parallel_apply_transactions ~request_id db pull_request dirspaces
@@ -272,16 +280,16 @@ struct
                       |> CCList.map (fun { Pat.tx; _ } -> tx)
                       |> CCList.sort_uniq ~cmp:Uuidm.compare))
         in
-        run
-        >>| function
-        | Ok () -> ()
-        | Error `Error ->
+        best_effort
+          ~on_error:(fun () ->
             Logs.err (fun m ->
                 m
                   "%s : STATEGRAPH_RESERVE_FAILED : work_manifest_id=%a"
                   request_id
                   Uuidm.pp
                   work_manifest_id))
+          ~default:()
+          run
 
   (* The work manifest is over.  Its reservation goes, and so does the hold of the commit it made
      when its pull request merged, was closed or was unlocked already: the apply the merge starts,
@@ -290,17 +298,16 @@ struct
   let release_stategraph_reservation ~request_id db work_manifest_id =
     let open Abb.Future.Infix_monad in
     let holder = Uuidm.to_string work_manifest_id in
-    S.Stategraph.release ~request_id ~holder
-    >>= (function
-    | Ok () -> Abb.Future.return ()
-    | Error `Error ->
-        Abb.Future.return
-          (Logs.err (fun m ->
-               m
-                 "%s : STATEGRAPH_RELEASE_FAILED : work_manifest_id=%a"
-                 request_id
-                 Uuidm.pp
-                 work_manifest_id)))
+    best_effort
+      ~on_error:(fun () ->
+        Logs.err (fun m ->
+            m
+              "%s : STATEGRAPH_RELEASE_FAILED : work_manifest_id=%a"
+              request_id
+              Uuidm.pp
+              work_manifest_id))
+      ~default:()
+      (S.Stategraph.release ~request_id ~holder)
     >>= fun () ->
     let run =
       let open Abbs_fc.Infix_result_monad in
@@ -310,21 +317,20 @@ struct
       | Some pull_request ->
           S.Stategraph.release_hold ~request_id ~pull_request:(Uuidm.to_string pull_request)
     in
-    run
-    >>| function
-    | Ok () -> ()
-    | Error `Error ->
+    best_effort
+      ~on_error:(fun () ->
         Logs.err (fun m ->
             m
               "%s : STATEGRAPH_RELEASE_HOLD_FAILED : work_manifest_id=%a"
               request_id
               Uuidm.pp
-              work_manifest_id)
+              work_manifest_id))
+      ~default:()
+      run
 
   (* The holds of the applies of a pull request, keyed by the pull request.  Best effort, as the
      reservation is: a hold this misses waits for 'terrateam unlock'. *)
   let release_stategraph_holds ~request_id db repo pull_request_id =
-    let open Abb.Future.Infix_monad in
     let run =
       let open Abbs_fc.Infix_result_monad in
       S.Db.query_pull_request_core_id ~request_id db repo pull_request_id
@@ -333,15 +339,15 @@ struct
       | Some pull_request ->
           S.Stategraph.release_hold ~request_id ~pull_request:(Uuidm.to_string pull_request)
     in
-    run
-    >>| function
-    | Ok () -> ()
-    | Error `Error ->
+    best_effort
+      ~on_error:(fun () ->
         Logs.err (fun m ->
             m
               "%s : STATEGRAPH_RELEASE_HOLDS_FAILED : pull_request_id=%s"
               request_id
-              (S.Api.Pull_request.Id.to_string pull_request_id))
+              (S.Api.Pull_request.Id.to_string pull_request_id)))
+      ~default:()
+      run
 
   let unlock ~request_id db repo unlock_id =
     let open Abbs_fc.Infix_result_monad in

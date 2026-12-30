@@ -7,6 +7,8 @@ order: 6
 
 Gap analysis finds the AWS and GCP resources that no Terraform state in Stategraph manages, and generates the Terraform configuration to import them. The Stategraph server reads your cloud with the credentials that you give it.
 
+Gap analysis runs on a self-hosted Enterprise server. It is not available on Stategraph Cloud.
+
 Unmanaged resources can come from:
 
 - Manual console changes
@@ -65,21 +67,16 @@ To read the inventory:
 }
 ```
 
-To generate Terraform configurations (optional), add read access, such as `ReadOnlyAccess`:
+To generate Terraform configurations (optional), attach a managed policy with read access, such as `ReadOnlyAccess`:
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "arn:aws:iam::aws:policy/ReadOnlyAccess"
-      ],
-      "Resource": "*"
-    }
-  ]
-}
+```bash
+# For an IAM user
+aws iam attach-user-policy --user-name YOUR_USER \
+  --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
+
+# For an IAM role
+aws iam attach-role-policy --role-name YOUR_ROLE \
+  --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
 ```
 
 ### Enable Resource Explorer
@@ -246,7 +243,7 @@ Gap analysis runs in the background. The first call for a provider starts a scan
 }
 ```
 
-When the scan finishes, run the command again to get the result. A `running` response has no `unmanaged_resources` array, so pipe to `jq` only after that. Later calls use the cache:
+When the scan finishes, run the command again to get the result. A `running` response has no `unmanaged_resources` array, so pipe to `jq` only after that. If the scan fails, the response has the status `failed` and an `error` field with the reason. Run the command again to start a new scan. Later calls use the cache:
 
 ```json
 {
@@ -360,8 +357,7 @@ Stategraph caches the results, to prevent rate limiting and reduce API calls:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Cache TTL | 3 hours | How long results stay in the cache. `GAP_ANALYSIS_CACHE_TTL` sets it in seconds (10800). |
-| Cache location | `/var/cache/stategraph/gap-analysis/` | Cache directory |
+| Cache TTL | 3 hours | How long results stay in the cache |
 
 ```bash
 # Set API base (or use --api-base flag)

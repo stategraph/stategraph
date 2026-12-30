@@ -75,7 +75,7 @@ let make
               Abb.Future.return `Rate_limit_exceeded)
   end
   in
-  Openapic_abb.Rate_limit ((module M), M.create ())
+  Openapic_abb.Rate_limit_state.Rate_limit ((module M), M.create ())
 
 (* The test-only surface of the module. *)
 module Tests = struct

@@ -90,7 +90,7 @@ Skip this step for GitLab.
 
 ### Create the App
 
-In the console, open **Get Started**, and select **Continue with GitHub**. The first step is **Create**:
+In the console, open **Get Started**, and select **GitHub**. The first step is **Create**:
 
 1. Keep the App name that the console suggests, or type your own. GitHub requires a name that no other App uses. To create the App under an organization, enter the organization name.
 2. Click **Create on GitHub**. GitHub opens with the App filled in: webhook URL, callback URLs, permissions, and events.
@@ -190,15 +190,15 @@ docker compose up -d
 docker compose logs -f server
 ```
 
-A missing GitLab variable logs a `CONFIG : ERROR` line that names it.
+When `GITLAB_APP_ID` is set and `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN` is missing, Stategraph does not start, also with Orchestration off. The container log has a line that starts with `Migration failed`, then a line with `Key_error` that names the variable.
 
 ### Connect the group
 
-In the console, open **Get Started**, and select **Continue with GitLab**.
+In the console, open **Get Started**, and select **GitLab**.
 
 1. Enter the GitLab URL, the group path as it shows in URLs, and the numeric group ID (under the group name, or **Copy group ID** in the group menu). Check the group ID yourself. The wizard does not check it, and a wrong ID gives an installation that never receives webhooks.
 2. Enter the project path under the group. For a first plan with no cloud credentials, use the example project instead, and fork [terrateam-demo/kick-the-tires](https://gitlab.com/terrateam-demo/kick-the-tires/-/forks/new) into the group (gitlab.com only).
-3. Create an access token with the `api` scope, and enter it. Group and project tokens need at least the Developer role. Merge request comments and pipelines for the group run as the user of the token.
+3. Create an access token with the `api` scope, and enter it. The user of the token must have the Maintainer or Owner role in the group, or the connection is refused. Merge request comments and pipelines for the group run as the user of the token.
 4. Add a project webhook in GitLab with the URL and secret token that the wizard shows, and with **Push events**, **Comments**, **Merge request events**, and **Job events** on. Copy the secret before you continue: it shows one time only. Save the webhook, and run **Test > Push events** on it to activate it.
 5. In GitLab, set **Settings > CI/CD > Variables > Minimum role to use pipeline variables** to **Developer**.
 6. Put the `.gitlab-ci.yml` below at the root of the default branch. In a fork of the example project, replace its `.gitlab-ci.yml`. If the project already has one, merge these jobs into it.
@@ -259,7 +259,7 @@ Nothing is applied until someone comments `stategraph apply`. See [Pull request 
 - On GitLab, check that the source branch contains `.gitlab-ci.yml` and that the minimum role to use pipeline variables is Developer.
 - Comment `stategraph repo-config` to see the configuration that Orchestration derived for the repository.
 - When a run fails, the pull request comment names the cause. Fix it and comment `stategraph plan`.
-- `docker compose logs server` shows `GITHUB_APP : WAITING` until the GitHub App exists, and `CONFIG : ERROR` for a missing GitLab variable. See [Troubleshooting](/docs/admin/self-hosting/docker-compose#troubleshooting).
+- `docker compose logs server` shows `GITHUB_APP : WAITING` until the GitHub App exists. For a missing GitLab variable, it shows a line that starts with `Migration failed`, then a line with `Key_error` that names the variable. See [Troubleshooting](/docs/admin/self-hosting/docker-compose#troubleshooting).
 
 ## Next steps
 

@@ -40,10 +40,10 @@ A pull request changes `dir1` and `dir2`, both in the `default` workspace:
 To remove a lock by force, comment [`stategraph unlock`](/docs/reference/orchestration/commands/unlock) on the pull request that holds it. The `unlock` rule of [access control](/docs/reference/orchestration/configuration/access-control) sets who can unlock.
 
 !!! note "Unlock scope"
-    `stategraph unlock` removes only the locks taken before the comment. A merge or an apply after the unlock takes locks again.
+    `stategraph unlock` removes only the locks taken before the comment. A merge or an apply after the unlock takes locks again. The plans made before the unlock are no longer valid, so comment `stategraph plan` before the next apply.
 
 !!! warning "Use with care"
-    `stategraph unlock` removes every lock that the pull request holds. When several pull requests comment `stategraph apply`, Orchestration runs only one apply at a time. If you unlock while an apply runs, the locks are released, and a second pull request can apply against the same resources. If both pull requests change the same resources, the second apply can have unintended results.
+    `stategraph unlock` removes every lock that the pull request holds. When several pull requests comment `stategraph apply`, Orchestration runs only one apply at a time on each directory and workspace. If you unlock while an apply runs, the locks are released, and a second pull request can apply against the same resources. If both pull requests change the same resources, the second apply can have unintended results.
 
 ## Lock policies
 

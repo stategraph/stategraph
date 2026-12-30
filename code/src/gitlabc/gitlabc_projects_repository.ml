@@ -378,14 +378,18 @@ module GetApiV4ProjectsIdRepositoryTags = struct
     /? option_default 20 (int "per_page")
 
   module Responses = struct
-    module OK = struct end
+    module OK = struct
+      type t = Gitlabc_components.API_Entities_Tag.t list
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     module Forbidden = struct end
     module Not_found = struct end
     module Unprocessable_entity = struct end
     module Service_unavailable = struct end
 
     type t =
-      [ `OK
+      [ `OK of OK.t
       | `Forbidden
       | `Not_found
       | `Unprocessable_entity
@@ -395,7 +399,7 @@ module GetApiV4ProjectsIdRepositoryTags = struct
 
     let t =
       [
-        ("200", fun _ -> Ok `OK);
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson);
         ("403", fun _ -> Ok `Forbidden);
         ("404", fun _ -> Ok `Not_found);
         ("422", fun _ -> Ok `Unprocessable_entity);
@@ -1440,16 +1444,23 @@ module GetApiV4ProjectsIdRepositoryCommitsShaRefs = struct
     /? option_default 20 (int "per_page")
 
   module Responses = struct
-    module OK = struct end
+    module OK = struct
+      type t = Gitlabc_components.API_Entities_BasicRef.t list
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     module Not_found = struct end
 
     type t =
-      [ `OK
+      [ `OK of OK.t
       | `Not_found
       ]
     [@@deriving show, eq]
 
-    let t = [ ("200", fun _ -> Ok `OK); ("404", fun _ -> Ok `Not_found) ]
+    let t =
+      [
+        ("200", Openapi.of_json_body (fun v -> `OK v) OK.of_yojson); ("404", fun _ -> Ok `Not_found);
+      ]
   end
 
   let url = "/api/v4/projects/{id}/repository/commits/{sha}/refs"

@@ -108,7 +108,7 @@ docker compose logs server > stategraph-server.log
 #### Kubernetes
 
 ```bash
-kubectl logs -n stategraph -l app.kubernetes.io/name=stategraph --since=1h > stategraph-server.log
+kubectl logs -n stategraph -l app.kubernetes.io/component=server --since=1h --tail=-1 > stategraph-server.log
 ```
 
 #### AWS ECS

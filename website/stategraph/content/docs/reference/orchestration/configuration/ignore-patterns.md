@@ -31,14 +31,16 @@ To stop changes in a module directory, such as `modules/`, from triggering runs 
 
 ```yaml
 dirs:
-  modules:
+  "modules/**":
     when_modified:
       file_patterns: []
 ```
 
+A key without a glob, such as `modules`, covers only the files directly in that directory. `modules/**` covers the directory and all its subdirectories.
+
 ## Ignoring Specific Files
 
-Keys of the `dirs` section always name directories. A key that matches a file resolves to the directory that contains the file. `file_patterns: []` under such a key thus disables the full directory, not only the file.
+Keys of the `dirs` section always name directories. A glob key that matches a file resolves to the directory that contains the file, so `file_patterns: []` under it disables the full directory, not only the file. A key without a glob that names a file has no effect.
 
 To ignore specific files, keep the directory enabled and exclude the files from `file_patterns` with a `!` pattern. For example, to ignore `foobar/generated.tf` and still plan on the other files in `foobar`:
 

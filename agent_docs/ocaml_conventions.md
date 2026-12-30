@@ -32,7 +32,7 @@ A cold build starts from an empty `_build/`, so dune recompiles the whole tree: 
 Instead, edit and build in the existing checkout. Its `_build/` is warm, so dune recompiles only what changed. Build the narrowest target that shows the result (see the Build System rules in `CLAUDE.md`).
 
 **Adding a new OCaml module:**
-1. Create files in `code/src/<module_name>/` (always `<name>.ml` + `<name>.mli`).
+1. Create files in `code/src/<module_name>/` (always `<name>.ml` + `<name>.mli`, see [Interface Files](#interface-files)).
 2. Create a `dune` file alongside them. See `code/src/abb_intf/dune` for the minimal shape.
 3. Run `make stategraph` from `code/` (delegates to `dune build @code/stategraph`).
 
@@ -111,7 +111,10 @@ See `code/src/sgs_service_users/sgs_service_users_ep_delete.ml` for a clean exam
 
 ## Interface Files
 
-Create `.mli` files for every new `.ml` file. Use `@@deriving` in `.mli` files for concrete types instead of manually writing `val pp`, `val equal`, etc.
+Create `.mli` files for every new `.ml` file of production code. Test code (`code/tests/`, and the test suites in
+`code/src/`, such as `code/src/sgs_test/` and `code/src/e2e_tests/`) is exempt: there, a `.mli` is optional.
+
+Use `@@deriving` in `.mli` files for concrete types instead of manually writing `val pp`, `val equal`, etc.
 
 See `code/src/abb_io/abb_io_file.mli` for `@@deriving show` on a concrete type.
 
@@ -318,6 +321,24 @@ Instead use:
 ```ocaml
 Oth.Assert.List.non_empty l |> ignore
 ```
+
+Don't repeat `true_` or `not_true` for consecutive cases. For example don't do:
+
+```ocaml
+Oth.Assert.true_ (in_group "acme" "acme/vpc");
+Oth.Assert.true_ (in_group "acme" "acme/infra/vpc");
+Oth.Assert.not_true (in_group "acme" "acme");
+Oth.Assert.not_true (in_group "acme" "acme-infra/vpc")
+```
+
+Instead use `all_true` and `all_false`, whose failures give the zero-based position of the first wrong value:
+
+```ocaml
+Oth.Assert.all_true [ in_group "acme" "acme/vpc"; in_group "acme" "acme/infra/vpc" ];
+Oth.Assert.all_false [ in_group "acme" "acme"; in_group "acme" "acme-infra/vpc" ]
+```
+
+For a single value, keep `true_` or `not_true`.
 
 Don't write a custom list equality or membership check for strings, ints, bools or UUIDs:
 `Oth.Assert.String_list`, `Int_list`, `Bool_list` and `Uuidm_list` cover them with `eq`, `mem`,

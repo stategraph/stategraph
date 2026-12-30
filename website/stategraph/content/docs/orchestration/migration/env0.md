@@ -34,6 +34,7 @@ Plans and applies move from env0 runners to your GitHub Actions or GitLab CI run
 ## Before you begin
 
 - Connect the repository to Orchestration. See [Stategraph Cloud](/docs/get-started/quickstart/cloud) or [Self-hosted](/docs/admin/self-hosting).
+- For gates, or drift detection on more than one schedule, use Stategraph Cloud or the self-hosted licensed build. Both are Pro features. An Open Source server rejects a configuration with more than one drift schedule. It accepts a gate but does not enforce it, so a failed policy check with a gate does not stop the apply. See [Editions](/docs/get-started/editions).
 - Install Python 3.8 or later and PyYAML, and the [Stategraph CLI](/docs/cli).
 - Create an API key in env0 under **Organization settings → API keys**, of type **Admin**, not read-only. It reads the environments and the state, and `--state-via-task` runs a task.
 - For Infrastructure as a Database, export `STATEGRAPH_API_BASE`, `STATEGRAPH_API_KEY`, and `STATEGRAPH_TENANT_ID`. See [Use with Orchestration](/docs/infrastructure-as-a-database/orchestration).
