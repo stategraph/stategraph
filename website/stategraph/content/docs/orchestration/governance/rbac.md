@@ -36,7 +36,6 @@ access_control:
   policies:
     - tag_query: ''
       apply: ['role:maintain']
-      apply_autoapprove: ['user:jane-doe']
       apply_force: ['team:sre']
       apply_with_superapproval: ['role:write']
       plan: ['*']
@@ -46,7 +45,6 @@ access_control:
 In this example:
 
 - `apply` goes to users with the `maintain` role in the repository.
-- `apply_autoapprove` goes to the user `jane-doe`.
 - `apply_force` goes to members of the `sre` team.
 - `apply_with_superapproval` goes to users with the `write` role in the repository, but only after a user with the `superapproval` capability approves the pull request.
 - `plan` goes to all users (`*`).
@@ -59,7 +57,7 @@ Rules use the same syntax on both providers. What each rule matches depends on t
 | Rule | GitHub | GitLab |
 | --- | --- | --- |
 | `user:<name>` | GitHub username | GitLab username |
-| `team:<name>` | Member of the organization's team with that slug | Direct member of the group with that path, for example `team:sre` or `team:acme/sre` for a subgroup |
+| `team:<name>` | Member of the organization's team with that slug | Direct member of the group. Write a top-level group by its path, for example `team:sre`, and a subgroup by its numeric group ID, for example `team:1234` |
 | `role:<role>` | Repository role | Project role, mapped as below |
 
 A `role:` rule matches that role and every stronger one, in the order `admin`, `maintain`, `write`, `triage`, `read`. GitLab project roles map to these roles:
@@ -100,6 +98,7 @@ An apply also needs its [apply requirements](/docs/reference/orchestration/confi
 
 - The pull request must not have merge conflicts.
 - All status checks of the pull request must pass.
+- The pull request must not be a draft.
 
 Configure them in `apply_requirements.checks`:
 
@@ -128,10 +127,7 @@ On GitLab, approvals come from the approvals and reviewers of the merge request,
 
 ### Apply overrides
 
-To override the apply requirements, Orchestration has two pull request comment commands:
-
-- [`stategraph apply-force`](/docs/reference/orchestration/commands/apply-force): users with the `apply_force` capability bypass all apply requirements and force an apply.
-- [`stategraph apply-autoapprove`](/docs/reference/orchestration/commands/apply-autoapprove): users with the `apply_autoapprove` capability approve and apply changes with no other approvals.
+To override the apply requirements, comment [`stategraph apply-force`](/docs/reference/orchestration/commands/apply-force). Users with the `apply_force` capability bypass all apply requirements and force an apply.
 
 !!! danger "Warning"
     Give override capabilities only to trusted users who understand the risks of bypassing apply requirements.
@@ -147,7 +143,6 @@ access_control:
     - tag_query: ''
       plan: ['role:write']
       apply: ['role:maintain']
-      apply_autoapprove: ['user:jane-doe']
       apply_force: ['team:sre']
 ```
 
@@ -155,7 +150,6 @@ In this configuration:
 
 - Users with the `write` role can run plan operations and propose changes.
 - Users with the `maintain` role can run apply operations and approve changes.
-- The user `jane-doe` can use `stategraph apply-autoapprove` to approve and apply changes.
 - Members of the `sre` team can use `stategraph apply-force` to bypass apply requirements and force an apply.
 
 ## Best practices

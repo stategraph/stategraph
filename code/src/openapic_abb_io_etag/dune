@@ -1,0 +1,3 @@
+(library
+ (name openapic_abb_io_etag)
+ (libraries abb abb_cache containers openapi openapic sln uri))

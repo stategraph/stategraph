@@ -158,6 +158,8 @@ hooks:
       - type: drift_create_issue
 ```
 
+The hook opens issues for the `terraform`, `tofu`, `terragrunt`, and `cdktf` engines. Drift of any other engine opens no issue.
+
 Orchestration does not open a second issue for the same changes. If changes are frequent, drift detection can open many issues. To reduce them, limit the scope with `tag_query`.
 
 - On GitHub, the runner opens the issue with a token from the Stategraph GitHub App.

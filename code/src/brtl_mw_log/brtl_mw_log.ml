@@ -69,7 +69,7 @@ let post_handler config ctx =
   in
   Logs.info (fun m ->
       m
-        "%s : %s : %s : %f : %s : %s body=%d session=%s"
+        "%s : %s : %s : %f : %s : %s : body=%d : session=%s"
         remote_addr
         token
         meth

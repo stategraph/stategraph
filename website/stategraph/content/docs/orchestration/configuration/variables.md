@@ -73,7 +73,7 @@ Masking is different on each CI platform:
 - GitHub: the runner masks each GitHub Actions secret in the job log, and in the plan and apply output that it posts to the pull request.
 - GitLab: GitLab masks the variables marked **Mask variable** in the job log.
 
-On both platforms, the runner masks the credentials of the `oidc` hook, and the values of `env` hooks and steps marked `sensitive`. Declare Terraform variables that hold secrets with `sensitive = true`, so that Terraform hides them in the plan output.
+On GitHub Actions, the runner masks the credentials of the `oidc` hook, and the values of `env` hooks and steps marked `sensitive`, in the job log and in the output that it posts. On GitLab CI, it masks the `sensitive` values only in the output that it posts, not in the job log. Declare Terraform variables that hold secrets with `sensitive = true`, so that Terraform hides them in the plan output.
 
 Plan files can contain sensitive values. For where they are stored, see [Plan file storage](/docs/orchestration/security/plan-file-storage).
 

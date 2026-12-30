@@ -5,7 +5,7 @@ order: 1
 ---
 
 
-The `stategraph user` commands show who you are and which tenants you belong to, and create, list, and delete your access tokens. For an installation admin, they also list and delete the installation's users, and grant or revoke installation admin.
+The `stategraph user` commands show who you are and which tenants you belong to, and create, list, and delete your access tokens. With the admin or users-manage capability, they also list and delete users. An installation admin can also grant and revoke installation admin.
 
 ## Commands
 
@@ -37,30 +37,32 @@ stategraph user whoami
 The default output is a `field | value` table:
 
 ```text
-field                 value
---------------------  ------------------------------------
-id                    550e8400-e29b-41d4-a716-446655440000
-name                  Jane Smith
-email                 jane@example.com
-type                  `User
+field                   value
+----------------------  ------------------------------------
+id                      550e8400-e29b-41d4-a716-446655440000
+name                    Jane Smith
+email                   jane@example.com
+type                    user
 avatar_url
-auth_origin           local
+auth_origin             local
 capabilities
-  admin                 no
-  access-token-create   no
-  access-token-refresh  no
-  plan                  yes
-    tenants             all
-    states              all
-    subgraph            all
-  apply                 yes
-    tenants             all
-    states              all
-    subgraph            all
+  admin                 (none)
+  access-token-create   false
+  access-token-refresh  false
+  plan
+    modified
+      * / *             *
+    pulled-in
+      * / *             *
+  apply
+    modified
+      * / *             *
+    pulled-in
+      * / *             *
   read-sensitive        (none)
-  freeze                no
-  sudo                  no
-  users-manage          no
+  freeze                (none)
+  sudo                  (none)
+  users-manage          (none)
 ```
 
 For scripts, use `--format json`:
@@ -76,8 +78,21 @@ stategraph user whoami --format json
   "email": "jane@example.com",
   "type": "user",
   "capabilities": {
-    "preview": {},
-    "commit": {}
+    "access-token-create": false,
+    "access-token-refresh": false,
+    "admin": [],
+    "commit": {
+      "modified": [ { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" } ],
+      "pulled-in": [ { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" } ]
+    },
+    "freeze": [],
+    "preview": {
+      "modified": [ { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" } ],
+      "pulled-in": [ { "states": [ { "addresses": [ "*" ], "state": "*" } ], "tenant": "*" } ]
+    },
+    "read-sensitive": [],
+    "sudo": [],
+    "users-manage": []
   }
 }
 ```
@@ -145,6 +160,7 @@ stategraph user access-tokens create --name ci-prod-apply --apply --apply-modifi
 | `--access-token-create` | Grant access-token-create. |
 | `--access-token-refresh` | Grant access-token-refresh. |
 | `--capabilities-json <json>` | Raw capabilities JSON. Not with the flags above. |
+| `--capabilities-file <file>` | As `--capabilities-json`, but read the JSON object from a file. Cannot be combined with `--capabilities-json` or the individual capability flags. |
 
 The CLI prints the token one time. You cannot get it again. The default table has one `token` row. With `--format json`:
 

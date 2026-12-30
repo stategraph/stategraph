@@ -69,7 +69,7 @@ With cost analysis on:
 
 Cost figures are list-price estimates from the type and attributes of each resource (instance class, storage size, region). They do not match your invoice to the cent. Use them to compare options, catch expensive changes, and attribute spend.
 
-To see billed spend next to the estimates, connect a FOCUS billing export on the console **Billing connections** page, or with `stategraph cost billing-source add`. The administrators of each tenant manage its billing sources. See [Cloud billing (FOCUS)](/docs/infrastructure-as-a-database/cost/billing-sources).
+To see billed spend next to the estimates, connect a FOCUS billing export on the console **Billing connections** page, or with `stategraph cost billing-source add`. The administrators of each tenant manage its billing sources. The **Billing connections** page is available on self-hosted servers only. See [Cloud billing (FOCUS)](/docs/infrastructure-as-a-database/cost/billing-sources).
 
 ## Coverage
 

@@ -4,89 +4,9 @@
 module Abb = Abb_scheduler_luv
 module Oth_abb = Oth_abb.Make (Abb)
 
+let response = Canned_http_server.response
+let with_server responses f = Canned_http_server.with_server responses f
 let tag = [ "openapic_rate_limit" ]
-
-(* A minimal HTTP/1.1 responder on the loopback interface. It hands out the canned
-   responses in order, one per connection, and keeps serving until the test is
-   done so that a test bug cannot hang the suite. *)
-let response ?(status_line = "200 OK") headers =
-  let body = "{}" in
-  let headers =
-    headers
-    @ [ ("content-type", "application/json"); ("content-length", "2"); ("connection", "close") ]
-  in
-  let header_block =
-    headers |> CCList.map (fun (k, v) -> Printf.sprintf "%s: %s\r\n" k v) |> CCString.concat ""
-  in
-  Printf.sprintf "HTTP/1.1 %s\r\n%s\r\n%s" status_line header_block body
-
-let recv_request fd =
-  let buf = Buffer.create 1024 in
-  let chunk = Bytes.create 4096 in
-  let complete () = CCString.mem ~sub:"\r\n\r\n" (Buffer.contents buf) in
-  let rec loop () =
-    match Unix.recv fd chunk 0 (Bytes.length chunk) [] with
-    | n when n > 0 ->
-        Buffer.add_subbytes buf chunk 0 n;
-        if not (complete ()) then loop ()
-    | _ -> ()
-  in
-  loop ()
-
-let send_all fd s =
-  let b = Bytes.of_string s in
-  let rec loop off =
-    if off >= Bytes.length b then ()
-    else
-      match Unix.send fd b off (Bytes.length b - off) [] with
-      | n when n > 0 -> loop (off + n)
-      | _ -> ()
-  in
-  loop 0
-
-let with_server responses f =
-  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Unix.setsockopt sock Unix.SO_REUSEADDR true;
-  Unix.bind sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
-  Unix.listen sock 16;
-  Unix.set_nonblock sock;
-  let port =
-    match Unix.getsockname sock with
-    | Unix.ADDR_INET (_, port) -> port
-    | Unix.ADDR_UNIX _ -> Oth_abb.Assert.false_ "expected an inet socket"
-  in
-  let count = ref 0 in
-  let stopped = ref false in
-  let thread =
-    Thread.create
-      (fun () ->
-        while not !stopped do
-          match Unix.accept sock with
-          | fd, _ -> (
-              try
-                Unix.clear_nonblock fd;
-                recv_request fd;
-                let served = !count in
-                incr count;
-                send_all fd (CCList.nth_opt responses served |> CCOption.get_or ~default:"");
-                (try Unix.shutdown fd Unix.SHUTDOWN_ALL with _ -> ());
-                Unix.close fd
-              with _ -> Unix.close fd)
-          | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> Thread.delay 0.005
-          | exception _ -> ()
-        done)
-      ()
-  in
-  let open Abb.Future.Infix_monad in
-  (* The server outlives the whole future chain: the calls dispatch only once the
-     scheduler runs it. *)
-  f (Uri.of_string (Printf.sprintf "http://127.0.0.1:%d/" port))
-  >>= fun result ->
-  stopped := true;
-  (try Unix.shutdown sock Unix.SHUTDOWN_ALL with _ -> ());
-  Unix.close sock;
-  Thread.join thread;
-  Abb.Future.return result
 
 (* The request every integration test sends: a GET whose only declared response is
    the 200 the server serves. *)
@@ -139,7 +59,7 @@ end
 
 let scripted_client ~scripted ~base_url () =
   Openapic_abb.create
-    ~rate_limit:(Openapic_abb.Rate_limit ((module Scripted), scripted))
+    ~rate_limit:(Openapic_abb.Rate_limit_state.Rate_limit ((module Scripted), scripted))
     ~base_url
     `None
 
@@ -173,12 +93,38 @@ end
 
 let pending_client ~pending ~base_url () =
   Openapic_abb.create
-    ~rate_limit:(Openapic_abb.Rate_limit ((module Pending), pending))
+    ~rate_limit:(Openapic_abb.Rate_limit_state.Rate_limit ((module Pending), pending))
     ~base_url
     `None
 
 (* A host that refuses every connection, so a call fails fast as an [Io_err]. *)
 let unreachable_base_url = Uri.of_string "http://127.0.0.1:1/"
+
+(* A transport whose value records every dispatch, so a test can prove that a functor
+   application sends through the value it was handed. *)
+module Recording_io = struct
+  type t = { mutable dispatches : (Uri.t * (string * string) list) list }
+  type 'a fut = 'a Abb.Future.t
+  type err = string
+
+  let pp_err = Format.pp_print_string
+  let ( >>= ) = Abb.Future.Infix_monad.( >>= )
+  let return = Abb.Future.return
+  let create () = { dispatches = [] }
+  let dispatches t = CCList.rev t.dispatches
+
+  let call ?body ~headers ~meth:_ t uri =
+    t.dispatches <- (uri, headers) :: t.dispatches;
+    return
+      (Ok
+         (Openapi.Response.make
+            ~headers:[]
+            ~request_uri:uri
+            ~status:200
+            (CCOption.get_or ~default:"" body)))
+end
+
+module Recording_client = Openapic_abb.Make (Recording_io)
 
 let test_update_receives_an_ok_response =
   Oth_abb.test ~tags:tag ~name:"update folds the status and headers of an Ok response" (fun () ->
@@ -379,6 +325,21 @@ let test_unpaced_client =
           ignore (Oth_abb.Assert.ok r2);
           Abb.Future.return ()))
 
+let test_public_supplied_io_completes_a_request =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a client built with a supplied Curl_io value completes a loopback request"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      with_server
+        [ response [] ]
+        (fun base_url ->
+          let client = Openapic_abb.create ~io:(Openapic_abb.Curl_io.create ()) ~base_url `None in
+          Openapic_abb.call client request
+          >>= fun r ->
+          ignore (Oth_abb.Assert.ok r);
+          Abb.Future.return ()))
+
 let test_io_err_never_reaches_update =
   Oth_abb.test ~tags:tag ~name:"an Io_err response reaches no instance" (fun () ->
       let open Abb.Future.Infix_monad in
@@ -416,6 +377,21 @@ let test_page_header_matches_without_case =
         ~actual:(Openapic_abb.Page.header "mql-default-limit-applied" resp);
       Abb.Future.return ())
 
+let test_functor_io_value_reaches_dispatch =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a functor application sends through the supplied io value"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let io = Recording_io.create () in
+      let client = Recording_client.create ~io ~base_url:unreachable_base_url `None in
+      Recording_client.call client request
+      >>= fun r ->
+      ignore (Oth_abb.Assert.ok r);
+      let uri, _headers = Recording_io.dispatches io |> Oth_abb.Assert.List.length_one in
+      Oth_abb.Assert.Eq.string ~expected:"http://127.0.0.1:1/" ~actual:(Uri.to_string uri);
+      Abb.Future.return ())
+
 let () =
   Oth_abb.run
     ~file:__FILE__
@@ -433,5 +409,7 @@ let () =
           test_call_dispatches_only_after_decide;
           test_a_held_pause_blocks_the_dispatch;
           test_unpaced_client;
+          test_public_supplied_io_completes_a_request;
+          test_functor_io_value_reaches_dispatch;
           test_io_err_never_reaches_update;
         ])

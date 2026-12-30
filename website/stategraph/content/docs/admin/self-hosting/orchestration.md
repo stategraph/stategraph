@@ -89,7 +89,7 @@ Orchestration connects to GitLab as a bot user that you create, with an access t
 | `GITLAB_ACCESS_TOKEN` | Access token of the bot user, with the `api` scope. Required with `GITLAB_APP_ID` |
 | `GITLAB_API_BASE_URL`, `GITLAB_WEB_BASE_URL` | Self-managed GitLab only: the root URL of the instance, for example `https://gitlab.example.com`. Both default to `https://gitlab.com` |
 
-When `GITLAB_APP_ID` is set and `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN` is missing, Orchestration does not start. The container log has a `CONFIG : ERROR` line that names the variable.
+When `GITLAB_APP_ID` is set and `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN` is missing, Stategraph does not start, also with Orchestration off. The container log has a line that starts with `Migration failed`, then a line with `Key_error` that names the variable.
 
 ### GitLab version
 
@@ -112,7 +112,7 @@ Earlier versions start the pipeline without the inputs that carry the work token
 After the restart, a tenant admin opens **Get Started → Set up your first repository → Connect GitLab** in the console.
 
 1. Enter the GitLab URL, the group path as it shows in URLs, and the numeric group ID (under the group name, or **Copy group ID** in the group menu).
-2. Check the group ID yourself. The wizard does not check it, and a wrong ID gives an installation that never receives webhooks.
+2. Check the group ID yourself. Stategraph refuses a group in which the user of the access token is not a Maintainer or Owner. It accepts the ID of another group in which that user has one of these roles, and such an installation never receives the webhooks of your group.
 3. Enter the project path under the group.
 4. Create an access token with the `api` scope, and enter it. The user of the token must have the Maintainer or Owner role in the group, or the connection is refused.
 
@@ -130,7 +130,7 @@ To replace a lost secret, rotate the credentials in **Settings > Integrations**.
 
 ### Self-managed GitLab
 
-The instance must run GitLab 18.1 or later. Set `GITLAB_API_BASE_URL` and `GITLAB_WEB_BASE_URL` to its root URL, and enter the same URL in the connect wizard: Orchestration reads the variables, the console does not. Also mirror `gitlab.com/terrateam-io/terrateam-template` to `terrateam-io/terrateam-template` on the instance, because the `.gitlab-ci.yml` includes it from the instance that runs the pipeline. Without the mirror, pipeline creation fails.
+The instance must run GitLab 18.1 or later. Before you connect a group, set `GITLAB_API_BASE_URL` and `GITLAB_WEB_BASE_URL` to its root URL and restart Stategraph: the connect step checks the access token at that URL. Enter the same URL in the connect wizard. Also mirror `gitlab.com/terrateam-io/terrateam-template` to `terrateam-io/terrateam-template` on the instance, because the `.gitlab-ci.yml` includes it from the instance that runs the pipeline. Without the mirror, pipeline creation fails.
 
 ## Your first pull request
 
@@ -212,10 +212,10 @@ The example repository already has this file.
 After you connect a provider, search the container log:
 
 ```bash
-docker compose logs server | grep -E 'terrat|GITHUB_APP|GitLab|CONFIG : ERROR|GITHUB_WEBHOOK_SECRET|Orchestration failed'
+docker compose logs server | grep -E 'terrat|GITHUB_APP|GitLab|Key_error|GITHUB_WEBHOOK_SECRET|Migration failed|Orchestration failed'
 ```
 
-A correct start logs that Orchestration starts, and with GitLab, `Starting GitLab Service`. With no GitHub App yet, it logs `GITHUB_APP : WAITING` until an instance admin creates one from the console, then `GITHUB_APP : LOADED` after the restart. A failed start logs the missing GitHub webhook secret, or a `CONFIG : ERROR` line for a missing GitLab variable. Unless Orchestration is off, such a failure stops the server, and the log says `Orchestration failed to start`, with the cause. Then open the console, and set up your first repository from the **Get Started** page. For anything else, see [Orchestration issues](/docs/reference/troubleshooting#orchestration-issues).
+Without GitLab credentials, the server logs `terrat_gitlab is not configured: it serves no routes`. With no GitHub App yet, it logs `GITHUB_APP : WAITING` until an instance admin creates one from the console, then `GITHUB_APP : LOADED` after the restart. A missing GitHub webhook secret stops the server with `Orchestration failed to start` and the cause, unless Orchestration is off. A missing GitLab variable stops the start, also with Orchestration off, with a line that starts with `Migration failed` and a `Key_error` line that names the variable. Then open the console, and set up your first repository from the **Get Started** page. For anything else, see [Orchestration issues](/docs/reference/troubleshooting#orchestration-issues).
 
 ## Database
 

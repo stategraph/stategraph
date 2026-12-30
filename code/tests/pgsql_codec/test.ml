@@ -359,30 +359,39 @@ let test_binary_int2 =
       let module E = Pgsql_codec.Binary_value.Encode in
       let module D = Pgsql_codec.Binary_value.Decode in
       Oth.Assert.Eq.int ~expected:2 ~actual:(String.length (E.int2 42));
-      Oth.Assert.true_ (D.int2 (E.int2 42) = Some 42);
-      Oth.Assert.true_ (D.int2 (E.int2 (-1)) = Some (-1));
-      Oth.Assert.true_ (D.int2 (E.int2 (-32768)) = Some (-32768));
-      Oth.Assert.true_ (D.int2 (E.int2 32767) = Some 32767))
+      Oth.Assert.all_true
+        [
+          D.int2 (E.int2 42) = Some 42;
+          D.int2 (E.int2 (-1)) = Some (-1);
+          D.int2 (E.int2 (-32768)) = Some (-32768);
+          D.int2 (E.int2 32767) = Some 32767;
+        ])
 
 let test_binary_int4 =
   Oth.test ~desc:"Binary int4 roundtrip" ~name:"binary_int4" (fun _ ->
       let module E = Pgsql_codec.Binary_value.Encode in
       let module D = Pgsql_codec.Binary_value.Decode in
       Oth.Assert.Eq.int ~expected:4 ~actual:(String.length (E.int4 42l));
-      Oth.Assert.true_ (D.int4 (E.int4 42l) = Some 42l);
-      Oth.Assert.true_ (D.int4 (E.int4 (-1l)) = Some (-1l));
-      Oth.Assert.true_ (D.int4 (E.int4 Int32.min_int) = Some Int32.min_int);
-      Oth.Assert.true_ (D.int4 (E.int4 Int32.max_int) = Some Int32.max_int))
+      Oth.Assert.all_true
+        [
+          D.int4 (E.int4 42l) = Some 42l;
+          D.int4 (E.int4 (-1l)) = Some (-1l);
+          D.int4 (E.int4 Int32.min_int) = Some Int32.min_int;
+          D.int4 (E.int4 Int32.max_int) = Some Int32.max_int;
+        ])
 
 let test_binary_int8 =
   Oth.test ~desc:"Binary int8 roundtrip" ~name:"binary_int8" (fun _ ->
       let module E = Pgsql_codec.Binary_value.Encode in
       let module D = Pgsql_codec.Binary_value.Decode in
       Oth.Assert.Eq.int ~expected:8 ~actual:(String.length (E.int8 42L));
-      Oth.Assert.true_ (D.int8 (E.int8 42L) = Some 42L);
-      Oth.Assert.true_ (D.int8 (E.int8 (-1L)) = Some (-1L));
-      Oth.Assert.true_ (D.int8 (E.int8 Int64.min_int) = Some Int64.min_int);
-      Oth.Assert.true_ (D.int8 (E.int8 Int64.max_int) = Some Int64.max_int))
+      Oth.Assert.all_true
+        [
+          D.int8 (E.int8 42L) = Some 42L;
+          D.int8 (E.int8 (-1L)) = Some (-1L);
+          D.int8 (E.int8 Int64.min_int) = Some Int64.min_int;
+          D.int8 (E.int8 Int64.max_int) = Some Int64.max_int;
+        ])
 
 let test_binary_float4 =
   Oth.test ~desc:"Binary float4 roundtrip" ~name:"binary_float4" (fun _ ->
@@ -406,8 +415,7 @@ let test_binary_bool =
   Oth.test ~desc:"Binary bool roundtrip" ~name:"binary_bool" (fun _ ->
       let module E = Pgsql_codec.Binary_value.Encode in
       let module D = Pgsql_codec.Binary_value.Decode in
-      Oth.Assert.true_ (D.bool (E.bool true) = Some true);
-      Oth.Assert.true_ (D.bool (E.bool false) = Some false);
+      Oth.Assert.all_true [ D.bool (E.bool true) = Some true; D.bool (E.bool false) = Some false ];
       Oth.Assert.Eq.int ~expected:1 ~actual:(String.length (E.bool true)))
 
 let test_binary_invalid =
@@ -460,6 +468,40 @@ let test_exact_boundary_decode =
          (and left needed_bytes at Some 0), which is what hung the connection. *)
       Oth.Assert.true_ (r2 = Ok Pgsql_codec.Frame.Backend.[ ReadyForQuery { status = 'I' } ]))
 
+let decode s =
+  let decoder = Pgsql_codec.Decode.create () in
+  Pgsql_codec.Decode.backend_msg decoder (Bytes.of_string s) ~pos:0 ~len:(String.length s)
+
+(* The server answers [SELECT FROM t] with rows that have no column. *)
+let test_data_row_no_columns =
+  Oth.test ~desc:"DataRow with no columns" ~name:"data_row_no_columns" (fun _ ->
+      Oth.Assert.true_
+        (decode "D\000\000\000\006\000\000" = Ok Pgsql_codec.Frame.Backend.[ DataRow { data = [] } ]))
+
+let test_data_row_invalid_lengths =
+  Oth.test ~desc:"DataRow with negative lengths" ~name:"data_row_invalid_lengths" (fun _ ->
+      (* -1 columns *)
+      Oth.Assert.true_ (decode "D\000\000\000\006\255\255" = Error `Invalid_frame);
+      (* One column of -2 bytes.  Only -1, which is NULL, is valid. *)
+      Oth.Assert.true_ (decode "D\000\000\000\010\000\001\255\255\255\254" = Error `Invalid_frame))
+
+(* The value of the last field has one character. *)
+let test_response_short_last_field =
+  Oth.test ~desc:"Response with a short last field" ~name:"response_short_last_field" (fun _ ->
+      let msgs = [ ('S', "ERROR"); ('M', "x") ] in
+      let body = "\000\000\000\015SERROR\000Mx\000\000" in
+      Oth.Assert.all_true
+        [
+          decode ("E" ^ body) = Ok Pgsql_codec.Frame.Backend.[ ErrorResponse { msgs } ];
+          decode ("N" ^ body) = Ok Pgsql_codec.Frame.Backend.[ NoticeResponse { msgs } ];
+        ])
+
+let test_response_no_terminator =
+  Oth.test ~desc:"Response with no terminator" ~name:"response_no_terminator" (fun _ ->
+      let body = "\000\000\000\015SERROR\000Mx\000!" in
+      Oth.Assert.all_true
+        [ decode ("E" ^ body) = Error `Invalid_frame; decode ("N" ^ body) = Error `Invalid_frame ])
+
 let test =
   Oth.parallel
     [
@@ -476,6 +518,10 @@ let test =
       test_binary_bool;
       test_binary_invalid;
       test_bind_binary_format;
+      test_data_row_no_columns;
+      test_data_row_invalid_lengths;
+      test_response_short_last_field;
+      test_response_no_terminator;
     ]
 
 let () = Oth.run ~file:__FILE__ ~setup:(fun () -> Ok ()) ~teardown:(fun _ -> ()) (fun _ -> test)

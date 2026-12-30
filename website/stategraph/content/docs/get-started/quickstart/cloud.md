@@ -22,7 +22,7 @@ To import your Terraform state into Infrastructure as a Database, not connect Gi
 
 ## Connect GitHub
 
-In the console, open **Get Started → Set up your first repository → Connect GitHub**, and go to GitHub to install the app.
+In the console, open **Get Started**, select **GitHub**, and go to GitHub to install the app.
 
 1. Select the account or organization.
 2. Select the repositories that the app can access. **All repositories** also covers ones that you create later.
@@ -32,7 +32,7 @@ Repositories appear in the console after their first pull request event, so the 
 
 ## Connect GitLab
 
-In the console, open **Get Started → Set up your first repository → Connect GitLab**. The wizard builds every link from the GitLab URL that you enter, so it also works on self-managed GitLab 18.1 or later.
+In the console, open **Get Started**, and select **GitLab**. The wizard builds every link from the GitLab URL that you enter, so it also works on self-managed GitLab 18.1 or later.
 
 1. Enter the GitLab URL, the group path as it shows in URLs, and the numeric group ID (under the group name, or **Copy group ID** in the group menu).
 2. Check the group ID yourself. The wizard does not check it, and a wrong ID gives an installation that never receives webhooks.
@@ -53,12 +53,12 @@ Later, a tenant admin rotates the access token, the webhook secret, or both in *
 
 ## Pick a repository
 
-Enter your repository as `owner/repo` on GitHub, or as `group/repo` or `group/subgroup/repo` on GitLab. The app or the GitLab token must have access to it.
+Select **Continue with my repository**. There is nothing to type: Stategraph sees a repository when it gets its first pull request. The app or the GitLab token must have access to it.
 
-For a first plan with no cloud credentials, use the example repository `stategraph/kick-the-tires`, which uses null resources and local state.
+For a first plan with no cloud credentials, use the example repository, `stategraph/kick-the-tires` on GitHub or `terrateam-demo/kick-the-tires` on GitLab, which uses null resources and local state.
 
 1. Fork it on [GitHub](https://github.com/stategraph/kick-the-tires/fork), into an account or organization where the GitHub App has access, or on [GitLab](https://gitlab.com/terrateam-demo/kick-the-tires/-/forks/new) (gitlab.com only), into the group that you connected.
-2. Enter the path of your fork, not the upstream path.
+2. On GitLab, enter the path of your fork, not the upstream path.
 3. On GitHub, enable workflows in the **Actions** tab of the fork. GitHub disables them on a fork that contains workflow files, and the first plan never starts.
 
 <figure class="docs-figure">

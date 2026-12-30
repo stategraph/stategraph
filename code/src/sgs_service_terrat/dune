@@ -9,6 +9,7 @@
   logs
   pgsql_io
   pgsql_pool
+  sgs_config
   sgs_service
   sgs_service_config
   sgs_service_storage

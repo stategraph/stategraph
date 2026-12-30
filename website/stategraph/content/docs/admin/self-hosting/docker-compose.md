@@ -57,7 +57,7 @@ curl http://localhost:8080/health/ready
 
 Open <http://localhost:8080> and create the first admin account on the setup screen. The password needs at least 8 characters. You are then signed in.
 
-To add users, go to **Settings > Admin** in the console, or change to [Google or OIDC sign-in](#authentication).
+To add users, go to **Settings > Admin** in the console, or change to [Google, GitHub, or OIDC sign-in](#authentication).
 
 ### 5. Set the public URL
 
@@ -111,7 +111,7 @@ Then follow [Connect GitHub or GitLab](/docs/admin/self-hosting/orchestration) t
 
 ## Authentication
 
-Local email and password sign-in is on by default. For single sign-on, set the OAuth variables. Both providers call back on your public URL, so `STATEGRAPH_OAUTH_REDIRECT_BASE` must equal `STATEGRAPH_UI_BASE`.
+Local email and password sign-in is on by default. For single sign-on, set the OAuth variables. Each provider calls back on your public URL, so `STATEGRAPH_OAUTH_REDIRECT_BASE` must equal `STATEGRAPH_UI_BASE`. For GitHub, see [GitHub OAuth](/docs/admin/access-control/github).
 
 ### Google
 
@@ -195,6 +195,10 @@ For durability and backups, run the server against a managed PostgreSQL service,
 services:
   server:
     image: ghcr.io/stategraph/stategraph-server-oss:latest
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       DB_HOST: "postgres.internal.example.com"
       DB_PORT: "5432"
@@ -260,7 +264,7 @@ Only the container log shows the cause. A failed start of Orchestration stops th
 
 - `GITHUB_APP : WAITING`: there is no GitHub App yet. Create it from the console, or set the `GITHUB_*` variables.
 - `GITHUB_WEBHOOK_SECRET must be set`: `GITHUB_APP_ID` is set without `GITHUB_WEBHOOK_SECRET`.
-- A `CONFIG : ERROR` line that names a GitLab variable: `GITLAB_APP_ID` is set without `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN`.
+- A line that starts with `Migration failed`, then a line with `Key_error` that names a GitLab variable: `GITLAB_APP_ID` is set without `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN`.
 
 ## Next steps
 

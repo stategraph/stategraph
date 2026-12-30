@@ -269,12 +269,9 @@ let validator_test =
       let validate =
         Oauth2_htp_validator.create ~email_domains:[ "example.com"; ".sub.example.org" ]
       in
-      Oth_abb.Assert.true_ (validate "a@example.com");
-      Oth_abb.Assert.true_ (validate "A@EXAMPLE.COM");
-      Oth_abb.Assert.true_ (validate "a@deep.sub.example.org");
-      Oth_abb.Assert.not_true (validate "a@other.com");
-      Oth_abb.Assert.not_true (validate "a@notexample.com");
-      Oth_abb.Assert.not_true (validate "");
+      Oth_abb.Assert.all_true
+        [ validate "a@example.com"; validate "A@EXAMPLE.COM"; validate "a@deep.sub.example.org" ];
+      Oth_abb.Assert.all_false [ validate "a@other.com"; validate "a@notexample.com"; validate "" ];
       let allow_all = Oauth2_htp_validator.create ~email_domains:[ "*" ] in
       Oth_abb.Assert.true_ (allow_all "a@anywhere.test");
       Oth_abb.Assert.not_true (allow_all "");

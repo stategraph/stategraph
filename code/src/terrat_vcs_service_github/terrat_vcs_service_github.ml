@@ -456,7 +456,15 @@ struct
       (* The provider config shadows the terrat config below; the retention task runs on the
          terrat one. *)
       let terrat_config = config in
-      let config = Provider.Api.Config.make ~config ~vcs_config () in
+      (* One cache for the life of the service. Only the clients that are minted with an IO from
+         this cache share it. *)
+      let api_cache =
+        Terrat_vcs_api_github.Api_cache.create
+          ~capacity_mb:(Terrat_config.Github.api_cache_capacity_mb vcs_config)
+          ~capacity_404_kb:(Terrat_config.Github.api_cache_404_capacity_kb vcs_config)
+          ~ttl_404_seconds:(Terrat_config.Github.api_cache_404_ttl_seconds vcs_config)
+      in
+      let config = Provider.Api.Config.make ~api_cache ~config ~vcs_config () in
       (* Each loop runs under [start_loop]: the forks are never awaited, so an exception that
          settled one loop dead would go unseen and the task would never run again. *)
       Abb.Future.Infix_app.(

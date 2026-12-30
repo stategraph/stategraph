@@ -54,10 +54,11 @@ let test_user_id_from_token =
 
 let test_user_token_rejected =
   Oth.test ~name:"a token GitLab answers 401 or 403 to is rejected" (fun _ ->
-      Oth.Assert.true_
-        (Access.Tests.user_id (missing ~status:401) = Error `Gitlab_token_rejected_err);
-      Oth.Assert.true_
-        (Access.Tests.user_id (missing ~status:403) = Error `Gitlab_token_rejected_err))
+      Oth.Assert.all_true
+        [
+          Access.Tests.user_id (missing ~status:401) = Error `Gitlab_token_rejected_err;
+          Access.Tests.user_id (missing ~status:403) = Error `Gitlab_token_rejected_err;
+        ])
 
 let test_user_other_status_is_call_err =
   Oth.test ~name:"another GitLab status on the user read is a call error" (fun _ ->
@@ -67,14 +68,20 @@ let test_user_other_status_is_call_err =
 
 let test_maintainer_and_owner_allowed =
   Oth.test ~name:"Maintainer and Owner may provision" (fun _ ->
-      Oth.Assert.true_ (Access.Tests.group_access (member 40) = Ok ());
-      Oth.Assert.true_ (Access.Tests.group_access (member 50) = Ok ()))
+      Oth.Assert.all_true
+        [
+          Access.Tests.group_access (member 40) = Ok ();
+          Access.Tests.group_access (member 50) = Ok ();
+        ])
 
 let test_below_maintainer_refused =
   Oth.test ~name:"Developer and below may not provision" (fun _ ->
-      Oth.Assert.true_ (Access.Tests.group_access (member 30) = Error (`Gitlab_access_level_err 30));
-      Oth.Assert.true_ (Access.Tests.group_access (member 10) = Error (`Gitlab_access_level_err 10));
-      Oth.Assert.true_ (Access.Tests.group_access (member 39) = Error (`Gitlab_access_level_err 39)))
+      Oth.Assert.all_true
+        [
+          Access.Tests.group_access (member 30) = Error (`Gitlab_access_level_err 30);
+          Access.Tests.group_access (member 10) = Error (`Gitlab_access_level_err 10);
+          Access.Tests.group_access (member 39) = Error (`Gitlab_access_level_err 39);
+        ])
 
 let test_not_member_refused =
   Oth.test ~name:"a user GitLab does not list in the group may not provision" (fun _ ->
@@ -82,10 +89,11 @@ let test_not_member_refused =
 
 let test_member_token_rejected =
   Oth.test ~name:"a token GitLab refuses on the member read is rejected" (fun _ ->
-      Oth.Assert.true_
-        (Access.Tests.group_access (missing ~status:401) = Error `Gitlab_token_rejected_err);
-      Oth.Assert.true_
-        (Access.Tests.group_access (missing ~status:403) = Error `Gitlab_token_rejected_err))
+      Oth.Assert.all_true
+        [
+          Access.Tests.group_access (missing ~status:401) = Error `Gitlab_token_rejected_err;
+          Access.Tests.group_access (missing ~status:403) = Error `Gitlab_token_rejected_err;
+        ])
 
 let test_member_timeout_is_call_err =
   Oth.test ~name:"a timeout on the member read is a call error" (fun _ ->
@@ -98,8 +106,7 @@ let test_proof_names_group_and_token =
         Access.Tests.prove ~group_id:7 ~access_token:"glpat-x" ~user:(user 42) ~member:(member 40)
       with
       | Ok proof ->
-          Oth.Assert.true_ (Access.group_id proof = 7);
-          Oth.Assert.true_ (Access.access_token proof = "glpat-x")
+          Oth.Assert.all_true [ Access.group_id proof = 7; Access.access_token proof = "glpat-x" ]
       | Error _ -> Oth.Assert.false_ "expected a proof")
 
 let test_no_proof_without_access =
@@ -107,12 +114,12 @@ let test_no_proof_without_access =
       let prove ~user ~member =
         Access.Tests.prove ~group_id:7 ~access_token:"glpat-x" ~user ~member
       in
-      Oth.Assert.true_
-        (prove ~user:(missing ~status:401) ~member:(member 50) = Error `Gitlab_token_rejected_err);
-      Oth.Assert.true_
-        (prove ~user:(user 42) ~member:(member 30) = Error (`Gitlab_access_level_err 30));
-      Oth.Assert.true_
-        (prove ~user:(user 42) ~member:not_member = Error `Gitlab_not_group_member_err))
+      Oth.Assert.all_true
+        [
+          prove ~user:(missing ~status:401) ~member:(member 50) = Error `Gitlab_token_rejected_err;
+          prove ~user:(user 42) ~member:(member 30) = Error (`Gitlab_access_level_err 30);
+          prove ~user:(user 42) ~member:not_member = Error `Gitlab_not_group_member_err;
+        ])
 
 let test =
   Oth.parallel

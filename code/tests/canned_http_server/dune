@@ -1,0 +1,3 @@
+(library
+ (name canned_http_server)
+ (libraries abb containers threads.posix unix uri))

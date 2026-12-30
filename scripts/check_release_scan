@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Ask the release scan service whether the images of a release can ship: each
+# fixable HIGH or CRITICAL finding of their scans needs a risk acceptance.
+#
+# Usage: check_release_scan <image>=<trivy JSON report> ...
+#
+# <image> is the name that the risk acceptances use, for example
+# ghcr.io/terrateamio/action:v1. It can come more than once, with the report of
+# each platform.
+#
+# The exit status is nonzero when a finding has no acceptance, and when the
+# service gives no answer. The log gets the number of findings only.
+#
+# Environment variables:
+#   ACTIONS_ID_TOKEN_REQUEST_URL   - set by GitHub Actions with the permission
+#   ACTIONS_ID_TOKEN_REQUEST_TOKEN   id-token: write
+#   RELEASE_SCAN_URL               - (Optional) the address of the check
+
+URL="${RELEASE_SCAN_URL:-https://api.stategraph.cloud/api/release-scan}"
+
+if [ $# -eq 0 ]; then
+  echo "usage: check_release_scan <image>=<trivy JSON report> ..." >&2
+  exit 1
+fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
+
+N=0
+for PAIR in "$@"; do
+  N=$((N + 1))
+  jq -e --arg image "${PAIR%%=*}" '
+    if (.Results | type) != "array" then error("the report has no results") else . end
+    | {
+        image: $image,
+        findings: [
+          .Results[].Vulnerabilities[]?
+          | select((.FixedVersion // "") != "")
+          | select(.Severity == "HIGH" or .Severity == "CRITICAL")
+          | { advisory: .VulnerabilityID, package: .PkgName, severity: .Severity, fixedIn: .FixedVersion }
+        ] | unique
+      }' "${PAIR#*=}" > "${WORK}/${N}.part.json"
+  echo "${PAIR%%=*}: $(jq '.findings | length' "${WORK}/${N}.part.json") fixable HIGH or CRITICAL findings"
+done
+jq -s '{ images: . }' "${WORK}"/*.part.json > "${WORK}/body.json"
+
+TOKEN="$(printf 'Authorization: Bearer %s' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?the job needs the permission id-token: write}" \
+  | curl -fsS --retry 3 --max-time 30 -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL:?}&audience=stategraph-release-scan" \
+  | jq -er .value)"
+STATUS="$(printf 'Authorization: Bearer %s' "${TOKEN}" \
+  | curl -sS --retry 3 --max-time 60 -H @- -H 'Content-Type: application/json' \
+      --data-binary "@${WORK}/body.json" -o "${WORK}/answer.json" -w '%{http_code}' "${URL}")"
+if [ "${STATUS}" != 200 ]; then
+  echo "::error::The release scan service did not check the scan: HTTP ${STATUS}."
+  exit 1
+fi
+
+ID="$(jq -er .id "${WORK}/answer.json")"
+if [ "$(jq -r .pass "${WORK}/answer.json")" != true ]; then
+  echo "::error::Findings with no risk acceptance: $(jq -r .unaccepted "${WORK}/answer.json"). The images are not released. Release scan ${ID} lists the findings."
+  exit 1
+fi
+echo "Every finding has a risk acceptance. Release scan ${ID}."

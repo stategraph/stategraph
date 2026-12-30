@@ -24,3 +24,24 @@
  (libraries abb_intf abb_scheduler_select abb_test containers oth unix)
  (enabled_if
   (= %{system} linux)))
+
+(test
+ (name tcp_send)
+ (modules tcp_send)
+ (libraries
+  abb_intf
+  abb_scheduler_select
+  abb_test
+  containers
+  oth
+  oth_abb
+  unix))
+
+; macOS refuses an address in sendto on a connected socket, so sendto runs on Linux only.
+
+(test
+ (name sendto)
+ (modules sendto)
+ (libraries abb_intf abb_scheduler_select abb_test containers oth unix)
+ (enabled_if
+  (= %{system} linux)))

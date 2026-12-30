@@ -101,6 +101,12 @@ module Make
     int option Terrat_change.Dirspaceflow.t list ->
     Terrat_change.Dirspace.t list
 
+  (** [best_effort ~on_error ~default fut] is the value of [fut], or [default] once [on_error ()]
+      has run when [fut] fails. A call to [S.Stategraph] that the evaluation goes on without, such
+      as a reservation or a registry token, is best effort. *)
+  val best_effort :
+    on_error:(unit -> unit) -> default:'a -> ('a, [ `Error ]) result Abb.Future.t -> 'a Abb.Future.t
+
   (** Reserve, for the apply work manifest, the Stategraph transactions of the pull request's plans
       of [dirspaces], through [S.Stategraph]: from now until the apply commits them or the work
       manifest ends, Stategraph refuses an overlapping commit of another transaction. A failure is

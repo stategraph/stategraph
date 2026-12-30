@@ -882,6 +882,21 @@ module Socket = struct
       }
       s
 
+  (* Wake whoever waits on [fd], after [close] closed it.  [Unix.select] fails on a closed descriptor
+     and takes the whole loop down, so a waiter cannot stay registered.  The wakeups run on the next
+     iteration of the loop, when the number can belong to another socket: a handler gets its
+     descriptor from [open_fd] and not from the call that registered it. *)
+  let wake_waiters fd s =
+    let el = Abb_fut.State.state s in
+    CCOption.iter (fun f -> Queue.push f el.El.wakeups) (Fd_map.find_opt fd el.El.reads);
+    CCOption.iter (fun f -> Queue.push f el.El.wakeups) (Fd_map.find_opt fd el.El.writes);
+    s |> remove_read fd |> remove_write fd
+
+  (* The descriptor of [t], or the [EBADF] that the system call would raise if [t] is closed. *)
+  let open_fd t =
+    if Abb_fd_socket.is_closed t then raise (Unix.Unix_error (Unix.EBADF, "", ""))
+    else Abb_fd_socket.fd t
+
   let unix_of_domain = function
     | Abb_intf.Socket.Domain.Unix -> Unix.PF_UNIX
     | Abb_intf.Socket.Domain.Inet4 -> Unix.PF_INET
@@ -978,7 +993,7 @@ module Socket = struct
             (Future.Promise.set
                p
                (try
-                  let n, addr = Unix.recvfrom fd ~buf ~pos ~len ~mode:[] in
+                  let n, addr = Unix.recvfrom (open_fd t) ~buf ~pos ~len ~mode:[] in
                   Ok (n, sockaddr_of_unix_sockaddr addr)
                 with
                | Unix.Unix_error (err, _, _) as exn ->
@@ -1007,16 +1022,17 @@ module Socket = struct
               try
                 let n =
                   Unix.sendto
-                    fd
+                    (open_fd t)
                     ~buf:wb.Abb_intf.Write_buf.buf
                     ~pos:wb.Abb_intf.Write_buf.pos
                     ~len:wb.Abb_intf.Write_buf.len
                     ~mode:[]
                     ~addr
                 in
-                (* FIXME Make this handle incomplete sends *)
-                assert (n = wb.Abb_intf.Write_buf.len);
-                send' (n + total) bufs
+                if n < wb.Abb_intf.Write_buf.len then
+                  let rest = Abb_intf.Write_buf.{ wb with pos = wb.pos + n; len = wb.len - n } in
+                  send' (n + total) (rest :: bufs)
+                else send' (n + total) bufs
               with
               | Unix.Unix_error (Unix.EAGAIN, _, _) | Unix.Unix_error (Unix.EWOULDBLOCK, _, _) ->
                   let handler s = Future.run_with_state (send' total (wb :: bufs)) s in
@@ -1041,19 +1057,22 @@ module Socket = struct
 
   let close t =
     if Abb_fd_socket.close_once t then
-      try
-        Unix.close (Abb_fd_socket.fd t);
-        Future.return (Ok ())
-      with
-      | Unix.Unix_error (err, _, _) as exn ->
-          let open Unix in
-          Future.return
-            (Error
-               (match err with
-               | EBADF -> `E_bad_file
-               | ECONNRESET -> `E_connection_reset
-               | _ -> `Unexpected exn))
-      | exn -> Future.return (Error (`Unexpected exn))
+      let fd = Abb_fd_socket.fd t in
+      let ret =
+        try
+          Unix.close fd;
+          Ok ()
+        with
+        | Unix.Unix_error (err, _, _) as exn ->
+            let open Unix in
+            Error
+              (match err with
+              | EBADF -> `E_bad_file
+              | ECONNRESET -> `E_connection_reset
+              | _ -> `Unexpected exn)
+        | exn -> Error (`Unexpected exn)
+      in
+      Future.with_state (fun s -> (wake_waiters fd s, Future.return ret))
     else Future.return (Ok ())
 
   let listen t ~backlog =
@@ -1090,7 +1109,7 @@ module Socket = struct
               (Future.Promise.set
                  p
                  (try
-                    let nfd, _ = Unix.accept fd in
+                    let nfd, _ = Unix.accept (open_fd t) in
                     Unix.set_nonblock nfd;
                     Ok (Abb_fd_socket.make nfd)
                   with
@@ -1224,7 +1243,7 @@ module Socket = struct
                  [getsockopt] itself raises on a descriptor that has gone. *)
               let result () =
                 try
-                  match Unix.getsockopt_error fd with
+                  match Unix.getsockopt_error (open_fd t) with
                   | None -> Ok ()
                   | Some err -> connect_err (Unix.Unix_error (err, "connect", ""))
                 with exn -> connect_err exn
@@ -1244,7 +1263,7 @@ module Socket = struct
             Future.run_with_state
               (Future.Promise.set
                  p
-                 (try Ok (Unix.recv fd ~buf ~pos ~len ~mode:[]) with
+                 (try Ok (Unix.recv (open_fd t) ~buf ~pos ~len ~mode:[]) with
                  | Unix.Unix_error (err, _, _) as exn ->
                      let open Unix in
                      Error
@@ -1271,13 +1290,16 @@ module Socket = struct
                 try
                   let n =
                     Unix.send
-                      fd
+                      (open_fd t)
                       ~buf:wb.Abb_intf.Write_buf.buf
                       ~pos:wb.Abb_intf.Write_buf.pos
                       ~len:wb.Abb_intf.Write_buf.len
                       ~mode:[]
                   in
-                  send' (total + n) bufs
+                  if n < wb.Abb_intf.Write_buf.len then
+                    let rest = Abb_intf.Write_buf.{ wb with pos = wb.pos + n; len = wb.len - n } in
+                    send' (total + n) (rest :: bufs)
+                  else send' (total + n) bufs
                 with
                 | Unix.Unix_error (Unix.EAGAIN, _, _) | Unix.Unix_error (Unix.EWOULDBLOCK, _, _) ->
                     let handler s = Future.run_with_state (send' total (wb :: bufs)) s in

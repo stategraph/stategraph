@@ -5,7 +5,7 @@ order: 14
 ---
 
 
-These endpoints describe the server: its version, its feature flags, its GitHub and GitLab configuration, and the OAuth client ID of its GitHub App.
+These endpoints describe the server: its version, its feature flags, its GitHub and GitLab configuration, the OAuth client ID of its GitHub App, and its license.
 
 ## Get version
 
@@ -18,7 +18,7 @@ Returns the server version and the state schema version that it writes.
 Response:
 
 ```json
-{ "version": "2.5.7", "state_schema_version": 4 }
+{ "version": "2.5.7", "state_schema_version": 20 }
 ```
 
 ## Get server capabilities
@@ -36,6 +36,8 @@ Response:
   "costs": { "enabled": true },
   "security": { "enabled": true },
   "dedicated": { "enabled": false },
+  "github_app": { "configured": true, "creatable": false, "ready": true },
+  "orchestration": { "enabled": true },
   "github_app_url": "https://github.com/apps/example-app/installations/new"
 }
 ```
@@ -45,7 +47,9 @@ Response:
 | `costs.enabled` | boolean | Whether the server can answer cost queries |
 | `security.enabled` | boolean | Whether security scanning is enabled (see `STATEGRAPH_SECURITY`) |
 | `dedicated.enabled` | boolean | Whether dedicated-instance endpoints are reachable |
-| `github_app_url` | string | URL that starts the GitHub App installation flow. Absent when the server has no `GITHUB_APP_URL` configured |
+| `github_app` | object | `configured`: the server has a GitHub App. `creatable`: an instance admin can create one from the console: Orchestration is on, the deployment is self-hosted, and no App comes from the environment. `ready`: Orchestration runs with it |
+| `orchestration.enabled` | boolean | Whether Orchestration is on |
+| `github_app_url` | string | URL that starts the GitHub App installation flow: `GITHUB_APP_URL`, or the page of the App that the console created. Absent when neither exists |
 
 ## Get server configuration
 
@@ -123,3 +127,14 @@ Use it to:
 - Build third-party integrations.
 - Configure authentication in client applications.
 - Verify the GitHub App configuration.
+
+## License
+
+```text
+POST /api/v1/license
+GET  /api/v1/license/status
+```
+
+`POST` with `{ "license_key" }` stores a license key and returns `{ "valid": true }`. It takes no credential. `400` `LICENSE_INVALID`: the key is not valid. `POST` exists only in the licensed edition, not in the Open Source image.
+
+`GET` returns `licensed`, `source` (`env`, `stored`, or `none`), and `required`, which is whether this edition needs a license.

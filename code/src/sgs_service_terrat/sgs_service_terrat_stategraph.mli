@@ -6,9 +6,9 @@
     gives it {!Standalone}, so its orchestration asks nothing and leaves the overlaps to
     Stategraph's commit, as the orchestration on its own does. *)
 
-(** What the service builds the reader from: the pool of the process. *)
+(** What the service builds the reader from: the configuration and the pool of the process. *)
 module type READER = sig
-  val make : Pgsql_pool.t -> Terrat_stategraph.t
+  val make : config:Sgs_config.t -> Pgsql_pool.t -> Terrat_stategraph.t
 end
 
 module type S = sig

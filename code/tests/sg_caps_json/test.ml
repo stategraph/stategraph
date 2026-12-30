@@ -374,8 +374,8 @@ let default_caps_override_examples =
       in
       let caps = read_wire (parsed stored) in
       Oth.Assert.true_ (reads caps ~tenant:"t1" ~state:"s1");
-      Oth.Assert.not_true (reads caps ~tenant:"t1" ~state:"s2");
-      Oth.Assert.not_true (reads caps ~tenant:"t2" ~state:"s1");
+      Oth.Assert.all_false
+        [ reads caps ~tenant:"t1" ~state:"s2"; reads caps ~tenant:"t2" ~state:"s1" ];
       ())
 
 let round_trip_examples =

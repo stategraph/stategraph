@@ -99,6 +99,13 @@ let destroy t =
     Abbs_fc.ignore (Abbs_io_buffered.close t.r))
   else Abb.Future.return ()
 
+(* Destroy the connection and answer [err].  Every path that finds the connection unusable goes
+   through here: with [connected] cleared on its own, a later [destroy] does nothing and the socket
+   stays open. *)
+let fail t err =
+  let open Abb.Future.Infix_monad in
+  destroy t >>| fun () -> Error err
+
 type integrity_err = {
   code : string;
   message : string;
@@ -136,7 +143,7 @@ module Io = struct
   let sent_whole conn send = Abbs_fc.on_failure send ~failure:(fun () -> destroy conn)
 
   let send_frame conn frame =
-    if conn.connected then (
+    if conn.connected then
       let send_frame' =
         Logs.debug (fun m ->
             m "%s Tx %a" (Uuidm.to_string conn.id) Pgsql_codec.Frame.Frontend.pp frame);
@@ -148,11 +155,9 @@ module Io = struct
       in
       let open Abb.Future.Infix_monad in
       sent_whole conn (fun () -> send_frame')
-      >>| function
-      | Ok _ as r -> r
-      | Error `E_io | Error `E_no_space | Error (`Unexpected _) ->
-          conn.connected <- false;
-          Error `Disconnected)
+      >>= function
+      | Ok _ as r -> Abb.Future.return r
+      | Error `E_io | Error `E_no_space | Error (`Unexpected _) -> fail conn `Disconnected
     else Abbs_fc.return_err `Disconnected
 
   (* Send several frames as a single buffered write + flush.  Each frame is
@@ -162,7 +167,7 @@ module Io = struct
      write+flush per frame, which avoids the latency of many small TLS records
      and Nagle/delayed-ACK stalls between them. *)
   let send_frames conn frames =
-    if conn.connected then (
+    if conn.connected then
       let send_frames' =
         List.iter
           (fun frame ->
@@ -177,11 +182,9 @@ module Io = struct
       in
       let open Abb.Future.Infix_monad in
       sent_whole conn (fun () -> send_frames')
-      >>| function
-      | Ok _ as r -> r
-      | Error `E_io | Error `E_no_space | Error (`Unexpected _) ->
-          conn.connected <- false;
-          Error `Disconnected)
+      >>= function
+      | Ok _ as r -> Abb.Future.return r
+      | Error `E_io | Error `E_no_space | Error (`Unexpected _) -> fail conn `Disconnected
     else Abbs_fc.return_err `Disconnected
 
   let backend_msg conn len buf =
@@ -206,14 +209,27 @@ module Io = struct
         | _ -> true)
       frames
 
+  (* When a bad frame follows good ones, the decoder returns the good ones and reports the error on
+     the next call.  Make that call now: the good frames can complete the operation, and the
+     connection would then go back to the pool with a stream that nobody can read.  The bytes that
+     remain hold no complete frame, so this call loses nothing. *)
+  let destroy_on_pending_parse_error conn = function
+    | [] -> Abb.Future.return ()
+    | _ :: _ -> (
+        match Pgsql_codec.Decode.backend_msg conn.decoder ~pos:0 ~len:0 conn.buf with
+        | Ok _ -> Abb.Future.return ()
+        | Error _ -> destroy conn)
+
   (* [backend_msg] with notification extraction folded in.  Used by every frame
      consumer so notifications are queued (never delivered to a consume loop). *)
   let backend_msg_dispatch conn len buf =
     let open Abb.Future.Infix_monad in
     backend_msg conn len buf
-    >>| function
-    | Ok frames -> Ok (dispatch_notifications conn frames)
-    | Error _ as err -> err
+    >>= function
+    | Ok frames ->
+        let remaining = dispatch_notifications conn frames in
+        destroy_on_pending_parse_error conn frames >>| fun () -> Ok remaining
+    | Error _ as err -> Abb.Future.return err
 
   (* Decode synchronously, never via [Abb.Thread.run].  [wait_for_notification]
      relies on read -> decode -> enqueue running as one uninterruptible step on the
@@ -236,9 +252,7 @@ module Io = struct
     | Ok [] -> (
         Abbs_io_buffered.read conn.r ~buf:conn.buf ~pos:0 ~len:(Bytes.length conn.buf)
         >>= function
-        | Ok 0 | Error `E_io | Error (`Unexpected _) ->
-            conn.connected <- false;
-            Abbs_fc.return_err `Disconnected
+        | Ok 0 | Error `E_io | Error (`Unexpected _) -> fail conn `Disconnected
         | Ok n ->
             (* Logs.debug (fun m -> m "Rx = %S%!" (Bytes.to_string (Bytes.sub conn.buf 0 n))); *)
             conn.rx_bytes <- conn.rx_bytes + n;
@@ -255,7 +269,7 @@ module Io = struct
                 m "%s Rx %a" (Uuidm.to_string conn.id) Pgsql_codec.Frame.Backend.pp frame))
           fs;
         Abb.Future.return r
-    | Error err -> Abbs_fc.return_err (`Parse_error err)
+    | Error err -> fail conn (`Parse_error err)
 
   and wait_for_frame_needed_bytes conn =
     (* Read all the needed bytes, this is an important performance optimization
@@ -279,9 +293,7 @@ module Io = struct
             | Ok _ -> !needed_bytes > 0)
           ~betwixt:(fun _ -> Abbs_fc.unit)
         >>= function
-        | Ok 0 | Error `E_io | Error (`Unexpected _) ->
-            conn.connected <- false;
-            Abbs_fc.return_err `Disconnected
+        | Ok 0 | Error `E_io | Error (`Unexpected _) -> fail conn `Disconnected
         | Ok _ -> (
             let buf = Buffer.to_bytes b in
             conn.rx_bytes <- conn.rx_bytes + Bytes.length buf;
@@ -290,7 +302,7 @@ module Io = struct
             match ret with
             | Ok [] -> wait_for_frames conn
             | Ok _ as r -> Abb.Future.return r
-            | Error err -> Abbs_fc.return_err (`Parse_error err)))
+            | Error err -> fail conn (`Parse_error err)))
     | None -> assert false
 
   let rec consume_until ?(fs = []) conn f =
@@ -456,7 +468,8 @@ module Io = struct
      timeout: callers wrap it in [Abbs_fc.timeout].
 
      Abort safety (a wrapping [timeout] aborts this future as a notification may be
-     arriving): the only suspension point is the [Abbs_io_buffered.read] below.
+     arriving): the only suspension point is the [Abbs_io_buffered.read] below, apart
+     from the [destroy] after a parse error, which ends the connection anyway.
      Everything from a completed read through [backend_msg_sync] (synchronous
      decode) and [dispatch_notifications] (synchronous enqueue) runs inline in a
      single scheduler step on the one driving domain, so an abort -- handled as a
@@ -477,9 +490,11 @@ module Io = struct
   and wait_for_notification_frames conn ret =
     let open Abb.Future.Infix_monad in
     match ret with
-    | Error err -> Abbs_fc.return_err (`Parse_error err)
+    | Error err -> fail conn (`Parse_error err)
     | Ok frames -> (
         let remaining = dispatch_notifications conn frames in
+        destroy_on_pending_parse_error conn frames
+        >>= fun () ->
         match Queue.take_opt conn.notifications with
         | Some n -> Abbs_fc.return_ok n
         | None -> (
@@ -487,9 +502,7 @@ module Io = struct
             | [] -> (
                 Abbs_io_buffered.read conn.r ~buf:conn.buf ~pos:0 ~len:(Bytes.length conn.buf)
                 >>= function
-                | Ok 0 | Error `E_io | Error (`Unexpected _) ->
-                    conn.connected <- false;
-                    Abbs_fc.return_err `Disconnected
+                | Ok 0 | Error `E_io | Error (`Unexpected _) -> fail conn `Disconnected
                 | Ok n ->
                     backend_msg_sync conn n conn.buf
                     >>= fun ret -> wait_for_notification_frames conn ret)
@@ -1848,7 +1861,7 @@ let reset_io_bytes t =
   t.tx_bytes <- 0
 
 let ping t =
-  if t.connected then (
+  if t.connected then
     let open Abb.Future.Infix_monad in
     Io.reset t
     >>= function
@@ -1856,8 +1869,7 @@ let ping t =
     | Error _ ->
         (* Reset didn't work?  End this connection.  There are just too many
            possible reasons it could have failed. *)
-        t.connected <- false;
-        Abb.Future.return false)
+        destroy t >>| fun () -> false
   else Abb.Future.return false
 
 let tx_commit t =
@@ -1889,10 +1901,7 @@ let tx_rollback t =
     Pgsql_codec.Frame.Backend.
       [ equal (CommandComplete { tag = "ROLLBACK" }); equal (ReadyForQuery { status = 'I' }) ]
 
-let tx t ~f =
-  if t.in_tx then (
-    Logs.info (fun m -> m "%s In tx already, failing" (Uuidm.to_string t.id));
-    raise Nested_tx_not_supported);
+let run_tx t ~f =
   Abbs_fc.on_failure
     (fun () ->
       let open Abb.Future.Infix_monad in
@@ -1921,6 +1930,15 @@ let tx t ~f =
     ~failure:(fun () ->
       Logs.info (fun m -> m "%s Tx failed, rolling back" (Uuidm.to_string t.id));
       Abbs_fc.ignore (tx_rollback t))
+
+let tx t ~f =
+  (* The transaction ended with the connection.  [in_tx] can still be set, because the [ROLLBACK] that
+     clears it was never sent. *)
+  if not t.connected then Abbs_fc.return_err `Disconnected
+  else if t.in_tx then (
+    Logs.info (fun m -> m "%s In tx already, failing" (Uuidm.to_string t.id));
+    raise Nested_tx_not_supported)
+  else run_tx t ~f
 
 (* PostgreSQL identifiers cannot be passed as bind parameters, so LISTEN/UNLISTEN
    channel names are interpolated as a quoted identifier: wrap in double quotes

@@ -292,7 +292,7 @@ gcloud run domain-mappings create \
 
 ## Authentication
 
-Local email and password sign-in is on by default. For Google or OIDC, add the OAuth variables to the `server` container. The callback path is `/oauth2/{provider}/callback`, so `STATEGRAPH_OAUTH_REDIRECT_BASE` must equal `STATEGRAPH_UI_BASE`:
+Local email and password sign-in is on by default. For Google, GitHub, or OIDC, add the OAuth variables to the `server` container. The callback path is `/oauth2/{provider}/callback`, so `STATEGRAPH_OAUTH_REDIRECT_BASE` must equal `STATEGRAPH_UI_BASE`:
 
 ```yaml
 - name: STATEGRAPH_OAUTH_TYPE
@@ -321,7 +321,7 @@ The service runs up to three instances, so give them one cookie secret of 32 cha
 openssl rand -hex 16 | tr -d '\n' | gcloud secrets create stategraph-oauth-cookie-secret --data-file=-
 ```
 
-In your provider, register `https://<your-domain>/oauth2/google/callback` or `/oauth2/oidc/callback`. Keep the client secret in Secret Manager, and grant the runtime service account `roles/secretmanager.secretAccessor` on it and on the cookie secret, as for the database password. See [Access control](/docs/admin/access-control).
+In your provider, register `https://<your-domain>/oauth2/google/callback`, `/oauth2/github/callback`, or `/oauth2/oidc/callback`. Keep the client secret in Secret Manager, and grant the runtime service account `roles/secretmanager.secretAccessor` on it and on the cookie secret, as for the database password. See [Access control](/docs/admin/access-control).
 
 ## Enable cost estimation
 

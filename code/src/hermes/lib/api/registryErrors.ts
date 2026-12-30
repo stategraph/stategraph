@@ -9,7 +9,10 @@ const MESSAGES: Record<string, string> = {
   REGISTRY_NAMESPACE_NOT_FOUND: "This tenant does not hold that namespace. Claim it first.",
   REGISTRY_NAMESPACE_IN_USE: "That namespace has modules. Delete them first.",
   REGISTRY_REPOSITORY_NOT_FOUND:
-    "No GitHub installation of this tenant has that repository. Check the owner and name.",
+    "No GitHub installation or GitLab group of this tenant has that repository. Check its path.",
+  REGISTRY_GITLAB_NOT_CONFIGURED: "GitLab is not configured on this server.",
+  REGISTRY_GITLAB_UNAVAILABLE:
+    "GitLab did not answer for a GitLab group of this tenant. Check the access token of the group, or try again later.",
   REGISTRY_MODULE_EXISTS: "A module with that namespace, name, and system exists.",
 };
 

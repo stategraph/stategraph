@@ -27,3 +27,4 @@ Each finding has these fields:
 - `check_id`, `resource_fq_address`, `state_id`, `workspace`, `severity_base`, `severity_effective`, and `fingerprint`.
 - When computed: `blast_radius_resource_count`, `blast_radius_modules`, `cross_state_refs`, and `is_internet_reachable`.
 - When computed: `source_file`, `source_start_line`, and `source_end_line`, the location of the offending block.
+- When computed: `severity_reason`, `internet_reachability_evidence`, `first_seen_scan_id`, and `resolved_scan_id`.

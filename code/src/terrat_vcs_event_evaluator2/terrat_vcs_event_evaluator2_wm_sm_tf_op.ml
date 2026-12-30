@@ -1160,6 +1160,7 @@ struct
                 |> Terrat_base_repo_config_v1.to_version_1
                 |> Terrat_repo_config.Version_1.to_yojson;
               capabilities = [ "tenv" ];
+              registry_token = None;
             })
       in
       response
@@ -1899,6 +1900,7 @@ struct
                 |> Terrat_base_repo_config_v1.to_version_1
                 |> Terrat_repo_config.Version_1.to_yojson;
               capabilities = [ "tenv" ];
+              registry_token = None;
             })
       in
       response

@@ -97,6 +97,8 @@ workflows:
         unsafe_apply_without_plan: true
 ```
 
+`engine:terragrunt` is a tag that you set yourself: add it to the `tags` of each Terragrunt directory under `dirs`.
+
 Use `method: none` for a workflow whose saved plan would hold values that the apply must calculate again. The workflow then loses the reviewed-plan guarantee, because the apply evaluates the configuration again.
 
 ### Using environment variables

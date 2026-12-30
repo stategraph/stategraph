@@ -13,7 +13,7 @@ val make :
   ?on_wait:(float -> unit) ->
   ?sleep:(float -> unit Abb.Future.t) ->
   unit ->
-  Openapic_abb.rate_limit
+  Openapic_abb.Rate_limit_state.t
 
 (** Whether a GitLab response is a rate limit. GitLab rejects a call it rate limits with 403 or 429,
     and reports the limit with the unprefixed [retry-after] or [ratelimit-remaining] and

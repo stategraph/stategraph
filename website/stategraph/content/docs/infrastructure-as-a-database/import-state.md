@@ -94,6 +94,7 @@ stategraph states summary --state <state-id>
 
 - The state name must be new. To import again over a state that you created, for example after a failed first import, give `--overwrite`. It replaces the contents of the state, and keeps its transaction history.
 - If your HCL reads files with `file()` or `templatefile()`, attach them with `--attach-files`, so that they take part in change detection.
+- To record the configuration without a state file, for example before the infrastructure exists, give `--hcl` and no file. The recorded resources of the state do not change.
 
 ## 4. Point the configuration at Stategraph
 

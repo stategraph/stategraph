@@ -20,6 +20,8 @@ STATEGRAPH_SECURITY=1
 docker compose up -d
 ```
 
+In the Helm chart, set `stategraph.security.enabled=true`. In the ECS module, set `security_scanning_enabled = true`.
+
 Scanning runs on the server. The Stategraph container has a pinned checkov release on `PATH`, where the server finds it, so you install nothing else. Without the binary, scans fail with a scanner-not-found error, and do not report a clean state.
 
 While scanning is off:

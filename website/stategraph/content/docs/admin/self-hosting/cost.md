@@ -26,11 +26,11 @@ See [Docker Compose](/docs/admin/self-hosting/docker-compose).
 
 ### Kubernetes and Amazon ECS
 
-Set the same variable in your Helm values or the task definition container `environment`, and roll out the change. See [Kubernetes](/docs/admin/self-hosting/kubernetes) and [Amazon ECS](/docs/admin/self-hosting/ecs).
+In the Helm chart, set `stategraph.cost.enabled=true`. In the ECS module, set `cost_enabled = true`. Both also set the `PRICING_DB_*` variables. See [Kubernetes](/docs/admin/self-hosting/kubernetes) and [Amazon ECS](/docs/admin/self-hosting/ecs).
 
 ### The pricing database
 
-Cost estimation connects with `PRICING_DB_*`, not `DB_*`. The defaults match the Docker Compose PostgreSQL. On any other setup, set at least `PRICING_DB_HOST` and `PRICING_DB_PASSWORD`, plus `PRICING_DB_SSLMODE` for a remote server. If not, cost estimation cannot reach the database and never works. [Google Cloud Run](/docs/admin/self-hosting/cloud-run) shows a full example with a sidecar.
+Cost estimation connects with `PRICING_DB_*`, not `DB_*`. The defaults match the Docker Compose PostgreSQL, and the Helm chart and the ECS module set the variables for you. On any other setup, set at least `PRICING_DB_HOST` and `PRICING_DB_PASSWORD`, plus `PRICING_DB_SSLMODE` for a remote server. If not, cost estimation cannot reach the database and never works. In the Helm chart, set `stategraph.cost.sslMode=require` for a PostgreSQL server that requires TLS. [Google Cloud Run](/docs/admin/self-hosting/cloud-run) shows a full example with a sidecar.
 
 The `load-pricing-data` loader also uses `PRICING_DB_*`. When they are unset, it falls back to `DB_HOST`, `DB_PORT`, `DB_USER`, and `DB_PASS`.
 
@@ -85,7 +85,7 @@ docker compose exec server load-pricing-data
 | `PRICING_DB_HOST` / `PRICING_DB_PORT` | `db` / `5432` | Host and port of the `cloud_pricing` database |
 | `PRICING_DB_USER` / `PRICING_DB_PASSWORD` | `stategraph` / `stategraph` | Credentials for the `cloud_pricing` database |
 | `PRICING_DB_NAME` | `cloud_pricing` | Name of the price-book database |
-| `PRICING_DB_SSLMODE` | `disable` | Set it for a remote pricing database |
+| `PRICING_DB_SSLMODE` | `disable` | `disable` or `require`. Set it to `require` for a remote pricing database. With `PRICING_DB_HOST` set, `verify-ca` and `verify-full` can stop Stategraph at start, and the pricing service does not accept `allow` or `prefer` |
 | `PRICING_DATA_URL` | the price book that Stategraph hosts | Where the loader downloads `products.csv.gz` from |
 | `STATEGRAPH_PRICING_DEFAULT_REGION` | `us-east-1` | Region for a resource that does not specify one |
 | `STATEGRAPH_COST_SCHEDULE_HOURS` | `24` | Interval of the scheduled per-state cost recompute |

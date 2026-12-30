@@ -53,9 +53,9 @@ Stategraph runs the database migrations before it accepts requests:
 
 ```text
 t=0   Container starts
-t=1   Stategraph listens on port 8080
-t=1   /health/live returns 200
-t=2   Database migrations begin
+t=3   Database migrations begin
+t=5   Stategraph listens on port 8080
+t=5   /health/live returns 200
 t=5+  Migrations complete, server starts
 t=5+  /health/ready returns 200
 ```

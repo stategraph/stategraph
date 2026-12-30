@@ -18,7 +18,7 @@ This page lists common Stategraph errors and their solutions: sign-in, the `stat
 | `redirect_uri_mismatch` | See [OAuth redirect errors](#redirect_uri_mismatch) |
 | `command not found` (tf plan/apply) | See [command not found](#command-not-found-running-plan-or-apply) |
 | `remote_state_address_unresolved` | See [Remote state address does not resolve](#remote-state-address-does-not-resolve) |
-| `TX_CONFLICT` (409) | See [Transaction conflict](#transaction-conflict-tx_conflict-http-409) |
+| `Transaction conflict` | See [Transaction conflict](#transaction-conflict) |
 | `503` on `/costs/calculate` | See [Cost analysis disabled](#cost-analysis-disabled-or-returns-503) |
 | Unknown-command reply on a pull request | See [Unknown-command reply](#pull-request-comment-gets-an-unknown-command-reply) |
 | No reply to a comment command | See [Comment command does nothing](#comment-command-does-nothing) |
@@ -38,7 +38,7 @@ The callback URL does not match the configuration of your OAuth provider.
 **Solution**:
 
 1. Set `STATEGRAPH_OAUTH_REDIRECT_BASE` to your exact access URL. The default is `http://localhost:<port>`.
-2. Add the exact callback URL to the OAuth provider. The server logs it at startup as `OAUTH2_CALLBACK_URL`: `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/google/callback` for Google, `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/oidc/callback` for OIDC.
+2. Add the exact callback URL to the OAuth provider. The server logs it at startup as `OAUTH2_CALLBACK_URL`: `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/google/callback` for Google, `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/oidc/callback` for OIDC, `{STATEGRAPH_OAUTH_REDIRECT_BASE}/oauth2/github/callback` for GitHub.
 3. Use the same protocol (http or https) in both.
 
 #### "invalid_client"
@@ -60,9 +60,9 @@ The client ID or secret is wrong.
 - The cookie is not set, because a proxy strips cookies or because of a SameSite problem: check the cookie handling of your reverse proxy.
 - Access uses http, but the configuration uses https: use one protocol.
 
-### Login fails with "invalid CSRF token" (multi-replica)
+### Login fails with "Sign-in expired" (multi-replica) {#login-fails-with-invalid-csrf-token-multi-replica}
 
-**Symptoms**: Some logins fail at the OAuth callback with `403 Forbidden: Unable to find a valid CSRF token`, often after a restart or a scale-up.
+**Symptoms**: Some logins return to the login page with `Sign-in expired. Try again.`, often after a restart or a scale-up. The server log shows `unable to obtain CSRF cookie` or `CSRF token mismatch`.
 
 **Cause**: Without a shared secret, each replica signs the sign-in CSRF cookie with its own secret. When the login starts on one replica and the callback goes to another, that replica cannot validate the cookie.
 
@@ -71,7 +71,7 @@ The client ID or secret is wrong.
 - Set `STATEGRAPH_OAUTH_COOKIE_SECRET` to the same value, of 16, 24, or 32 characters, on each replica. The Helm chart and the ECS Terraform module create and share a stable value automatically.
 - As a stopgap, turn on sticky sessions on the load balancer, so that one replica serves each login.
 
-### "Access denied" after authentication
+### "This account is not allowed to sign in"
 
 **Solutions**:
 
@@ -103,21 +103,32 @@ curl http://localhost:8080/health/ready
 curl -H "Authorization: Bearer $STATEGRAPH_API_KEY" http://localhost:8080/api/v1/whoami
 ```
 
-### Transaction conflict (`TX_CONFLICT`, HTTP 409)
+### Transaction conflict
 
 **Symptoms**: A commit fails because another transaction changed some of the same resources. The error lists that transaction. Transactions, not state file locks, manage concurrency, so `terraform force-unlock` does not apply.
 
 **Solutions**:
 
-1. Wait for the other transaction to complete. Find its ID among the open transactions of `stategraph tx list --tenant <tenant-id>`.
-2. Plan again, then apply the new plan.
-3. If a transaction is stuck, abort it:
+1. Plan again, then apply the new plan.
+2. If a transaction is stuck, abort it:
 
 ```bash
 stategraph tx abort --tx <tx-id>
 ```
 
 For how Stategraph detects conflicts, see [Resource locking](/docs/infrastructure-as-a-database/resource-locking).
+
+### "this change touches a frozen state"
+
+**Symptoms**: `stategraph tf plan` or `stategraph tf apply` fails, and lists each frozen state with who froze it and when.
+
+**Solution**:
+
+- List the freezes with `stategraph states freezes`.
+- When a freeze is no longer needed, end it with `stategraph states unfreeze`. For a freeze on one workspace, add `--workspace <workspace>`.
+- Outside the directory of the configuration, add `--group <group-id>` to both commands.
+
+This needs the `freeze` capability over the tenant, or admin rights on it. See [States](/docs/cli/states#stategraph-states-freeze).
 
 ### "Error: Unauthorized" (HTTP 401) {#http-error-401-unauthorized}
 
@@ -211,7 +222,7 @@ Error: the remote state address of data source data.terraform_remote_state.netwo
 **Solutions**:
 
 - Check the resource count of the state on the **States** screen.
-- Select a resource. The Graph Explorer draws its dependencies up to three levels deep.
+- Select a resource. The Graph Explorer draws a graph of up to 50 nodes, with up to 40 direct relationships.
 - For a resource past the limit, use the **Blast Radius** screen, which lists each dependency, or select a resource with fewer direct relationships.
 
 ## Gap Analysis Issues
@@ -220,16 +231,16 @@ Error: the remote state address of data source data.terraform_remote_state.netwo
 
 **Solutions**:
 
-- Turn on AWS Config in your account.
-- Create a configuration aggregator.
-- Give Stategraph the required IAM permissions. See [Gap analysis](/docs/infrastructure-as-a-database/query/gap-analysis).
+- AWS: turn on AWS Resource Explorer with at least one index and a default view, and set `AWS_DEFAULT_REGION` on the server.
+- GCP: turn on the Cloud Asset API. To choose the scope, set `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_FOLDER`, or `GOOGLE_CLOUD_ORGANIZATION` on the server. Without one, Stategraph takes the project from the Application Default Credentials.
+- Give Stategraph the required permissions. See [Gap analysis](/docs/infrastructure-as-a-database/query/gap-analysis).
 
 ### AWS resources not appearing
 
 **Solutions**:
 
-- Make sure that AWS Config records the resource types.
-- Check the aggregator configuration for missing regions.
+- Make sure that Resource Explorer supports the resource type.
+- For resources in other regions, create an aggregator index.
 - Refresh a stale cache with `stategraph tenant gaps analyze --source no-cache` (`source=no-cache` on the API).
 
 ## Cost Analysis Issues
@@ -254,8 +265,8 @@ For the flow of a run, see [Workflows](/docs/orchestration/workflows). For the s
 
 **Causes**:
 
-1. GitHub: `GITHUB_APP_ID` is set without `GITHUB_WEBHOOK_SECRET`. Orchestration accepts only signed webhook events.
-2. GitLab: `GITLAB_APP_ID` is set without `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN`. The log shows `CONFIG : ERROR` with a `Key_error` that names the variable.
+1. GitHub: `GITHUB_APP_ID` is set, but `GITHUB_APP_PEM`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, or `GITHUB_WEBHOOK_SECRET` is not. The webhook secret is required because Orchestration accepts only signed webhook events.
+2. GitLab: when `GITLAB_APP_ID` is set and `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN` is missing, Stategraph does not start, also with Orchestration off. The container log has a line that starts with `Migration failed`, then a line with `Key_error` that names the variable.
 
 **Solution**:
 
@@ -351,13 +362,14 @@ For the flow of a run, see [Workflows](/docs/orchestration/workflows). For the s
 
 **Symptoms**: On a self-hosted deployment, a tenant admin cannot link their GitHub installation from the console.
 
-**Cause**: The self-serve claim needs the OAuth client of the GitHub App.
+**Cause**: Orchestration is off, the server has no GitHub App, or an App that was created by hand misses the callback URL or a permission.
 
 **Solution**:
 
-- Set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET`.
-- Register `{STATEGRAPH_OAUTH_REDIRECT_BASE}/api/v1/vcs-installations/github/claim/callback` as a callback URL on the App.
-- Give the App the organization permission Members: read. See [Connect GitHub](/docs/admin/self-hosting/orchestration#connect-github).
+- Check that Orchestration is on: it is unless `STATEGRAPH_ORCHESTRATION_ENABLED` is `false`.
+- Create the App from the console as an instance admin, or set the `GITHUB_*` variables of an App that you created by hand. An App from the console needs no other step.
+- For an App that you created by hand, register `{STATEGRAPH_OAUTH_REDIRECT_BASE}/api/v1/vcs-installations/github/claim/callback` as a callback URL on the App.
+- For an App that you created by hand, give it the organization permission Members: read. See [Connect GitHub](/docs/admin/self-hosting/orchestration#connect-github).
 
 ### Cannot connect a GitLab group from the console
 
@@ -375,6 +387,8 @@ Orchestration is not enabled on this server, so GitLab groups cannot be connecte
 2. `This GitLab group is already connected to this tenant.` (HTTP `409`).
 3. `This GitLab group is connected to another tenant.` (HTTP `409`).
 4. The wizard shows **Tenant admin required**: only a tenant admin can connect a group.
+5. `This GitLab group's installation is uninstalled. Restore it to use it.` (HTTP `409`).
+6. `GitLab rejected the access token.`, or the user of the token does not have the role that the message names (HTTP `403`).
 
 **Solutions**:
 
@@ -382,6 +396,8 @@ Orchestration is not enabled on this server, so GitLab groups cannot be connecte
 - For a group connected to this tenant, continue its setup, or rotate its credentials in the wizard.
 - For a group connected to another tenant, ask an instance admin to move it to this tenant.
 - Ask a tenant admin to connect the group.
+- For an uninstalled installation, restore it with `POST /api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}/restore`.
+- Use an access token of a user with the Maintainer or Owner role in the group.
 
 ### GitLab webhook test fails or the installation stays pending
 

@@ -83,6 +83,8 @@ The `gates` hook type runs a command and creates a [Gatekeeper](/docs/orchestrat
 
 The `drift_create_issue` hook type creates an issue in the repository when a [drift detection](/docs/reference/orchestration/configuration/drift) run finds drift. It works only as a `plan` post-hook of a drift run, and does nothing in other runs. It runs whether the workflow succeeds or fails.
 
+The hook opens issues for the `terraform`, `tofu`, `terragrunt`, and `cdktf` engines. Drift of any other engine opens no issue.
+
 On GitLab, the hook needs an access token in the `TERRATEAM_DRIFT_ACCESS_TOKEN` CI/CD variable. See [drift issues](/docs/reference/orchestration/configuration/drift#issues).
 
 | Key | Type | Description |
@@ -108,7 +110,7 @@ The `oidc` hook type (`type: oidc`) opens an OIDC connection to a cloud provider
 | `workload_identity_provider` | string | gcp | The full identifier of the Workload Identity Provider, with the project number, pool name, and provider name. Can be a GitHub secret or environment variable. |
 | `access_token_lifetime` | integer | gcp | Lifetime of the access token, in seconds. Default is `3600`. |
 | `audience` | string | gcp | The GCP audience name. Default is `https://iam.googleapis.com/` followed by `workload_identity_provider`. |
-| `access_token_subject` | string | gcp | Email address of a user to impersonate for [Domain-Wide Delegation](https://developers.google.com/workspace/guides/create-credentials). Can be a GitHub secret or environment variable. |
+| `access_token_subject` | string | gcp | Email address of a user to impersonate for [Domain-Wide Delegation](https://developers.google.com/workspace/guides/create-credentials). Can be a GitHub secret or environment variable. Leave this key out. The step then uses the credentials of `service_account`, so grant the roles that the run needs to that service account. |
 | `client_id` | string | azure | App Registration client ID. Can be a GitHub secret or environment variable. |
 | `tenant_id` | string | azure | Azure AD (Entra ID) tenant ID. Can be a GitHub secret or environment variable. |
 | `subscription_id` | string | azure | Default Azure subscription ID. Can be a GitHub secret or environment variable. |

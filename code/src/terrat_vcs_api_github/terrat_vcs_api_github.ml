@@ -2,8 +2,6 @@ let src = Logs.Src.create "vcs_api_github"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 
-let cache_capacity_mb_in_kb = ( * ) 1024
-let kb_of_bytes b = CCInt.max 1 (b / 1024)
 let fetch_pull_request_tries = 6
 let fetch_commit_checks_tries = 4
 
@@ -19,13 +17,6 @@ type retryable_missing_response_err = [ `Missing_response of string Openapi.Resp
 let retryable_missing_response = function
   | Error (`Missing_response resp) -> not (ref_not_found resp)
   | Ok _ | Error _ -> false
-
-let fetch_file_length_of_git_hash = CCString.length "aa2022e256fc3435d05d9d8ca0ef0ad0805e6ea5"
-
-let probably_is_git_hash =
-  CCString.for_all (function
-    | '0' .. '9' | 'a' .. 'f' -> true
-    | _ -> false)
 
 module Metrics = struct
   let namespace = "terrat"
@@ -59,15 +50,40 @@ module Metrics = struct
       "pull_request_mergeable_state_count"
 end
 
+module Api_cache = struct
+  type t = Githubc2_abb.Api_cache.t
+
+  (* The cache layers report each answered request and each evicted entry through the
+     [create_client] family, with [fn] naming the layer. *)
+  let on_event (layer, kind) =
+    let fn =
+      match layer with
+      | `Etag -> "api_cache_etag"
+      | `Io_404 -> "api_cache_404"
+    in
+    let kind =
+      match kind with
+      | `Hit -> "hit"
+      | `Miss -> "miss"
+      | `Evict -> "evict"
+    in
+    Prmths.Counter.inc_one (Metrics.cache_fn_call_count ~l:"global" ~fn kind)
+
+  let create ~capacity_mb ~capacity_404_kb ~ttl_404_seconds =
+    Githubc2_abb.Api_cache.create ~on_event ~capacity_mb ~capacity_404_kb ~ttl_404_seconds ()
+end
+
 module Config = struct
   type t = {
     config : Terrat_config.t;
     github : Terrat_config.Github.t;
+    api_cache : Api_cache.t option;
   }
 
   type vcs_config = Terrat_config.Github.t
+  type api_cache = Api_cache.t
 
-  let make ~config ~vcs_config () = { config; github = vcs_config }
+  let make ?api_cache ~config ~vcs_config () = { config; github = vcs_config; api_cache }
   let config t = t.config
   let vcs_config t = t.github
 end
@@ -213,140 +229,10 @@ module Client = struct
     let weight _ = 1
   end)
 
-  module Fetch_directory_cache = struct
-    module M = struct
-      type k = Account.t * Repo.t * Ref.t * string [@@deriving eq]
-      type v = Directory_entry.t list option
-      type err = Terrat_github.fetch_directory_err
-      type args = unit -> (v, err) result Abb.Future.t
-
-      let fetch f = f ()
-
-      let weight v =
-        CCOption.map_or
-          ~default:1
-          (fun entries ->
-            kb_of_bytes
-              (CCList.fold_left
-                 (fun weight entry -> weight + CCString.length (Directory_entry.name entry) + 16)
-                 0
-                 entries))
-          v
-    end
-
-    module By_rev = Abbs_cache.Expiring.Make (M)
-  end
-
-  module Fetch_file_cache = struct
-    module M = struct
-      type k = Account.t * Repo.t * Ref.t * string [@@deriving eq]
-      type v = Githubc2_components.Content_file.t option
-      type err = Terrat_github.fetch_file_err
-      type args = unit -> (v, err) result Abb.Future.t
-
-      let fetch f = f ()
-
-      let weight v =
-        CCOption.map_or
-          ~default:1
-          CCFun.(
-            Githubc2_components.Content_file.to_yojson
-            %> Yojson.Safe.to_string
-            %> CCString.length
-            %> kb_of_bytes)
-          v
-    end
-
-    module By_rev = Abbs_cache.Expiring.Make (M)
-  end
-
-  module Fetch_repo_cache = Abbs_cache.Expiring.Make (struct
-    type k = Account.t * (string * string) [@@deriving eq]
-    type v = Remote_repo.t
-    type err = Terrat_github.fetch_repo_err
-    type args = unit -> (v, err) result Abb.Future.t
-
-    let fetch f = f ()
-
-    let weight remote_repo =
-      kb_of_bytes (CCString.length (Yojson.Safe.to_string (Remote_repo.to_yojson remote_repo)))
-  end)
-
-  (* Layered on top of [Fetch_repo_cache] on purpose.  [Abbs_cache.Expiring]
-     deletes [Error] entries, so the 404 for a repository that does not exist
-     is never kept there and the request goes out on every repository config
-     load.  This cache keeps the selected centralized repository of an owner,
-     and [Ok None] when no repository is selected.
-
-     It is a second cache, and not a longer-lived value in the first one,
-     because the two answers want different lifetimes.  A repository that
-     exists stays in [Fetch_repo_cache] as long as any other repository
-     metadata.  The selection must expire quickly, so that a repository somebody
-     creates, or a configuration file somebody adds, becomes visible soon.  When
-     an entry here expires and the repositories do exist, the inner cache
-     answers without a request. *)
-  module Fetch_centralized_repo_cache = Abbs_cache.Expiring.Make (struct
-    type k = Account.t * string [@@deriving eq]
-    type v = Remote_repo.t option
-    type err = Terrat_vcs_api.call_err
-    type args = unit -> (v, err) result Abb.Future.t
-
-    let fetch f = f ()
-
-    let weight v =
-      CCOption.map_or
-        ~default:1
-        CCFun.(Remote_repo.to_yojson %> Yojson.Safe.to_string %> CCString.length %> kb_of_bytes)
-        v
-  end)
-
-  module Find_known_workflow_file_cache = Abbs_cache.Expiring.Make (struct
-    type k = Account.t * Repo.t * Ref.t [@@deriving eq]
-    type v = string option
-    type err = Terrat_github.fetch_file_err
-    type args = unit -> (v, err) result Abb.Future.t
-
-    let fetch f = f ()
-    let weight _ = 1
-  end)
-
-  (* Only [fetch_branch_sha_cached] reads this. *)
-  module Fetch_branch_sha_cache = Abbs_cache.Expiring.Make (struct
-    type k = Account.t * Repo.t * Ref.t [@@deriving eq]
-    type v = Ref.t option
-    type err = Terrat_github.fetch_branch_err
-    type args = unit -> (v, err) result Abb.Future.t
-
-    let fetch f = f ()
-
-    (* A commit SHA is 40 bytes, thus each entry counts as one and [capacity] is
-       a count of branches. *)
-    let weight _ = 1
-  end)
-
-  module Fetch_tree_cache = struct
-    module M = struct
-      module Files = Terrat_api_components.Work_manifest_build_tree_result.Files
-
-      type k = Account.t * Repo.t * Ref.t [@@deriving eq]
-      type v = Files.t
-      type err = Terrat_github.get_tree_err
-      type args = unit -> (v, err) result Abb.Future.t
-
-      let fetch f = f ()
-
-      let weight v =
-        kb_of_bytes
-          (CCList.fold_left
-             (fun weight { Files.Items.changed = _; id; path } ->
-               weight + CCString.length path + CCOption.map_or ~default:0 CCString.length id)
-             0
-             v)
-    end
-
-    module By_rev = Abbs_cache.Expiring.Make (M)
-  end
-
+  (* A GitHub installation access token lives one hour. The client holds one token for 55
+     minutes, so the etags minted with it keep revalidating for that span: a stored validator
+     answers 304 only for the credential that produced it. The last five minutes are the margin
+     for an evaluation that gets the client near the end of its life and keeps it. *)
   module Globals = struct
     let client_cache =
       Client_cache.create
@@ -354,110 +240,19 @@ module Client = struct
           Abbs_cache.Expiring.on_hit = on_hit "create_client";
           on_miss = on_miss "create_client";
           on_evict = on_evict "create_client";
-          duration = Duration.of_min 1;
-          capacity = 500;
-        }
-
-    let fetch_directory_by_rev_cache =
-      Fetch_directory_cache.By_rev.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_directory_by_rev";
-          on_miss = on_miss "fetch_directory_by_rev";
-          on_evict = on_evict "fetch_directory_by_rev";
-          duration = Duration.of_min 1;
-          capacity = cache_capacity_mb_in_kb 100;
-        }
-
-    let fetch_file_by_rev_cache =
-      Fetch_file_cache.By_rev.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_file_by_rev";
-          on_miss = on_miss "fetch_file_by_rev";
-          on_evict = on_evict "fetch_file_by_rev";
-          duration = Duration.of_min 1;
-          capacity = cache_capacity_mb_in_kb 100;
-        }
-
-    let fetch_repo_cache =
-      Fetch_repo_cache.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_repo";
-          on_miss = on_miss "fetch_repo";
-          on_evict = on_evict "fetch_repo";
-          duration = Duration.of_min 1;
-          capacity = cache_capacity_mb_in_kb 20;
-        }
-
-    let fetch_branch_sha_cache =
-      Fetch_branch_sha_cache.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_branch_sha";
-          on_miss = on_miss "fetch_branch_sha";
-          on_evict = on_evict "fetch_branch_sha";
-          duration = Duration.of_sec 10;
+          duration = Duration.of_min 55;
           capacity = 5000;
-        }
-
-    let find_known_workflow_file_cache =
-      Find_known_workflow_file_cache.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "find_known_workflow_file";
-          on_miss = on_miss "find_known_workflow_file";
-          on_evict = on_evict "find_known_workflow_file";
-          duration = Duration.of_min 1;
-          capacity = 10_000;
-        }
-
-    let fetch_centralized_repo_cache =
-      Fetch_centralized_repo_cache.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_centralized_repo";
-          on_miss = on_miss "fetch_centralized_repo";
-          on_evict = on_evict "fetch_centralized_repo";
-          duration = Duration.of_sec 10;
-          capacity = cache_capacity_mb_in_kb 20;
-        }
-
-    let fetch_tree_by_rev_cache =
-      Fetch_tree_cache.By_rev.create
-        {
-          Abbs_cache.Expiring.on_hit = on_hit "fetch_tree_by_rev";
-          on_miss = on_miss "fetch_tree_by_rev";
-          on_evict = on_evict "fetch_tree_by_rev";
-          duration = Duration.of_min 1;
-          capacity = cache_capacity_mb_in_kb 100;
         }
   end
 
   type native = Githubc2_abb.t
 
   type t = {
-    account : Account.t;
     client : Githubc2_abb.t;
     config : Config.t;
-    fetch_branch_sha_cache : Fetch_branch_sha_cache.t;
-    fetch_centralized_repo_cache : Fetch_centralized_repo_cache.t;
-    fetch_directory_by_rev_cache : Fetch_directory_cache.By_rev.t;
-    fetch_file_by_rev_cache : Fetch_file_cache.By_rev.t;
-    fetch_repo_cache : Fetch_repo_cache.t;
-    fetch_tree_by_rev_cache : Fetch_tree_cache.By_rev.t;
-    find_known_workflow_file_cache : Find_known_workflow_file_cache.t;
   }
 
-  let make ~account ~client ~config () =
-    {
-      account;
-      client;
-      config;
-      fetch_branch_sha_cache = Globals.fetch_branch_sha_cache;
-      fetch_centralized_repo_cache = Globals.fetch_centralized_repo_cache;
-      fetch_directory_by_rev_cache = Globals.fetch_directory_by_rev_cache;
-      fetch_file_by_rev_cache = Globals.fetch_file_by_rev_cache;
-      fetch_repo_cache = Globals.fetch_repo_cache;
-      fetch_tree_by_rev_cache = Globals.fetch_tree_by_rev_cache;
-      find_known_workflow_file_cache = Globals.find_known_workflow_file_cache;
-    }
-
+  let make ~client ~config () = { client; config }
   let to_native t = t.client
 end
 
@@ -480,8 +275,7 @@ let vcs_api_rate_limit_err ~request_id operation =
   Logs.err (fun m -> m "%s : %s : RATE_LIMIT" request_id operation);
   Abbs_fc.return_err (`Vcs_api_rate_limit_err operation)
 
-(* The branch does not exist is [Ok None], not an error, so that it is a value a
-   cache can keep. *)
+(* The branch does not exist is [Ok None], not an error. *)
 let fetch_branch_sha' client repo ref_ =
   let open Abb.Future.Infix_monad in
   let module B = Githubc2_components.Branch_with_protection in
@@ -510,13 +304,7 @@ let fetch_branch_sha ~request_id client repo ref_ =
   let open Abb.Future.Infix_monad in
   fetch_branch_sha' client repo ref_ >>= fetch_branch_sha_res ~request_id
 
-let fetch_branch_sha_cached ~request_id client repo ref_ =
-  let open Abb.Future.Infix_monad in
-  Client.Fetch_branch_sha_cache.fetch
-    client.Client.fetch_branch_sha_cache
-    (client.Client.account, repo, ref_)
-    (fun () -> fetch_branch_sha' client repo ref_)
-  >>= fetch_branch_sha_res ~request_id
+let fetch_branch_sha_cached = fetch_branch_sha
 
 let fetch_branch_commits ~request_id client repo ref_ =
   let open Abb.Future.Infix_monad in
@@ -566,12 +354,7 @@ let fetch_directory ~request_id client repo ref_ path =
                     size = primary.D.Primary.size;
                   })))
   in
-  (if CCString.length ref_ = fetch_file_length_of_git_hash && probably_is_git_hash ref_ then
-     Client.Fetch_directory_cache.By_rev.fetch
-       client.Client.fetch_directory_by_rev_cache
-       (client.Client.account, repo, ref_, path)
-       fetch
-   else fetch ())
+  fetch ()
   >>= function
   | Ok _ as r -> Abb.Future.return r
   (* A path that holds a file, a symlink or a submodule holds no entries, which
@@ -599,9 +382,6 @@ let fetch_directory ~request_id client repo ref_ path =
 let fetch_file ~request_id client repo ref_ path =
   let module C = Githubc2_components.Content_file in
   let open Abb.Future.Infix_monad in
-  (* If we think the reference looks like a git hash, we know that the content
-       of the file will never change, so we cache that in an LRU cache.
-       Otherwise, we use an expiring cache. *)
   let fetch () =
     Terrat_github.fetch_file
       ~owner:repo.Repo.owner
@@ -610,12 +390,7 @@ let fetch_file ~request_id client repo ref_ path =
       ~path
       client.Client.client
   in
-  (if CCString.length ref_ = fetch_file_length_of_git_hash && probably_is_git_hash ref_ then
-     Client.Fetch_file_cache.By_rev.fetch
-       client.Client.fetch_file_by_rev_cache
-       (client.Client.account, repo, ref_, path)
-       fetch
-   else fetch ())
+  fetch ()
   >>= function
   | Ok (Some { C.primary = { C.Primary.encoding = "base64"; content; _ }; _ }) ->
       Abbs_fc.return_ok (Some (Base64.decode_exn (CCString.replace ~sub:"\n" ~by:"" content)))
@@ -629,13 +404,7 @@ let fetch_file ~request_id client repo ref_ path =
 
 let fetch_remote_repo ~request_id client repo =
   let open Abb.Future.Infix_monad in
-  let fetch () =
-    Terrat_github.fetch_repo ~owner:repo.Repo.owner ~repo:repo.Repo.name client.Client.client
-  in
-  Client.Fetch_repo_cache.fetch
-    client.Client.fetch_repo_cache
-    (client.Client.account, (Repo.owner repo, Repo.name repo))
-    fetch
+  Terrat_github.fetch_repo ~owner:repo.Repo.owner ~repo:repo.Repo.name client.Client.client
   >>= function
   | Ok _ as r -> Abb.Future.return r
   | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "FETCH_REMOTE_REPO"
@@ -649,7 +418,14 @@ let create_client' config { Account.installation_id } =
   let open Abbs_fc.Infix_result_monad in
   Terrat_github.get_installation_access_token config.Config.github installation_id
   >>| fun access_token ->
-  let github_client = Terrat_github.create config.Config.github (`Token access_token) in
+  (* The etag and 404 entries live in [api_cache], not in the client, so they outlive the client
+     that stored them. A client created without an IO revalidates nothing. *)
+  let io =
+    CCOption.map
+      (fun api_cache -> Githubc2_abb.make_io ~cache:api_cache ~installation_id ())
+      config.Config.api_cache
+  in
+  let github_client = Terrat_github.create config.Config.github ?io (`Token access_token) in
   github_client
 
 let create_client ~request_id config account _db =
@@ -669,7 +445,7 @@ let create_client ~request_id config account _db =
   in
   Client.Client_cache.fetch Client.Globals.client_cache account fetch
   >>= function
-  | Ok github_client -> Abbs_fc.return_ok (Client.make ~account ~client:github_client ~config ())
+  | Ok github_client -> Abbs_fc.return_ok (Client.make ~client:github_client ~config ())
   | Error ((`Vcs_api_rate_limit_err _ | `Vcs_api_timeout_err _) as err) -> Abbs_fc.return_err err
   | Error `Error -> Abbs_fc.return_err `Error
 
@@ -691,12 +467,7 @@ let fetch_tree ~request_id client repo ref_ =
         { Files.Items.changed = None; id = Some id; path })
       entries
   in
-  (if CCString.length ref_ = fetch_file_length_of_git_hash && probably_is_git_hash ref_ then
-     Client.Fetch_tree_cache.By_rev.fetch
-       client.Client.fetch_tree_by_rev_cache
-       (client.Client.account, repo, ref_)
-       fetch
-   else fetch ())
+  fetch ()
   >>= function
   | Ok _ as r -> Abb.Future.return r
   | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "FETCH_TREE"
@@ -705,17 +476,12 @@ let fetch_tree ~request_id client repo ref_ =
       Logs.info (fun m -> m "%s : FETCH_TREE : %a" request_id Terrat_github.pp_get_tree_err err);
       Abbs_fc.return_err `Error
 
-(* Read through [Fetch_repo_cache] so that a repository that exists keeps the
-   lifetime of any other repository metadata. *)
 let fetch_centralized_repo ~request_id client owner =
   let open Abbs_fc.Infix_result_monad in
   let module Cr = Terrat_vcs_api.Centralized_repo in
   let fetch_remote_repo name =
     let open Abb.Future.Infix_monad in
-    Client.Fetch_repo_cache.fetch
-      client.Client.fetch_repo_cache
-      (client.Client.account, (owner, name))
-      (fun () -> Terrat_github.fetch_repo ~owner ~repo:name client.Client.client)
+    Terrat_github.fetch_repo ~owner ~repo:name client.Client.client
     >>= function
     | Ok remote_repo -> Abbs_fc.return_ok (Some remote_repo)
     | Error (`Not_found _) -> Abbs_fc.return_ok None
@@ -726,8 +492,7 @@ let fetch_centralized_repo ~request_id client owner =
             m "%s : FETCH_CENTRALIZED_REPO : %a" request_id Terrat_github.pp_fetch_repo_err err);
         Abbs_fc.return_err `Error
   in
-  (* One recursive read of the tree answers this for a repository of any shape,
-     and it is kept by revision in [Fetch_tree_cache]. *)
+  (* One recursive read of the tree answers this for a repository of any shape. *)
   let holds_config repo ref_ =
     let open Abbs_fc.Infix_result_monad in
     let module Files = Terrat_api_components.Work_manifest_build_tree_result.Files in
@@ -747,10 +512,7 @@ let fetch_centralized_repo ~request_id client owner =
             holds_config repo ref_ >>| fun holds -> if holds then Some remote_repo else None)
   in
   let open Abb.Future.Infix_monad in
-  Client.Fetch_centralized_repo_cache.fetch
-    client.Client.fetch_centralized_repo_cache
-    (client.Client.account, owner)
-    (fun () -> Cr.select lookup)
+  Cr.select lookup
   >>= function
   | Ok _ as r -> Abb.Future.return r
   | Error (#Terrat_vcs_api.call_err as err) -> Abbs_fc.return_err err
@@ -1700,15 +1462,11 @@ let find_workflow_file ~request_id repo client =
 
 let find_known_workflow_file ~request_id client repo ref_ =
   let open Abb.Future.Infix_monad in
-  Client.Find_known_workflow_file_cache.fetch
-    client.Client.find_known_workflow_file_cache
-    (client.Client.account, repo, ref_)
-    (fun () ->
-      Terrat_github.find_known_workflow_file
-        ~owner:(Repo.owner repo)
-        ~repo:(Repo.name repo)
-        ~ref_
-        client.Client.client)
+  Terrat_github.find_known_workflow_file
+    ~owner:(Repo.owner repo)
+    ~repo:(Repo.name repo)
+    ~ref_
+    client.Client.client
   >>= function
   | Ok _ as res -> Abb.Future.return res
   | Error `Rate_limit_err -> vcs_api_rate_limit_err ~request_id "FIND_KNOWN_WORKFLOW_FILE"

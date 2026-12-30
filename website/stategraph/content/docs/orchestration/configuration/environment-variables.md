@@ -19,57 +19,63 @@ The runner sets the same built-in variables on GitHub Actions and GitLab CI.
 | `TERRATEAM_DIR` | The working directory, relative to the root of the repository. |
 | `TERRATEAM_WORKSPACE` | The Terraform workspace of the run. |
 | `TERRATEAM_ROOT` | The absolute path to the root of the checked-out repository. |
+| `TERRATEAM_STACK` | The stack of the workspace. `default` when no stack is configured. |
+| `TERRATEAM_RUN_KIND` | The kind of the run, for example `pr` or `drift`. |
+| `TERRATEAM_RUN_KIND_DATA` | A JSON object with details of the run kind, for example the pull request ID. |
+| `TERRATEAM_BASE_REF` | The base ref of the run. |
+
+`TERRATEAM_ROOT`, `TERRATEAM_RUN_KIND`, `TERRATEAM_RUN_KIND_DATA`, and `TERRATEAM_BASE_REF` are also set in hooks. The runner exports each comment [parameter](/docs/reference/orchestration/configuration/parameters) under its own name.
 
 ### Post-hook environment variables
 
 | Name | Description |
 |------|-------------|
-| `TERRATEAM_RESULTS_FILE` | The path to a JSON file with the results of each dirspace that ran. |
+| `TERRATEAM_RESULTS_FILE` | The path to a JSON file with the result of each step that ran before the post hooks. |
 
 An example results file:
 
 ```json
 {
-    "dirspaces": [
+    "steps": [
         {
-            "path": "database",
-            "workspace": "default",
+            "step": "tf/init",
+            "scope": {
+                "type": "dirspace",
+                "dir": "database",
+                "workspace": "default"
+            },
             "success": true,
-            "outputs": [
-                {
-                    "workflow_step": {
-                        "type": "run",
-                        "cmd": [
-                            "tofu",
-                            "init"
-                        ],
-                        "exit_code": 0
-                    },
-                    "success": true,
-                    "outputs": {
-                        "output_key": "init",
-                        "text": "Initializing the backend...\n\nInitializing provider plugins...\n- Finding latest version of hashicorp/null...\n- Installing hashicorp/null v3.2.2...\n\nOpenTofu has been successfully initialized!\n"
-                    }
-                },
-                {
-                    "workflow_step": {
-                        "type": "plan"
-                    },
-                    "success": true,
-                    "outputs": {
-                        "plan": "\nOpenTofu will perform the following actions:\n\n  # null_resource.foo will be created\n  + resource \"null_resource\" \"foo\" {\n      + id = (known after apply)\n    }\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n",
-                        "plan_text": "\nOpenTofu will perform the following actions:\n\n  # null_resource.foo will be created\n  + resource \"null_resource\" \"foo\" {\n      + id = (known after apply)\n    }\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n",
-                        "has_changes": true
-                    }
-                }
-            ]
+            "ignore_errors": false,
+            "payload": {
+                "text": "Initializing the backend...\n\nOpenTofu has been successfully initialized!\n",
+                "visible_on": "failure"
+            },
+            "gates": []
+        },
+        {
+            "step": "tf/plan",
+            "scope": {
+                "type": "dirspace",
+                "dir": "database",
+                "workspace": "default"
+            },
+            "success": true,
+            "ignore_errors": false,
+            "payload": {
+                "plan": "  # null_resource.foo will be created\n+ resource \"null_resource\" \"foo\" {\n    + id = (known after apply)\n  }\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n",
+                "text": "\nOpenTofu will perform the following actions:\n\n  # null_resource.foo will be created\n  + resource \"null_resource\" \"foo\" {\n      + id = (known after apply)\n    }\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n",
+                "has_changes": true,
+                "resource_summary": {"created": 1, "updated": 0, "deleted": 0, "replaced": 0, "imported": 0},
+                "visible_on": "always"
+            },
+            "gates": []
         }
     ],
-    "overall": {
-        "success": true
-    }
+    "success": true
 }
 ```
+
+`scope.type` is `dirspace` for a workflow step. A pre-hook has the scope `{"type": "run", "flow": "hooks", "subflow": "pre"}`. The top-level `success` is the result of the run.
 
 ### CI platform environment variables
 

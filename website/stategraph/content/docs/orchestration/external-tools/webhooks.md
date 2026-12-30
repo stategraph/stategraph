@@ -62,10 +62,13 @@ The environment variables that you can use in payloads depend on where the `run`
 - In `workflows` steps (per directory and workspace):
     - `TERRATEAM_DIR`: directory being processed
     - `TERRATEAM_WORKSPACE`: workspace in use
+    - `TERRATEAM_STACK`: stack of the workspace
     - `TERRATEAM_PLAN_FILE`: path to the plan file
     - `TERRATEAM_ROOT`: root path of the repository
+    - `TERRATEAM_RUN_KIND`: kind of the run, for example `pr` or `drift`
 - In `hooks` (once per operation):
     - `TERRATEAM_ROOT`: root path of the repository
+    - `TERRATEAM_RUN_KIND`: kind of the run, for example `pr` or `drift`
     - `TERRATEAM_RESULTS_FILE` (post hooks only): path to a JSON file with the results of every directory and workspace
 
 A `run` step fails with a missing environment variable error when its `cmd` uses a variable that is not set. So do not use the per-directory variables in `hooks`. For the full list and the shape of the results file, see [Environment variables](/docs/orchestration/configuration/environment-variables).

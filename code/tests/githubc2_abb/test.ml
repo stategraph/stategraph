@@ -1,6 +1,14 @@
 module Abb = Abb_scheduler_luv
 module Oth_abb = Oth_abb.Make (Abb)
 
+let response = Canned_http_server.response
+
+let with_server ?requests responses f =
+  Canned_http_server.with_server
+    ~on_request_head:(fun head -> CCOption.iter (fun log -> log := head :: !log) requests)
+    responses
+    f
+
 let tag = [ "githubc2_wrapper" ]
 
 (* A client that dispatches to nothing reachable: port 1 on the loopback interface refuses
@@ -12,11 +20,33 @@ let test_create_carries_the_token =
       let client = Githubc2_abb.create (`Token "abc") in
       Oth_abb.Assert.Eq.string
         ~expected:"token abc"
-        ~actual:(Openapic_abb.Tests.authorization client);
+        ~actual:(Githubc2_abb.Tests.authorization client);
       let client = Githubc2_abb.create (`Bearer "def") in
       Oth_abb.Assert.Eq.string
         ~expected:"Bearer def"
-        ~actual:(Openapic_abb.Tests.authorization client);
+        ~actual:(Githubc2_abb.Tests.authorization client);
+      Abb.Future.return ())
+
+(* A construction-only proof: the [?io] value reaches [Openapic_abb.create] unchanged. A cached IO
+   is minted per installation, so a caller passes the IO that [make_io] bound to the installation
+   it names. No call is made; the authorization check proves the client was built. *)
+let test_create_accepts_a_supplied_io =
+  Oth_abb.test ~tags:tag ~name:"create threads a supplied io into the wrapped client" (fun () ->
+      let io =
+        Githubc2_abb.make_io
+          ~cache:
+            (Githubc2_abb.Api_cache.create
+               ~capacity_mb:1
+               ~capacity_404_kb:1024
+               ~ttl_404_seconds:60
+               ())
+          ~installation_id:1
+          ()
+      in
+      let client = Githubc2_abb.create ~io (`Token "abc") in
+      Oth_abb.Assert.Eq.string
+        ~expected:"token abc"
+        ~actual:(Githubc2_abb.Tests.authorization client);
       Abb.Future.return ())
 
 (* The two error types are the same type, so a handler written for one accepts the other.
@@ -35,6 +65,64 @@ let request =
     ~url:"/"
     ~responses:[ ("200", fun _body -> Ok `OK) ]
     `Get
+
+(* A request whose 404 is a declared response, so a stored 404 arrives as [Ok] and its status and
+   headers can be asserted directly. The path is a contents probe, which is one of the endpoints
+   whose 404 the cache stores. *)
+let not_found_request =
+  Openapi.Request.make
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:[]
+    ~url:"/repos/1/repo/contents/a"
+    ~responses:[ ("404", fun _body -> Ok `Not_found) ]
+    `Get
+
+let other_uri_not_found_request =
+  Openapi.Request.make
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:[]
+    ~url:"/repos/1/repo/contents/b"
+    ~responses:[ ("404", fun _body -> Ok `Not_found) ]
+    `Get
+
+(* A pull request probe: a 404 from it is not an expected verdict, so the cache stores nothing. *)
+let unprobed_not_found_request =
+  Openapi.Request.make
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:[]
+    ~url:"/repos/1/repo/pulls/3"
+    ~responses:[ ("404", fun _body -> Ok `Not_found) ]
+    `Get
+
+let query_request ref_ =
+  Openapi.Request.make
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:
+      (let open Openapi.Request.Var in
+       [ ("ref", Var (ref_, String)) ])
+    ~url:"/repos/1/repo/contents/a"
+    ~responses:[ ("200", fun _body -> Ok `OK) ]
+    `Get
+
+let post_not_found_request =
+  Openapi.Request.make
+    ~body:(`Int 1)
+    ~headers:[]
+    ~url_params:[]
+    ~query_params:[]
+    ~url:"/repos/1/repo/contents/a"
+    ~responses:[ ("404", fun _body -> Ok `Not_found) ]
+    `Post
+
+let status ret = ret |> Oth_abb.Assert.ok |> Openapi.Response.status
+let header name headers = CCList.Assoc.get ~eq:CCString.equal_caseless name headers
+
+let cache_404 () =
+  Githubc2_abb.Api_cache.create ~capacity_mb:1 ~capacity_404_kb:1024 ~ttl_404_seconds:60 ()
 
 let test_call_dispatches_through_the_wrapped_client =
   Oth_abb.test ~tags:tag ~name:"a call to an unreachable host fails as an IO error" (fun () ->
@@ -146,7 +234,7 @@ let test_cold_start_waits_nothing =
       let open Abb.Future.Infix_monad in
       let instance = Githubc2_abb.Rate_limit.make ~max_wait () in
       match instance with
-      | Openapic_abb.Rate_limit ((module R), t) ->
+      | Openapic_abb.Rate_limit_state.Rate_limit ((module R), t) ->
           R.decide t
           >>= fun d ->
           Oth_abb.Assert.true_
@@ -163,7 +251,7 @@ let test_ceiling_refuses_with_rate_limit_exceeded =
       let open Abb.Future.Infix_monad in
       let instance = Githubc2_abb.Rate_limit.make ~max_wait () in
       match instance with
-      | Openapic_abb.Rate_limit ((module R), t) ->
+      | Openapic_abb.Rate_limit_state.Rate_limit ((module R), t) ->
           R.update t ~status:429 ~headers:[ ("retry-after", "3600") ];
           R.decide t
           >>= fun d ->
@@ -194,91 +282,256 @@ let test_fractional_retry_after_is_accepted =
       assert_wait ~expected:1.5 (pause ~max_wait [ ("retry-after", "1.5") ]);
       Abb.Future.return ())
 
-(* The loopback harness below is copied from code/tests/openapic_abb/test.ml, not
-   extracted: one deliberate copy keeps the two suites independent while a shared
-   helper would tie them to one library. Keep the two copies the same shape. *)
+(* The cache is process-wide and the key is the installation, the method and the URL, so a second
+   call for the same URL sends the stored etag as [if-none-match]. *)
+let test_configured_io_sends_the_conditional_request =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a configured io revalidates a stored response with if-none-match"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response [ ("etag", "e1") ]; response [ ("etag", "e2") ] ]
+        (fun base_url ->
+          let cache = cache_404 () in
+          let io = Githubc2_abb.make_io ~cache ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client request
+          >>= fun first ->
+          ignore (Oth_abb.Assert.ok first);
+          Githubc2_abb.call client request
+          >>= fun second ->
+          ignore (Oth_abb.Assert.ok second);
+          let sent = CCList.rev !requests in
+          Oth_abb.Assert.List.length ~expected:2 sent;
+          Oth_abb.Assert.String.doesnt_contain ~haystack:(CCList.nth sent 0) ~needle:"if-none-match";
+          Oth_abb.Assert.String.contains ~haystack:(CCList.nth sent 1) ~needle:"if-none-match: e1";
+          Abb.Future.return ()))
 
-(* A minimal HTTP/1.1 responder on the loopback interface. It hands out the canned
-   responses in order, one per connection, and keeps serving until the test is
-   done so that a test bug cannot hang the suite. *)
-let response ?(status_line = "200 OK") headers =
-  let body = "{}" in
-  let headers =
-    headers
-    @ [ ("content-type", "application/json"); ("content-length", "2"); ("connection", "close") ]
-  in
-  let header_block =
-    headers |> CCList.map (fun (k, v) -> Printf.sprintf "%s: %s\r\n" k v) |> CCString.concat ""
-  in
-  Printf.sprintf "HTTP/1.1 %s\r\n%s\r\n%s" status_line header_block body
+(* The composed stack answers a second identical [`Get] 404 from the 404 cache: one upstream
+   request, and the replay carries the stored headers. *)
+let test_configured_io_replays_a_stored_404 =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a configured io replays a stored 404 without a second dispatch"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" [ ("x-stored", "v1") ] ]
+        (fun base_url ->
+          let io = Githubc2_abb.make_io ~cache:(cache_404 ()) ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client not_found_request
+          >>= fun second ->
+          let second = Oth_abb.Assert.ok second in
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(Openapi.Response.status second);
+          Oth_abb.Assert.Eq.string_option
+            ~expected:(Some "v1")
+            ~actual:(header "x-stored" (Openapi.Response.headers second));
+          Oth_abb.Assert.List.length ~expected:1 (CCList.rev !requests);
+          Abb.Future.return ()))
 
-let recv_request fd =
-  let buf = Buffer.create 1024 in
-  let chunk = Bytes.create 4096 in
-  let complete () = CCString.mem ~sub:"\r\n\r\n" (Buffer.contents buf) in
-  let rec loop () =
-    match Unix.recv fd chunk 0 (Bytes.length chunk) [] with
-    | n when n > 0 ->
-        Buffer.add_subbytes buf chunk 0 n;
-        if not (complete ()) then loop ()
-    | _ -> ()
-  in
-  loop ()
+(* One cache, two installations: a 404 stored for one installation must not answer the other's
+   identical request. *)
+let test_404_cache_does_not_span_installations =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a stored 404 does not answer another installation's identical get"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" []; response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let cache = cache_404 () in
+          let client installation_id =
+            Githubc2_abb.create
+              ~io:(Githubc2_abb.make_io ~cache ~installation_id ())
+              ~base_url
+              ~call_timeout:2.0
+              (`Token "abc")
+          in
+          Githubc2_abb.call (client 1) not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call (client 2) not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:2 (CCList.rev !requests);
+          Abb.Future.return ()))
 
-let send_all fd s =
-  let b = Bytes.of_string s in
-  let rec loop off =
-    if off >= Bytes.length b then ()
-    else
-      match Unix.send fd b off (Bytes.length b - off) [] with
-      | n when n > 0 -> loop (off + n)
-      | _ -> ()
-  in
-  loop 0
+(* A stored [`Get] 404 answers only a [`Get]: the same URI through [`Post] dispatches. *)
+let test_post_does_not_replay_a_stored_get_404 =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a post to a stored get's 404 uri dispatches instead of replaying"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" []; response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let io = Githubc2_abb.make_io ~cache:(cache_404 ()) ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client post_not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:2 (CCList.rev !requests);
+          Abb.Future.return ()))
 
-let with_server responses f =
-  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Unix.setsockopt sock Unix.SO_REUSEADDR true;
-  Unix.bind sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
-  Unix.listen sock 16;
-  Unix.set_nonblock sock;
-  let port =
-    match Unix.getsockname sock with
-    | Unix.ADDR_INET (_, port) -> port
-    | Unix.ADDR_UNIX _ -> Oth_abb.Assert.false_ "expected an inet socket"
-  in
-  let count = ref 0 in
-  let stopped = ref false in
-  let thread =
-    Thread.create
-      (fun () ->
-        while not !stopped do
-          match Unix.accept sock with
-          | fd, _ -> (
-              try
-                Unix.clear_nonblock fd;
-                recv_request fd;
-                let served = !count in
-                incr count;
-                send_all fd (CCList.nth_opt responses served |> CCOption.get_or ~default:"");
-                (try Unix.shutdown fd Unix.SHUTDOWN_ALL with _ -> ());
-                Unix.close fd
-              with _ -> Unix.close fd)
-          | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> Thread.delay 0.005
-          | exception _ -> ()
-        done)
-      ()
-  in
-  let open Abb.Future.Infix_monad in
-  (* The server outlives the whole future chain: the calls dispatch only once the
-     scheduler runs it. *)
-  f (Uri.of_string (Printf.sprintf "http://127.0.0.1:%d/" port))
-  >>= fun result ->
-  stopped := true;
-  (try Unix.shutdown sock Unix.SHUTDOWN_ALL with _ -> ());
-  Unix.close sock;
-  Thread.join thread;
-  Abb.Future.return result
+(* A stored 404 answers only its own URI: the same installation's get of another URI dispatches. *)
+let test_404_cache_does_not_span_uris =
+  Oth_abb.test ~tags:tag ~name:"a stored 404 does not answer a get of another uri" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" []; response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let io = Githubc2_abb.make_io ~cache:(cache_404 ()) ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client other_uri_not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:2 (CCList.rev !requests);
+          Abb.Future.return ()))
+
+(* A client created without an [io] holds no cache: identical 404 gets both dispatch. *)
+let test_uncached_client_dispatches_both_404s =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"a client without an io dispatches both identical 404 gets"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" []; response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let client = Githubc2_abb.create ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:2 (CCList.rev !requests);
+          Abb.Future.return ()))
+
+(* The query string is part of the key: two queries of one path are two entries, and a repeat of
+   one of them revalidates against its own stored validator. *)
+let test_query_string_is_part_of_the_key =
+  Oth_abb.test ~tags:tag ~name:"two queries of one path are two cache entries" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response [ ("etag", "e1") ]; response [ ("etag", "e2") ]; response [ ("etag", "e3") ] ]
+        (fun base_url ->
+          let io = Githubc2_abb.make_io ~cache:(cache_404 ()) ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client (query_request "alpha")
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:200 ~actual:(status first);
+          Githubc2_abb.call client (query_request "beta")
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:200 ~actual:(status second);
+          Githubc2_abb.call client (query_request "alpha")
+          >>= fun third ->
+          Oth_abb.Assert.Eq.int ~expected:200 ~actual:(status third);
+          let sent = CCList.rev !requests in
+          Oth_abb.Assert.List.length ~expected:3 sent;
+          Oth_abb.Assert.String.doesnt_contain ~haystack:(CCList.nth sent 0) ~needle:"if-none-match";
+          Oth_abb.Assert.String.doesnt_contain ~haystack:(CCList.nth sent 1) ~needle:"if-none-match";
+          Oth_abb.Assert.String.contains ~haystack:(CCList.nth sent 2) ~needle:"if-none-match: e1";
+          Abb.Future.return ()))
+
+(* A 404 outside the probe endpoints is returned and not stored, so the retry loop of a pull
+   request reaches GitHub again. *)
+let test_unprobed_404_is_not_cached =
+  Oth_abb.test ~tags:tag ~name:"a 404 from a pull request probe is not stored" (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" []; response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let io = Githubc2_abb.make_io ~cache:(cache_404 ()) ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client unprobed_not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client unprobed_not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:2 (CCList.rev !requests);
+          Abb.Future.return ()))
+
+let pp_event fmt (layer, kind) =
+  Format.fprintf
+    fmt
+    "%s/%s"
+    (match layer with
+    | `Etag -> "etag"
+    | `Io_404 -> "io_404")
+    (match kind with
+    | `Hit -> "hit"
+    | `Miss -> "miss"
+    | `Evict -> "evict")
+
+(* The bundle reports one event per layer a get reaches: the 404 layer misses and passes the
+   request to the etag layer, which misses too, and the replay of the stored 404 is a hit of the
+   404 layer alone. *)
+let test_api_cache_reports_events =
+  Oth_abb.test
+    ~tags:tag
+    ~name:"the cache bundle reports a miss then a hit for a stored 404"
+    (fun () ->
+      let open Abb.Future.Infix_monad in
+      let requests = ref [] in
+      let events = ref [] in
+      with_server
+        ~requests
+        [ response ~status_line:"404 Not Found" [] ]
+        (fun base_url ->
+          let cache =
+            Githubc2_abb.Api_cache.create
+              ~on_event:(fun event -> events := event :: !events)
+              ~capacity_mb:1
+              ~capacity_404_kb:1024
+              ~ttl_404_seconds:60
+              ()
+          in
+          let io = Githubc2_abb.make_io ~cache ~installation_id:7 () in
+          let client = Githubc2_abb.create ~io ~base_url ~call_timeout:2.0 (`Token "abc") in
+          Githubc2_abb.call client not_found_request
+          >>= fun first ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status first);
+          Githubc2_abb.call client not_found_request
+          >>= fun second ->
+          Oth_abb.Assert.Eq.int ~expected:404 ~actual:(status second);
+          Oth_abb.Assert.List.length ~expected:1 (CCList.rev !requests);
+          Oth_abb.Assert.Eq.list
+            ~eq:( = )
+            ~pp:pp_event
+            ~expected:[ (`Io_404, `Miss); (`Etag, `Miss); (`Io_404, `Hit) ]
+            ~actual:(CCList.rev !events);
+          Abb.Future.return ()))
 
 (* The events a client records, most recent first. *)
 module Events = struct
@@ -459,6 +712,16 @@ let () =
       Oth_abb.serial
         [
           test_create_carries_the_token;
+          test_create_accepts_a_supplied_io;
+          test_configured_io_sends_the_conditional_request;
+          test_configured_io_replays_a_stored_404;
+          test_404_cache_does_not_span_installations;
+          test_post_does_not_replay_a_stored_get_404;
+          test_404_cache_does_not_span_uris;
+          test_uncached_client_dispatches_both_404s;
+          test_query_string_is_part_of_the_key;
+          test_unprobed_404_is_not_cached;
+          test_api_cache_reports_events;
           test_call_err_is_the_same_type;
           test_call_dispatches_through_the_wrapped_client;
           test_pacing_arguments_reach_the_instance;

@@ -48,7 +48,7 @@ Use [centralized configuration](/docs/orchestration/governance/centralized-confi
 
 ### Use OIDC
 
-Avoid long-lived static keys. The `oidc` step issues credentials that expire after the run:
+Avoid long-lived static keys. On GitHub, the `oidc` step gets short-lived credentials for the run:
 
 ```yaml
 workflows:

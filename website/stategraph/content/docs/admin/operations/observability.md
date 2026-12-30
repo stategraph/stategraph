@@ -19,10 +19,12 @@ Stategraph writes all logs to the container output:
 
 ```bash
 docker compose logs -f server
-kubectl logs -n stategraph -l app.kubernetes.io/name=stategraph -f
+kubectl logs -n stategraph -l app.kubernetes.io/component=server -f
 aws logs tail $(terraform output -raw cloudwatch_log_group_name) --follow
 gcloud run services logs read stategraph --region="$REGION" --limit=100
 ```
+
+The Amazon ECS command reads an output of your root module: see [Write the Terraform configuration](/docs/admin/self-hosting/ecs#2-write-the-terraform-configuration).
 
 The server logs at debug level. A failed start logs the reason:
 
@@ -31,6 +33,8 @@ The server logs at debug level. A failed start logs the reason:
 - a missing GitLab variable
 
 If the sign-in provider cannot be set up, the server logs the reason, tries again every second, and accepts no requests until the setup succeeds.
+
+To get one JSON object per line, set `STATEGRAPH_LOG_FORMAT=json`. The web server writes its own lines as text: `RATE_LIMITED` for a request over a [rate limit](/docs/admin/operations/environment-variables#rate-limits), and `SCANNER_PATH` for a path that only scanners request. Both have the client address.
 
 ### Access log
 

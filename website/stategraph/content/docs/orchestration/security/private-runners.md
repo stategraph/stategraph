@@ -27,7 +27,7 @@ Use GitHub's official [runner image](https://github.com/actions/runner/pkgs/cont
 
 ```yaml
 jobs:
-  terrateam:
+  stategraph:
     permissions:
       id-token: write
       contents: read
@@ -47,7 +47,7 @@ jobs:
 
 ```yaml
 jobs:
-  terrateam:
+  stategraph:
     permissions:
       id-token: write
       contents: read

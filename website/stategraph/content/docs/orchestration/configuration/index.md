@@ -44,7 +44,7 @@ The empty tag query matches all directories and workspaces. Anyone can plan. Onl
 
 On GitLab:
 
-- A `team:` entry names a GitLab group by its full path, and matches the direct members of the group.
+- A `team:` entry matches the direct members of a GitLab group. Write a top-level group by its path, and a subgroup by its numeric group ID.
 - A `role:` entry matches the access level of the user in the GitLab project.
 
 !!! note "Pro"
@@ -199,6 +199,7 @@ Each key has its own page in the [configuration reference](/docs/reference/orche
 - [lock_policy](/docs/reference/orchestration/configuration/lock-policy): when a directory acquires a lock.
 - [notifications](/docs/reference/orchestration/configuration/notifications): which comments and checks Orchestration posts.
 - [parallel_runs](/docs/reference/orchestration/configuration/parallel-runs): how many directories run at once.
+- [parameters](/docs/reference/orchestration/configuration/parameters): the parameters that a comment can set on a run, and aliases for commands.
 - [stacks](/docs/reference/orchestration/configuration/stacks): group workspaces with dependencies and shared variables.
 - [storage](/docs/reference/orchestration/configuration/storage): where plan files are stored.
 - [tag_queries](/docs/reference/orchestration/configuration/tag-queries): the query language that selects directories and workspaces.
@@ -206,7 +207,7 @@ Each key has its own page in the [configuration reference](/docs/reference/orche
 - [tree_builder](/docs/reference/orchestration/configuration/tree-builder): a script that defines which files exist and which have changed.
 - [version](/docs/reference/orchestration/configuration/version): the configuration file format version.
 - [when_modified](/docs/reference/orchestration/configuration/when-modified): file patterns and autoplan (which changes trigger a plan), and autoapply (apply after merge).
-- [work_manifests](/docs/reference/orchestration/configuration/work-manifests): how long a dispatched run has to call home before Orchestration aborts it as stale.
+- [work_manifests](/docs/reference/orchestration/configuration/work-manifests): how many runs of one job run at the same time, and how long a run may take to start and to finish.
 - [workflows](/docs/reference/orchestration/configuration/workflows): custom plan and apply steps.
 
 ## Basic example

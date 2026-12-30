@@ -3110,18 +3110,18 @@ export interface components {
             system: string;
             /** @description The prefix of the version tags of the module, such as vpc/ for the tags vpc/v1.2.0; the empty string for tags such as v1.2.0. */
             tag_prefix: string;
-            /** @description The VCS provider of the repository: github. */
+            /** @description The VCS provider of the repository: github or gitlab. */
             vcs_provider: string;
         };
-        /** @description Add a module to the module registry: a repository of a GitHub installation of the tenant, in a namespace of the tenant. */
+        /** @description Add a module to the module registry: a repository of a GitHub installation, or a project of a GitLab group, of the tenant, in a namespace of the tenant. */
         "registry-module-create-request": {
-            /** @description https or ssh. Defaults to https. */
+            /** @description https or ssh. Defaults to https for GitHub and to ssh for GitLab. */
             git_scheme?: string;
             /** @description The name of the module: letters, digits, dashes and underscores, at most 64 characters, starting and ending with a letter or a digit. It is stored in lower case. */
             name: string;
             /** @description A namespace that the tenant holds. */
             namespace: string;
-            /** @description The repository, as owner/name, of a GitHub installation of the tenant. */
+            /** @description For GitHub, the repository, as owner/name, of a GitHub installation of the tenant. For GitLab, the full path of a project in a GitLab group of the tenant, as group/project or group/subgroup/project. */
             repository: string;
             /** @description The folder of the module in the repository. Defaults to the root of the repository. */
             subdir?: string;
@@ -3129,6 +3129,11 @@ export interface components {
             system: string;
             /** @description The prefix of the version tags of the module. Defaults to none. */
             tag_prefix?: string;
+            /**
+             * @description github or gitlab. Defaults to github.
+             * @enum {string}
+             */
+            vcs_provider?: "github" | "gitlab";
         };
         /** @description The modules of the module registry of the tenant. */
         "registry-module-list-response": {
@@ -3157,6 +3162,11 @@ export interface components {
             tag_moved_at?: string;
             /** @description The version of the release. */
             version: string;
+            /**
+             * Format: date-time
+             * @description When a sync found the commit of the release in no branch and no tag, after its tag was deleted or moved. Absent for a release that is not yanked. A yanked release is left out of the versions list, and its download still answers.
+             */
+            yanked_at?: string;
         };
         /** @description The releases of one module. */
         "registry-module-release-list-response": {
@@ -9226,6 +9236,15 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error-response"];
+                };
+            };
+            /** @description No GitLab group of the tenant that could be read holds the project, and GitLab did not answer for at least one group (REGISTRY_GITLAB_UNAVAILABLE). */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

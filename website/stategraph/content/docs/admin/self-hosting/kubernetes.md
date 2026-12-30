@@ -69,27 +69,32 @@ Open `https://stategraph.example.com`, create the first admin account on the set
 | `stategraph.image.tag` | Image version, from the [releases page](https://github.com/stategraph/releases/releases) | the chart's `appVersion` |
 | `stategraph.replicaCount` | Number of server pods | `1` |
 | `stategraph.ui.base` | Public URL (`STATEGRAPH_UI_BASE`) | `http://localhost:8080` |
-| `stategraph.ui.oauthRedirectBase` | OAuth callback base (`STATEGRAPH_OAUTH_REDIRECT_BASE`) | unset |
+| `stategraph.ui.oauthRedirectBase` | OAuth callback base (`STATEGRAPH_OAUTH_REDIRECT_BASE`) | `stategraph.ui.base` |
 | `stategraph.orchestration.enabled` | Stategraph Orchestration | `true` |
 | `postgresql.enabled` | Run the bundled PostgreSQL | `true` |
 | `postgresql.auth.existingSecret` | Secret with the database password | `""` |
 | `postgresql.persistence.size` | Database volume | `10Gi` |
 | `ingress.enabled` | Create an ingress | `false` |
 
-Server settings are [environment variables](/docs/admin/operations/environment-variables) in the `env` list of the `stategraph` container. `helm show values` shows where your chart version puts that list:
+Server settings are [environment variables](/docs/admin/operations/environment-variables). Many have a value of their own in the chart, which `helm show values` lists. Set the others in `stategraph.extraEnv`:
 
 ```yaml
 # values.yaml
-env:
-  - name: STATEGRAPH_OAUTH_EMAIL_DOMAIN
-    value: "example.com"
+stategraph:
+  oauth:
+    emailDomain: "example.com"
+  extraEnv:
+    - name: STATEGRAPH_ACCESS_LOG
+      value: "/dev/stdout"
 ```
 
 Then roll out the change:
 
 ```bash
-helm upgrade stategraph stategraph/stategraph -n stategraph -f values.yaml
+helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-values -f values.yaml
 ```
+
+`--reset-then-reuse-values` needs Helm 3.14 or later. Without it, Helm drops the values that you set with `--set` at install.
 
 ## Using external PostgreSQL
 
@@ -118,7 +123,7 @@ Create the `stategraph` database before the first start. For the rights of the d
 
 ## Authentication
 
-Local email and password sign-in is on by default. For Google or OIDC, set the OAuth values at install:
+Local email and password sign-in is on by default. For Google, GitHub, or OIDC, set the OAuth values at install. `stategraph.oauth.type` is `google`, `github`, or `oidc`. GitHub also needs `stategraph.oauth.github.org`, and OIDC needs `stategraph.oauth.oidc.issuerUrl`:
 
 ```bash
 helm install stategraph stategraph/stategraph \
@@ -132,7 +137,7 @@ helm install stategraph stategraph/stategraph \
   --set stategraph.oauth.clientSecret="your-client-secret"
 ```
 
-In your provider, register `https://stategraph.example.com/oauth2/google/callback` or `/oauth2/oidc/callback` as the redirect URI. To limit sign-in to your domain, set `STATEGRAPH_OAUTH_EMAIL_DOMAIN`. The chart generates the cookie secret that signs the sign-in, and gives each pod the same value. With `stategraph.oauth.existingSecret`, name its key in `stategraph.oauth.existingSecretKeys.cookieSecret`. See [Access control](/docs/admin/access-control).
+In your provider, register `https://stategraph.example.com/oauth2/google/callback`, `/oauth2/github/callback`, or `/oauth2/oidc/callback` as the redirect URI. To limit sign-in to your domain, set `stategraph.oauth.emailDomain`. With its default, `*`, every identity that Google or your OIDC provider authenticates can sign in. GitHub sign-in is always limited to the members of `stategraph.oauth.github.org`. The chart generates the cookie secret that signs the sign-in, and gives each pod the same value. With `stategraph.oauth.existingSecret`, name its key in `stategraph.oauth.existingSecretKeys.cookieSecret`. See [Access control](/docs/admin/access-control).
 
 ## Health checks
 
@@ -140,39 +145,42 @@ The chart sets `livenessProbe` to `/health/live`, which answers `200` when the w
 
 ```yaml
 # values.yaml
-livenessProbe:
-  httpGet:
-    path: /health/live
-    port: 8080
-  initialDelaySeconds: 5
-  periodSeconds: 10
-  failureThreshold: 3
-
-readinessProbe:
-  httpGet:
-    path: /health/ready
-    port: 8080
-  initialDelaySeconds: 10
-  periodSeconds: 10
-  failureThreshold: 10
+stategraph:
+  startupProbe:
+    httpGet:
+      path: /health/ready
+      port: http
+    periodSeconds: 5
+    failureThreshold: 120
+  livenessProbe:
+    httpGet:
+      path: /health/live
+      port: http
+    periodSeconds: 10
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /health/ready
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 12
 ```
 
-Migrations run before the server starts, so for a large database, allow the readiness probe enough failures. See [Health checks](/docs/admin/operations/health-checks).
+Migrations run before the server starts. By default, the startup probe gives them 5 minutes, and then Kubernetes restarts the pod. For a large database, raise `stategraph.startupProbe.failureThreshold`. See [Health checks](/docs/admin/operations/health-checks).
 
 ## Enable cost estimation
 
-Enterprise only. Set `STATEGRAPH_COST_ENABLED=true` in the container `env`, so that each new or rescheduled pod starts with cost estimation on:
+Enterprise only. Turn it on in the values:
 
 ```yaml
 # values.yaml
-env:
-  - name: STATEGRAPH_COST_ENABLED
-    value: "true"
+stategraph:
+  cost:
+    enabled: true
 ```
 
-At the first start, Stategraph loads the price book into the `cloud_pricing` database in the background. Give that database durable storage: the bundled PostgreSQL volume, or your managed server.
-
-Cost estimation connects with `PRICING_DB_*`, not `DB_*`. Its default host is `db`, the Docker Compose service name, so add `PRICING_DB_HOST` and `PRICING_DB_PASSWORD` for your database to the same `env` list. See [Enable cost estimation](/docs/admin/self-hosting/cost).
+The chart connects cost estimation to the same PostgreSQL server as Stategraph. At the first start, Stategraph loads the price book into the `cloud_pricing` database in the background. Give that database durable storage: the bundled PostgreSQL volume, or your managed server. For a server that requires TLS, set `stategraph.cost.sslMode` to `require`. See [Enable cost estimation](/docs/admin/self-hosting/cost).
 
 ## Connect GitHub or GitLab
 
@@ -190,10 +198,12 @@ kubectl create secret generic stategraph-github -n stategraph \
 ```
 
 ```bash
-helm upgrade stategraph stategraph/stategraph -n stategraph --reuse-values \
+helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-values \
   --set stategraph.orchestration.github.existingSecret=stategraph-github \
   --set stategraph.orchestration.github.appUrl="$GITHUB_APP_URL"
 ```
+
+`--reset-then-reuse-values` needs Helm 3.14 or later.
 
 Then set the webhook URL of the App to `https://stategraph.example.com/api/github/v1/events`.
 
@@ -201,7 +211,7 @@ For GitLab, the secret carries `gitlab-app-id`, `gitlab-app-secret`, and `gitlab
 
 ## Enable security scanning
 
-Enterprise only. Add `STATEGRAPH_SECURITY` with the value `1` to the container `env`. See [Enable security scanning](/docs/admin/self-hosting/security-scanning).
+Enterprise only. Set `stategraph.security.enabled=true`. See [Enable security scanning](/docs/admin/self-hosting/security-scanning).
 
 ## Upgrading
 
@@ -210,7 +220,7 @@ helm repo update
 helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-values
 ```
 
-`--reset-then-reuse-values` needs Helm 3.14 or later. It keeps the values that you set, and takes the defaults of the new chart. Each chart version pins a server release; to run another one, set `stategraph.image.tag`. From chart 0.2.x, a deployment of the licensed build adds `--set stategraph.edition=enterprise`. Chart 0.4.0 turns on Orchestration: on an external PostgreSQL, check the [rights of the database user](#using-external-postgresql) first, or add `--set stategraph.orchestration.enabled=false`. With an earlier Helm, upgrade from 0.3.x with `--reuse-values --set stategraph.orchestration.enabled=true`. See [Upgrades](/docs/admin/operations/upgrades).
+`--reset-then-reuse-values` needs Helm 3.14 or later. It keeps the values that you set, and takes the defaults of the new chart. Each chart version pins a server release; to run another one, set `stategraph.image.tag`. From chart 0.2.x, a deployment of the licensed build adds `--set stategraph.edition=enterprise`. Chart 0.4.0 turns on Orchestration: on an external PostgreSQL, check the [rights of the database user](#using-external-postgresql) first, or add `--set stategraph.orchestration.enabled=false`. With an earlier Helm, upgrade from 0.3.x with `--reuse-values --set stategraph.orchestration.enabled=true`. From a chart before 0.4.3, the licensed build also needs `--set stategraph.mcp.enabled=true --set stategraph.mcp.docs.enabled=true`. See [Upgrades](/docs/admin/operations/upgrades).
 
 ### Upgrade from two databases
 
@@ -225,8 +235,10 @@ kubectl scale deployment stategraph -n stategraph --replicas=0
 2. Upgrade:
 
 ```bash
-helm upgrade stategraph stategraph/stategraph -n stategraph --reuse-values
+helm upgrade stategraph stategraph/stategraph -n stategraph --reset-then-reuse-values
 ```
+
+`--reset-then-reuse-values` needs Helm 3.14 or later. From chart 0.2.x, a deployment of the licensed build adds `--set stategraph.edition=enterprise`.
 
 The upgrade starts `stategraph.replicaCount` pods again.
 
@@ -241,7 +253,7 @@ kubectl delete namespace stategraph
 
 ```bash
 kubectl get pods -n stategraph
-kubectl logs -n stategraph -l app.kubernetes.io/name=stategraph
+kubectl logs -n stategraph -l app.kubernetes.io/component=server --tail=-1
 kubectl get events -n stategraph --sort-by='.lastTimestamp'
 ```
 
@@ -249,10 +261,12 @@ A pod that never becomes ready is usually still migrating, or it failed at start
 
 - A sign-in provider with a bad configuration.
 
-When Orchestration fails to start, the pod stops and restarts. Set `stategraph.orchestration.enabled=false` to run without it until it is fixed. The log shows `Orchestration failed to start` and the reason:
+When Orchestration fails to start, the server restarts every few seconds, and the pod stays `Running` but not ready. Set `stategraph.orchestration.enabled=false` to run without it until it is fixed: the chart then passes no GitHub or GitLab credentials. The log shows the reason:
 
-- No `GITHUB_WEBHOOK_SECRET`.
-- A `CONFIG : ERROR` line that names a missing GitLab variable.
+- `Orchestration failed to start`: `GITHUB_WEBHOOK_SECRET` is missing or empty.
+- A line that starts with `Migration failed`, then a line with `Bad_pem` or `Key_error`: the private key of the GitHub App is not valid, or `stategraph.extraEnv` sets `GITLAB_APP_ID` without `GITLAB_APP_SECRET` or `GITLAB_ACCESS_TOKEN`. Credentials in `stategraph.extraEnv` also reach the server with Orchestration off, so remove them there.
+
+A pod in `CreateContainerConfigError` names a secret that does not have one of the keys.
 
 ## Next steps
 

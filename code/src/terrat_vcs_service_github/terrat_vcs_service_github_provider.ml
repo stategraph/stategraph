@@ -380,6 +380,12 @@ module Db = struct
         /% Var.bigint "repository_id"
         /% Var.bigint "installation_id")
 
+    let try_repo_config_history_lock_sql =
+      Mql_sql.read [%blob "sql/try_repo_config_history_lock.sql"]
+
+    let try_repo_config_history_lock =
+      Pgsql_io.Typed_sql.(sql // Ret.boolean /^ try_repo_config_history_lock_sql /% Var.text "key")
+
     let insert_repo_tree_sql = Mql_sql.read [%blob "sql/insert_repo_tree.sql"]
 
     let insert_repo_tree =
@@ -1728,21 +1734,44 @@ module Db = struct
 
   let store_repo_config_history ~request_id db account repo ~branch ~sha json =
     let open Abb.Future.Infix_monad in
-    Metrics.Psql_query_time.time (Metrics.psql_query_time "insert_repo_config_history") (fun () ->
-        Pgsql_io.Prepared_stmt.execute
-          db
-          Sql.insert_repo_config_history
-          (Api.Ref.to_string branch)
-          (Api.Ref.to_string sha)
-          json
-          (CCInt64.of_int @@ Api.Repo.id repo)
-          (CCInt64.of_int @@ Api.Account.id account))
+    let on_err err =
+      Prmths.Counter.inc_one Metrics.pgsql_errors_total;
+      Logs.err (fun m -> m "%s : ERROR : %a" request_id Pgsql_io.pp_err err);
+      Abbs_fc.return_err `Error
+    in
+    (* A concurrent pass for the same (installation, repo, branch, sha) holds the row lock until
+       its transaction commits at pass end. Skip the write instead of waiting on it: the history
+       row is best-effort, and the holder writes the same key. *)
+    let key =
+      Printf.sprintf
+        "%d:%d:%s:%s"
+        (Api.Account.id account)
+        (Api.Repo.id repo)
+        (Api.Ref.to_string branch)
+        (Api.Ref.to_string sha)
+    in
+    let insert () =
+      Metrics.Psql_query_time.time (Metrics.psql_query_time "insert_repo_config_history") (fun () ->
+          Pgsql_io.Prepared_stmt.execute
+            db
+            Sql.insert_repo_config_history
+            (Api.Ref.to_string branch)
+            (Api.Ref.to_string sha)
+            json
+            (CCInt64.of_int @@ Api.Repo.id repo)
+            (CCInt64.of_int @@ Api.Account.id account))
+      >>= function
+      | Ok () -> Abbs_fc.return_ok ()
+      | Error (#Pgsql_io.err as err) -> on_err err
+    in
+    Pgsql_io.Prepared_stmt.fetch db Sql.try_repo_config_history_lock ~f:CCFun.id key
     >>= function
-    | Ok () -> Abbs_fc.return_ok ()
-    | Error (#Pgsql_io.err as err) ->
-        Prmths.Counter.inc_one Metrics.pgsql_errors_total;
-        Logs.err (fun m -> m "%s : ERROR : %a" request_id Pgsql_io.pp_err err);
-        Abbs_fc.return_err `Error
+    | Error (#Pgsql_io.err as err) -> on_err err
+    | Ok [ true ] -> insert ()
+    | Ok _ ->
+        Logs.info (fun m ->
+            m "%s : SKIP_REPO_CONFIG_HISTORY : another pass holds the lock for this key" request_id);
+        Abbs_fc.return_ok ()
 
   let store_repo_tree ~request_id ~built_by_script db account ref_ files =
     let module I = Terrat_api_components.Work_manifest_build_tree_result.Files.Items in
@@ -2462,13 +2491,22 @@ module Db = struct
               Logs.info (fun m ->
                   m "%s : QUERY_WORK_MANIFEST : id=%a : time=%f" request_id Uuidm.pp id time))
             (fun () ->
+              let module Wm = Terrat_work_manifest3 in
               query_work_manifest ~request_id db id
-              >>| function
-              | Some wm ->
-                  let module Wm = Terrat_work_manifest3 in
-                  assert (wm.Wm.state = Wm.State.Queued);
-                  Some (wm, compute_node, job_id)
-              | None -> None)
+              >>= function
+              | Some wm -> (
+                  match wm.Wm.state with
+                  | Wm.State.Queued -> Abbs_fc.return_ok (Some (wm, compute_node, job_id))
+                  | (Wm.State.Running | Wm.State.Completed | Wm.State.Aborted) as state ->
+                      Logs.err (fun m ->
+                          m
+                            "%s : QUERY_WORK_MANIFEST : id=%a : unexpected_state=%s"
+                            request_id
+                            Uuidm.pp
+                            id
+                            (Wm.State.to_string state));
+                      Abbs_fc.return_err `Error)
+              | None -> Abbs_fc.return_ok None)
       | _ :: _ -> assert false
     in
     let open Abb.Future.Infix_monad in

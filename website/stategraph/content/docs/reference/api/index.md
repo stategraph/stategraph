@@ -26,7 +26,7 @@ Send a credential in the `Authorization` header as a bearer token: an API key, a
 
 ### API keys
 
-An API key authenticates the `stategraph` CLI, Terraform, and API requests. Create one in the console under **Settings > API Keys**, or with [`POST /api/v1/user/access-tokens`](/docs/reference/api/access-tokens#create-api-key).
+An API key authenticates the `stategraph` CLI and API requests. The [Terraform HTTP backend](/docs/reference/api/states#terraform-http-backend) takes it as the password of HTTP Basic authentication. Create one in the console under **Settings > API Keys**, or with [`POST /api/v1/user/access-tokens`](/docs/reference/api/access-tokens#create-api-key).
 
 ```bash
 curl -H "Authorization: Bearer $STATEGRAPH_API_KEY" "$STATEGRAPH_API_BASE/api/v1/whoami"
@@ -67,7 +67,7 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
 ```bash
-curl -X GET https://app.stategraph.cloud/api/v1/whoami \
+curl -X GET https://app.stategraph.cloud/api/v1/terrateam/whoami \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
@@ -86,7 +86,7 @@ ACCESS_TOKEN=$(get_access_token)
 
 while true; do
   # Use the token
-  curl -X GET https://app.stategraph.cloud/api/v1/whoami \
+  curl -X GET https://app.stategraph.cloud/api/v1/terrateam/whoami \
     -H "Authorization: Bearer $ACCESS_TOKEN"
 
   # Wait and refresh
@@ -128,7 +128,7 @@ class StategraphClient:
     def whoami(self):
         """Example API call"""
         response = get(
-            f"{self.base_url}/api/v1/whoami",
+            f"{self.base_url}/api/v1/terrateam/whoami",
             headers=self.get_headers()
         )
         return response.json()
@@ -150,7 +150,7 @@ user = client.whoami()
 GET /api/v1/openapi
 ```
 
-Returns the OpenAPI schema of the API as JSON. It needs no authentication. Use it to discover endpoints and request and response types, and with tools that read OpenAPI specifications. The schema does not include the paths that start with `/api/github`, `/api/v1/github`, `/api/v1/gitlab`, `/api/v1/user/github`, `/api/v1/access-token`, or `/api/v1/server`.
+Returns the OpenAPI schema of the API as JSON. It needs no authentication. Use it to discover endpoints and request and response types, and with tools that read OpenAPI specifications. The schema does not include the paths that start with `/api/github`, `/api/gitlab`, `/api/v1/admin`, `/api/v1/github`, `/api/v1/gitlab`, `/api/v1/user/github`, `/api/v1/access-token`, `/api/v1/server`, or `/api/v1/terrateam`.
 
 ```bash
 curl "$STATEGRAPH_API_BASE/api/v1/openapi"
@@ -199,12 +199,19 @@ The API uses standard HTTP status codes:
 | Code | Meaning |
 |------|---------|
 | `200` | The request succeeded. |
+| `201` | The resource was created. |
+| `202` | The work was accepted and is running, or has failed. The body has its status. |
+| `204` | The request succeeded, with no body. |
 | `400` | Bad request: invalid parameters. |
-| `401` | Authentication is required. The response has no body. |
+| `401` | Authentication is required. The response has no body, except `CREDENTIAL_EXPIRED` for a session that an older version issued: sign in again. |
 | `403` | Forbidden: the credential is missing or invalid, or it does not allow the request. |
-| `404` | The resource does not exist. |
+| `404` | The resource does not exist. Some endpoints also answer `404` when a required parameter or body field is missing. |
+| `409` | The request conflicts with the current state of the resource. |
+| `412` | A precondition is not met. |
+| `423` | The state is frozen. |
 | `429` | Too many requests. See [Rate limiting](#rate-limiting). |
 | `500` | A server error occurred. |
+| `503` | The feature is off or is not configured on this server. |
 
 The body of a `400` depends on the endpoint. Many endpoints return a structured error:
 

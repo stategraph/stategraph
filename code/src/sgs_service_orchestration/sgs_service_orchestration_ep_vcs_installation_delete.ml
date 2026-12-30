@@ -16,45 +16,39 @@ let run' storage tenant user provider installation_core_id =
           db))
 
 let run _config storage tenant provider installation_core_id =
-  Sgs_user_session.with_user
-    ~caps:(Sgs_user_session.Caps.admin_tenant (Uuidm.to_string (Sgs_tenant.id tenant)))
-    ~f:(fun user ->
-      Brtl_ep.run_json ~f:(fun ctx ->
-          let open Abb.Future.Infix_monad in
-          run' storage tenant user provider installation_core_id
-          >>= function
-          | Ok `Deleted ->
-              Logs.info (fun m ->
-                  m
-                    "%s : VCS_INSTALLATION_UNLINKED : tenant=%a provider=%s core_id=%a"
-                    (Brtl_ctx.token ctx)
-                    Uuidm.pp
-                    (Sgs_tenant.id tenant)
-                    provider
-                    Uuidm.pp
-                    installation_core_id);
-              Abb.Future.return
-                (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`No_content "") ctx)
-          | Ok `Not_found ->
-              Logs.warn (fun m ->
-                  m
-                    "%s : VCS_INSTALLATION_NOT_FOUND : tenant=%a provider=%s core_id=%a"
-                    (Brtl_ctx.token ctx)
-                    Uuidm.pp
-                    (Sgs_tenant.id tenant)
-                    provider
-                    Uuidm.pp
-                    installation_core_id);
-              Abb.Future.return
-                (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx)
-          | Ok `In_use ->
-              Abb.Future.return
-                (Sgs_service_orchestration_common.respond_installation_in_use ~src ctx)
-          | Error `Invalid_provider_err ->
-              Abb.Future.return
-                (Sgs_service_orchestration_common.respond_invalid_provider ~src ~provider ctx)
-          | Error (#Sgs_eplib.tenant_access_err as err) ->
-              Abb.Future.return (Sgs_eplib.respond_tenant_access_err ctx err)))
+  Sgs_eplib.as_admin tenant ~f:(fun user ctx ->
+      let open Abb.Future.Infix_monad in
+      run' storage tenant user provider installation_core_id
+      >>= function
+      | Ok `Deleted ->
+          Logs.info (fun m ->
+              m
+                "%s : VCS_INSTALLATION_UNLINKED : tenant=%a provider=%s core_id=%a"
+                (Brtl_ctx.token ctx)
+                Uuidm.pp
+                (Sgs_tenant.id tenant)
+                provider
+                Uuidm.pp
+                installation_core_id);
+          Abb.Future.return (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`No_content "") ctx)
+      | Ok `Not_found ->
+          Logs.warn (fun m ->
+              m
+                "%s : VCS_INSTALLATION_NOT_FOUND : tenant=%a provider=%s core_id=%a"
+                (Brtl_ctx.token ctx)
+                Uuidm.pp
+                (Sgs_tenant.id tenant)
+                provider
+                Uuidm.pp
+                installation_core_id);
+          Abb.Future.return (Brtl_ctx.set_response (Brtl_rspnc.create ~status:`Not_found "") ctx)
+      | Ok `In_use ->
+          Abb.Future.return (Sgs_service_orchestration_common.respond_installation_in_use ~src ctx)
+      | Error `Invalid_provider_err ->
+          Abb.Future.return
+            (Sgs_service_orchestration_common.respond_invalid_provider ~src ~provider ctx)
+      | Error (#Sgs_eplib.tenant_access_err as err) ->
+          Abb.Future.return (Sgs_eplib.respond_tenant_access_err ctx err))
 
 module Tests = struct
   let run' = run'

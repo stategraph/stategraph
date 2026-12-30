@@ -1,3 +1,13 @@
-(test
- (name test)
- (libraries containers jsonu oth terrat_dirspace terrat_github))
+(tests
+ (names test test_branches_contain_commit)
+ (libraries
+  abb
+  canned_http_server
+  containers
+  githubc2_abb
+  jsonu
+  oth
+  oth_abb
+  terrat_dirspace
+  terrat_github
+  yojson))

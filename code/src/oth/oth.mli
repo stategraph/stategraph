@@ -59,9 +59,15 @@ module type ASSERT = sig
   (** Asserts that the value is [true], otherwise fails the test. *)
   val true_ : bool -> unit
 
+  (** Asserts that every value is [true], otherwise fails with the position of the first [false]. *)
+  val all_true : bool list -> unit
+
   (** Asserts that the value is [false], otherwise fails the test. Distinct from {!false_}, which
       asserts nothing and always fails: this one takes the value to check. *)
   val not_true : bool -> unit
+
+  (** Asserts that every value is [false], otherwise fails with the position of the first [true]. *)
+  val all_false : bool list -> unit
 
   (** Fails the test, displaying [msg] *)
   val false_ : string -> 'a

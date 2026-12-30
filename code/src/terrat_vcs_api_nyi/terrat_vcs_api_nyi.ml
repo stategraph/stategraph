@@ -5,8 +5,9 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 module Config = struct
   type t
   type vcs_config
+  type api_cache = unit
 
-  let make ~config ~vcs_config () = raise (Failure "nyi")
+  let make ?api_cache:_ ~config ~vcs_config () = raise (Failure "nyi")
   let config t = raise (Failure "nyi")
   let vcs_config t = raise (Failure "nyi")
 end

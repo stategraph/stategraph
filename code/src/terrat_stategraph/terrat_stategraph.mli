@@ -6,6 +6,15 @@
     Stategraph database is at hand, gives it Stategraph in its process; the orchestration on its own
     gives it {!Standalone}. *)
 
+(** A token that reads the module registry of one tenant. [env_name] is the [TF_TOKEN_<host>]
+    variable Terraform and OpenTofu read it from. *)
+module Registry_token : sig
+  type t = {
+    env_name : string;
+    token : string;
+  }
+end
+
 module type S = sig
   (** Whether the orchestration reaches Stategraph. Parallel applies need it: the reservation of an
       apply's transactions and the hold of their commit are what keep them safe, and only the reader
@@ -55,11 +64,22 @@ module type S = sig
       [pull_request], once it merged, was closed or was unlocked. *)
   val release_hold :
     request_id:string -> pull_request:string -> (unit, [> `Error ]) result Abb.Future.t
+
+  (** A registry token for the run of [work_manifest]: it reads the module registry of the tenant
+      holding the installation of the run, only while the work manifest is queued or running, and
+      for at most one day. [None] when the registry is off, when no tenant holds the installation,
+      when the work manifest is over, or when the host of the server names a port, which no
+      [TF_TOKEN_<host>] variable can name. *)
+  val registry_token :
+    request_id:string ->
+    work_manifest:Uuidm.t ->
+    (Registry_token.t option, [> `Error ]) result Abb.Future.t
 end
 
 type t = (module S)
 
 (** The orchestration on its own, with no Stategraph in its process: it has nothing to ask, so
-    nothing overlaps, nothing is reserved and nothing is held, and no dirspace applies in parallel.
-    Stategraph's commit refuses an overlapping apply when it runs, as it always has. *)
+    nothing overlaps, nothing is reserved and nothing is held, no dirspace applies in parallel, and
+    no run gets a registry token. Stategraph's commit refuses an overlapping apply when it runs, as
+    it always has. *)
 module Standalone : S

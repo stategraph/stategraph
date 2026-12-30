@@ -68,6 +68,13 @@ function SyncStatus({ module }: { module: RegistryModule }) {
 }
 
 function ReleaseNote({ release }: { release: RegistryModuleRelease }) {
+  if (release.yanked_at) {
+    return (
+      <span style={{ color: "var(--sg-warning)" }}>
+        Yanked. No branch or tag holds its commit.
+      </span>
+    );
+  }
   if (release.tag_deleted_at) {
     return <span style={{ color: "var(--sg-warning)" }}>Tag deleted. The release stays.</span>;
   }
@@ -306,6 +313,7 @@ function TenantRegistry() {
   const [repository, setRepository] = useState("");
   const [subdir, setSubdir] = useState("");
   const [tagPrefix, setTagPrefix] = useState("");
+  const [vcsProvider, setVcsProvider] = useState<"github" | "gitlab">("github");
   const [gitScheme, setGitScheme] = useState("https");
   const [adding, setAdding] = useState(false);
 
@@ -413,8 +421,9 @@ function TenantRegistry() {
         subdir: subdir.trim() || undefined,
         tag_prefix: tagPrefix.trim() || undefined,
         git_scheme: gitScheme,
+        vcs_provider: vcsProvider,
       });
-      track("registry_module_created", { git_scheme: gitScheme });
+      track("registry_module_created", { git_scheme: gitScheme, vcs_provider: vcsProvider });
       setModuleName("");
       setModuleSystem("");
       setRepository("");
@@ -564,15 +573,33 @@ function TenantRegistry() {
                   onChange={(e) => setModuleSystem(e.target.value)}
                 />
               </label>
+              <label className={labelClass} style={{ color: "var(--sg-text-muted)" }}>
+                Provider
+                <select
+                  className={fieldClass}
+                  style={inputStyle}
+                  value={vcsProvider}
+                  onChange={(e) => {
+                    const provider = e.target.value === "gitlab" ? "gitlab" : "github";
+                    setVcsProvider(provider);
+                    setGitScheme(provider === "gitlab" ? "ssh" : "https");
+                  }}
+                >
+                  <option value="github">GitHub</option>
+                  <option value="gitlab">GitLab</option>
+                </select>
+              </label>
               <label
                 className="flex flex-col gap-1 text-xs w-full sm:flex-1 sm:min-w-[16rem]"
                 style={{ color: "var(--sg-text-muted)" }}
               >
-                GitHub repository
+                {vcsProvider === "gitlab" ? "GitLab project" : "GitHub repository"}
                 <input
                   className={fieldClass}
                   style={inputStyle}
-                  placeholder="owner/terraform-aws-vpc"
+                  placeholder={
+                    vcsProvider === "gitlab" ? "group/terraform-aws-vpc" : "owner/terraform-aws-vpc"
+                  }
                   value={repository}
                   onChange={(e) => setRepository(e.target.value)}
                 />

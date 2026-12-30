@@ -71,6 +71,7 @@ type t = {
   installation_id : string;
   parameters : Parameters.t option; [@default None]
   protocol_version : int option; [@default None]
+  registry_token : Terrat_api_components_work_manifest_registry_token.t option; [@default None]
   result_version : int;
   run_kind : string;
   run_kind_data : Run_kind_data.t option; [@default None]

@@ -145,6 +145,13 @@ type get_repo_collaborator_permission_err = Githubc2_abb.call_err [@@deriving sh
 type get_org_membership_err = Githubc2_abb.call_err [@@deriving show]
 type list_tags_err = Githubc2_abb.call_err [@@deriving show]
 
+type branches_contain_commit_err =
+  [ Githubc2_abb.call_err
+  | `Graphql_err of string list
+  | `Not_found
+  ]
+[@@deriving show]
+
 module Commit_status : sig
   type create_err = Githubc2_abb.call_err [@@deriving show]
 
@@ -213,9 +220,22 @@ module Pull_request_reviews : sig
     (Githubc2_components.Pull_request_review.t list, [> list_err ]) result Abb.Future.t
 end
 
-val create : Terrat_config.Github.t -> Githubc2_abb.Authorization.t -> Githubc2_abb.t
+(** [create config auth] builds a GitHub client from the settings in [config]. A supplied [io] is
+    forwarded unchanged; a cached IO from {!Githubc2_abb.make_io} binds one installation at
+    construction. An omitted [io] creates the uncached transport, which revalidates nothing. See
+    [Openapic.Make.create] for the rule that the client applies when [io] is omitted. *)
+val create :
+  ?io:Githubc2_abb.Transport.t ->
+  Terrat_config.Github.t ->
+  Githubc2_abb.Authorization.t ->
+  Githubc2_abb.t
 
+(** [with_client config auth f] builds a client with [create] and applies [f] to it. A supplied [io]
+    is forwarded unchanged to [create]; a cached IO from {!Githubc2_abb.make_io} binds one
+    installation at construction. An omitted [io] creates the uncached transport, which revalidates
+    nothing. See [Openapic.Make.create] for the rule that [create] applies when [io] is omitted. *)
 val with_client :
+  ?io:Githubc2_abb.Transport.t ->
   Terrat_config.Github.t ->
   Githubc2_abb.Authorization.t ->
   (Githubc2_abb.t -> 'a Abb.Future.t) ->
@@ -393,6 +413,16 @@ val list_tags :
   repo:string ->
   Githubc2_abb.t ->
   (Githubc2_components.Tag.t list, [> list_tags_err ]) result Abb.Future.t
+
+(** Whether a branch of the repository [owner/repo] contains the commit [commit_sha]. [false] also
+    when the repository has no such commit. One call looks the commit up, and one call compares it
+    with each 100 branches, until a branch contains it. *)
+val branches_contain_commit :
+  owner:string ->
+  repo:string ->
+  commit_sha:string ->
+  Githubc2_abb.t ->
+  (bool, [> branches_contain_commit_err ]) result Abb.Future.t
 
 val publish_comment :
   owner:string ->

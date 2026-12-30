@@ -238,9 +238,9 @@ https://stategraph.example.com/oauth2/oidc/callback
 STATEGRAPH_OAUTH_REDIRECT_BASE=https://stategraph.example.com
 ```
 
-Without it, the base is `http://localhost:<port>`, which works only for local development. Always set it for a non-local deployment.
+Always set it. For a container on your own machine, the value is `http://localhost:8080`. Without it, the base is an internal port of the container, and the callback fails.
 
-The `/oauth2/{provider}/callback` routes exist only when OAuth is configured. With local authentication, a request to one, such as `GET /oauth2/google/callback`, returns `404`. Only the `google` and `oidc` providers are supported.
+The `/oauth2/{provider}/callback` routes exist only when OAuth is configured. With local authentication, a request to one, such as `GET /oauth2/google/callback`, returns `404`. The providers are `google`, `github`, and `oidc`.
 
 ## Troubleshooting
 
@@ -250,14 +250,14 @@ The callback URL in your OAuth provider does not match. Check:
 
 - The protocol (http or https).
 - The hostname matches `STATEGRAPH_UI_BASE`.
-- The path is `/oauth2/google/callback` (Google) or `/oauth2/oidc/callback` (OIDC).
+- The path is `/oauth2/google/callback` (Google), `/oauth2/github/callback` (GitHub), or `/oauth2/oidc/callback` (OIDC).
 
 ### "Access denied"
 
 Check:
 
 - The email domain restriction.
-- The user is in the allowed group (Google Groups).
+- The user is in the allowed group (Google Groups) or organization (GitHub).
 - The OAuth app is approved in the organization.
 
 ### Session not persisting
@@ -272,5 +272,6 @@ Check:
 
 - [Local Authentication](/docs/admin/access-control/local-authentication): email and password accounts
 - [Google OAuth Setup](/docs/admin/access-control/google-oauth): for Google Workspace organizations
+- [GitHub OAuth Setup](/docs/admin/access-control/github): for GitHub organizations
 - [OIDC Setup](/docs/admin/access-control/oidc): for other identity providers
 - [Environment Variables](/docs/admin/operations/environment-variables)

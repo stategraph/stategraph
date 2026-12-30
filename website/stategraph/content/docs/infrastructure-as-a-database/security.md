@@ -16,7 +16,7 @@ Stategraph runs two types of scan:
 
 A finding has the checkov check ID, the resource address, and an effective severity: the scanner's severity adjusted for context, for example raised for a resource reachable from the internet.
 
-On a self-hosted server, scanning is off by default: see [Enable security scanning](/docs/admin/self-hosting/security-scanning). Where scanning is disabled, the security commands say so instead of failing.
+On a self-hosted server, scanning is off by default: see [Enable security scanning](/docs/admin/self-hosting/security-scanning). Where scanning is disabled, the security commands say so instead of failing. The console does not list **Security**.
 
 ### Findings in the plan
 
@@ -132,21 +132,7 @@ The [workflows reference](/docs/reference/orchestration/configuration/workflows)
 
 ### Checkov version
 
-To use a specific checkov release, set `CHECKOV_VERSION` before the step:
-
-```yaml
-workflows:
-  - tag_query: ''
-    plan:
-      - type: env
-        name: CHECKOV_VERSION
-        cmd: ['echo', '2.3.123']
-      - type: init
-      - type: plan
-      - type: checkov
-```
-
-Otherwise, the runner uses the version installed in its environment.
+The `checkov` step runs the Checkov release that the runner image installs.
 
 ### Skip checks
 

@@ -128,6 +128,7 @@ For the GitHub App setup, see [Connect GitHub](/docs/admin/self-hosting/orchestr
 A tenant admin who is a member of the tenant connects a GitLab group to it, with no instance admin.
 
 - The GitLab connection on the **Get Started** screen calls `POST /api/v1/tenants/{tenant_id}/vcs-installations/gitlab` with the group id, the group name, and a GitLab access token.
+- The user of the access token must be a Maintainer or Owner of the group. If not, the call returns `403`.
 - The response gives the webhook secret exactly once.
 - The installation stays `pending` until GitLab delivers the first webhook signed with that secret.
 
@@ -135,6 +136,8 @@ On **Settings > Integrations**, a tenant admin can also:
 
 - Rotate the access token, the webhook secret, or both (`PUT /api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}`).
 - Unlink a GitHub or GitLab installation from the tenant (`DELETE /api/v1/tenants/{tenant_id}/vcs-installations/{provider}/{installation_core_id}`).
+
+With the API, a tenant admin can also uninstall a GitLab group (`POST /api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}/uninstall`), which then ignores its webhooks, and restore it (`POST /api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}/restore`). A restored installation is `pending` until its next webhook arrives.
 
 In a self-hosted deployment, GitLab provisioning needs Orchestration on. With Orchestration off, the provisioning endpoint returns `503`. For the GitLab connection steps, see [Connect GitLab](/docs/admin/self-hosting/orchestration#connect-gitlab).
 

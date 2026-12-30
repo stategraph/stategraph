@@ -120,6 +120,8 @@ workflows:
         unsafe_apply_without_plan: true
 ```
 
+`engine:terragrunt` is a tag that you set yourself: add it to the `tags` of each Terragrunt directory under `dirs`.
+
 ## Related
 
 - [Plan file storage](/docs/orchestration/security/plan-file-storage)

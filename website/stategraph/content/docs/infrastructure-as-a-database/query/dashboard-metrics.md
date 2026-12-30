@@ -5,7 +5,7 @@ order: 8
 ---
 
 
-The console home page shows metrics from the transactions, the dependency graph, and the state metadata of your tenant. The state filter limits the graph and state metrics to one state. The Control Plane Status metrics always cover the full tenant.
+The console home page shows metrics from the transactions, the dependency graph, and the state metadata of your tenant. These metrics show when the tenant has a state. After the first Orchestration run, Home also shows what needs attention, recent runs, open pull requests, and drift. The state filter limits the graph and state metrics to one state. The Control Plane Status metrics always cover the full tenant.
 
 ## Control Plane Status
 
@@ -22,6 +22,7 @@ The outcome of the most recent completed transaction, and how long ago it comple
 | Committed | Applied successfully |
 | Aborted | Cancelled manually before completion |
 | Failed | An error occurred during apply |
+| Apply failed | The apply ran and failed after it wrote the state back |
 
 ### Recent Changes
 
@@ -29,7 +30,7 @@ The count of committed, aborted, and failed transactions in the last 24 hours. I
 
 ### Last Change Impact
 
-The blast radius of the most recent committed transaction: the number of resources that the change affected directly or transitively. A high number means a wide-reaching change. Zero means no recent changes.
+The number of resources that the most recent committed transaction changed. A high number means a wide-reaching change. A dash means no recent changes. For the dependents of a resource, see [Blast Radius](/docs/infrastructure-as-a-database/query/blast-radius).
 
 ## State Structure
 

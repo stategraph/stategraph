@@ -31,7 +31,7 @@ Plan: 1 to add, 0 to change, 0 to destroy.</pre></div></details><hr><p>To apply 
 <figcaption>A plan comment on a pull request.<br> Expand the plan output to see each directory and workspace.</figcaption>
 </figure>
 
-4. Ask for reviews, and push more commits. Each push runs the plan again, so the plan stays current.
+4. Ask for reviews, and push more commits. Each push plans the directories whose files changed, so the plan stays current.
 5. Comment `stategraph apply`. Orchestration checks the apply requirements, locks the affected directories, applies the stored plan, and posts the result.
 6. Merge the pull request. A merge after a successful apply releases the lock.
 
@@ -45,10 +45,10 @@ Both commands take a tag query that selects directories, for example `stategraph
 ## Plan comments and commit checks
 
 - Each run posts a comment with a summary, and with the plan or apply output for each directory and workspace.
-- Each directory and workspace gets its own commit check, named `stategraph plan: <directory> <workspace>` or `stategraph apply: <directory> <workspace>`.
+- Each directory and workspace gets its own commit check, named `stategraph plan: <directory> <workspace>` or `stategraph apply: <directory> <workspace>`. A pull request that affects more than 50 directories and workspaces does not get these checks.
 - The [notifications](/docs/reference/orchestration/configuration/notifications) key controls which comments and checks Orchestration posts.
 
-With `apply_requirements.create_pending_apply_check: true`, a `stategraph apply` check stays pending until every changed directory is applied. Use it to stop a merge before the apply:
+With `apply_requirements.create_pending_apply_check: true`, which is the default, a `stategraph apply` check stays pending until every changed directory is applied. Use it to stop a merge before the apply:
 
 - On GitHub, require that check in branch protection.
 - On GitLab, the check is a commit status on the merge request pipeline of the commit, when the project runs merge request pipelines. Require a successful pipeline before merge.
@@ -77,17 +77,23 @@ git merge origin/main
 terraform plan
 ```
 
-If the merge has conflicts, the run fails. Resolve the conflicts on your branch and push. Orchestration plans again.
+If the pull request has a merge conflict, Orchestration starts no run and posts a **Merge Conflict** comment. Resolve the conflicts on your branch and push. Orchestration plans again.
 
 ## Apply runs the plan you reviewed, or it aborts
 
 An apply does not compute a new plan. Orchestration applies the exact plan file that the plan run stored, so the plan output in the pull request comment is what runs.
 
-An apply needs a valid plan for each directory and workspace that it changes. A stored plan is tied to the current commit of the pull request and to its base. It is no longer valid when:
+An apply needs a valid plan for each directory and workspace that it changes. A stored plan is tied to the files that the directory uses. It is no longer valid when:
 
-- You push a new commit. With autoplan, Orchestration plans again.
+- A push changes one of those files. With autoplan, Orchestration plans the changed directories again.
+- One of those files changed on the pull request branch or on the destination branch while the plan ran.
 - The last run for that directory failed.
+- A new plan for that directory is queued or running.
+- A directory that it depends on ran after the plan.
 - Another pull request applied or merged an overlapping directory after your plan was created.
+- Someone unlocked the pull request after the plan.
+
+A push that does not change the files of a directory keeps its plan. See [Commits that move during a run](/docs/orchestration/workflows/stale-runs).
 
 When a directory or workspace in the operation has no valid plan, Orchestration aborts the apply before it starts. Nothing is applied, not even the directories with valid plans. Orchestration replies with a **Missing Plans** comment. The comment gives the reason for each missing plan, and names the pull request that superseded yours. Comment `stategraph plan` to make a new plan, then apply.
 
@@ -99,7 +105,7 @@ A superseded plan was computed against a state that no longer exists. Its apply 
 
 ## Apply requirements
 
-Before an apply runs on an unmerged pull request, Orchestration checks the [apply_requirements](/docs/reference/orchestration/configuration/apply-requirements): approvals, merge conflicts, and status checks. A failed requirement blocks the apply, and the comment names it.
+Before an apply runs on an unmerged pull request, Orchestration checks the [apply_requirements](/docs/reference/orchestration/configuration/apply-requirements): approvals, merge conflicts, status checks, and that the pull request is not a draft. A failed requirement blocks the apply, and the comment names it.
 
 ```yaml
 apply_requirements:
@@ -117,18 +123,19 @@ apply_requirements:
 
 On GitLab, each requirement reads the merge request:
 
-- Approvals are the users who approved the merge request. A `team:` entry in `any_of` or `all_of` names a GitLab group by its full path, and matches its direct members.
+- Approvals are the users who approved the merge request. A `team:` entry in `any_of` or `all_of` matches the direct members of a GitLab group: write a top-level group by its path, and a subgroup by its numeric group ID.
 - Status checks are the commit statuses on the latest commit of the merge request, which include the jobs of its pipelines. Orchestration ignores its own `terrateam_job` job and `stategraph apply` status.
-- Merge conflicts passes only when GitLab reports the merge request as mergeable, or as blocked only by its pipeline. Unresolved threads, a draft, or missing GitLab approvals also fail it.
+- Merge conflicts passes when GitLab reports no conflict with the target branch. Unresolved threads and missing GitLab approvals do not fail it. A draft merge request fails the `require_ready_for_review_pr` requirement, which is on by default.
 
 [CODEOWNERS](/docs/orchestration/configuration/codeowners) enforcement and [Gatekeeper](/docs/orchestration/governance/gatekeeper) gates use the same mechanism.
 
 ## Apply before merge or after merge
 
-By default, you apply before the merge: someone comments `stategraph apply`, then merges. Two settings change this:
+By default, you apply before the merge: someone comments `stategraph apply`, then merges. These settings change this:
 
 - Apply after merge: with `when_modified.autoapply: true`, Orchestration applies when the pull request merges. See [Apply after merge](/docs/orchestration/workflows/apply-after-merge).
 - Only after merge: with `apply_after_merge.enabled: true` in an apply requirements check, an apply can run only after the pull request merges.
+- Apply on approval: with `apply_requirements.apply_on_approval: true`, an approving review starts the apply. GitHub only. See [Apply on approval](/docs/reference/orchestration/configuration/apply-requirements#apply-on-approval).
 
 ```yaml
 apply_requirements:

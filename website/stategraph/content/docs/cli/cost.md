@@ -60,7 +60,7 @@ stategraph cost billing-source add \
 | `--provider` | Yes | Cloud provider: `aws`, `gcp`, or `azure` |
 | `--source-uri` | Yes | FOCUS export location. See the table below. |
 | `--region` | No | Bucket region (AWS). Without it, the region comes from the environment. |
-| `--window-months` | No | Trailing reload window in months. Default: `2`, the current and previous month. |
+| `--window-months` | No | Trailing reload window in months, from `1` to `36`. Default: `2`, the current and previous month. |
 | `--disabled` | No | Create the source disabled. It does not sync on schedule until you enable it. |
 
 The `--source-uri` shape for each provider:
@@ -116,7 +116,7 @@ stategraph cost billing-source update --tenant <tenant-id> [options] <source-id>
 | `--tenant` | Yes | Tenant ID (UUID) |
 | `--source-uri` | No | New FOCUS export location |
 | `--region` | No | New bucket region |
-| `--window-months` | No | New trailing reload window in months |
+| `--window-months` | No | New trailing reload window in months, from `1` to `36` |
 | `--enabled` | No | Enable (`true`) or disable (`false`) the source |
 
 ### Example

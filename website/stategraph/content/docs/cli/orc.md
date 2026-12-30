@@ -22,8 +22,8 @@ The `stategraph orc` commands run the Orchestration plan and apply workflows on 
 
 ```bash
 # From the root of your checkout
-stategraph orc plan --out .sgc-out
-stategraph orc apply --out .sgc-out
+stategraph orc plan --out "$PWD/.sgc-out"
+stategraph orc apply --out "$PWD/.sgc-out"
 ```
 
 ## stategraph orc plan
@@ -44,7 +44,7 @@ stategraph orc plan --out <dir> [--config <file>] [TAG_QUERY]
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--out` | Yes | Directory holding the state of the run: the state and plan files of every dirspace, and the text of every step that ran. |
+| `--out` | Yes | Directory holding the state of the run: the state and plan files of every dirspace, and the text of every step that ran. Give an absolute path: with a relative path, the plan of a directory below the root fails. |
 | `--config` | No | Path to the repository configuration file. Default: the first of `.stategraph/config.yml`, `.stategraph/config.yaml`, `.terrateam/config.yml`, `.terrateam/config.yaml` in the working directory. |
 | `--silent` | No | Suppress notice output. On `plan`, this hides the `Nothing to plan.` line. |
 | `--loggers` | No | Logging subsystems to enable, comma separated |
@@ -72,7 +72,7 @@ Planning runs the head layer of the dependency order. A dirspace that `depends_o
 ### Example
 
 ```bash
-stategraph orc plan --out .sgc-out
+stategraph orc plan --out "$PWD/.sgc-out"
 ```
 
 Output (trimmed):
@@ -131,7 +131,7 @@ On `apply`, the tag query is an option, `--tag-query=TAG_QUERY`, not a positiona
 
 ### Approvals
 
-A plan file that the `--out` directory already holds applies without a prompt. The approval prompt guards only a fresh plan: with `--iter`, a pass that plans a new layer asks before it applies. The prompt needs an interactive terminal and accepts only the exact word `yes`.
+A plan file that the `--out` directory already holds applies without a prompt. The approval prompt guards only a fresh plan: when `apply` plans a layer itself, with or without `--iter`, it asks before it applies. The prompt needs an interactive terminal and accepts only the exact word `yes`.
 
 When stdin is not a tty, or `--silent` is set, the run stops and names `--auto-approve` in its error. In CI, pass `--auto-approve`, or `-y`, which approves as well.
 
@@ -145,12 +145,12 @@ The apply takes no lock on your tree, so two concurrent `orc apply` runs on one 
 
 ### Passing with --iter
 
-Without `--iter`, `apply` applies the plan files in scope and stops. With `--iter`, it keeps running passes until no dirspace is left: each pass applies the plan files in scope and, when that applied nothing, plans the next layer, asks for approval, and applies it. A pass that applies nothing and plans nothing ends the run.
+Without `--iter`, `apply` makes one pass: it applies the plan files in scope and stops. When no plan file is in scope, it plans the next layer, asks for approval, applies that layer, and stops. With `--iter`, it keeps running passes until no dirspace is left: each pass applies the plan files in scope and, when that applied nothing, plans the next layer, asks for approval, and applies it. A pass that applies nothing and plans nothing ends the run.
 
 ### Example
 
 ```bash
-stategraph orc apply --out .sgc-out
+stategraph orc apply --out "$PWD/.sgc-out"
 ```
 
 Output (trimmed):
@@ -198,6 +198,15 @@ The Orchestration runner calls it to resolve module sources on a runner.
 
 `run` runs the Orchestration runner for a work manifest. The Orchestration GitHub Actions and GitLab CI workflows call it; you call it only when you drive a runner by hand. See [Runs without a server](/docs/orchestration/local-runs).
 
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--run-id` | Yes | ID of the CI run |
+| `--sha` | Yes | SHA of the checkout |
+| `--work-token` | Yes | Work token of the run |
+| `--workspace` | Yes | Path to the checkout |
+| `--runtime` | No | CI runtime. Default: `github`. |
+| `--api-base-url` | No | Base URL of the API. Default: `https://app.terrateam.io`. |
+
 ## Configuration
 
 | Environment Variable | Description |
@@ -210,7 +219,7 @@ The Orchestration runner calls it to resolve module sources on a runner.
 ## Next steps
 
 - [Runs without a server](/docs/orchestration/local-runs): when to run `orc plan` and `orc apply` instead of the pull request flow
-`- [orc plan and orc apply]` a worked local run, with layers and limitations
+- [orc plan and orc apply](/docs/orchestration/local-runs/plan-apply): a worked local run, with layers and limitations
 - [Layered runs](/docs/orchestration/workflows/advanced/layered-runs): order plan and apply across dependent layers
 - [Stacks](/docs/orchestration/workflows/advanced/stacks): `plan_after` and `apply_after` rules across directories
 - [Pull request commands](/docs/reference/orchestration/commands): the `plan` and `apply` comments of the pull request flow

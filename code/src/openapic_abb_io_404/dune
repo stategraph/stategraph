@@ -1,0 +1,3 @@
+(library
+ (name openapic_abb_io_404)
+ (libraries abb abb_cache containers duration openapi openapic uri))

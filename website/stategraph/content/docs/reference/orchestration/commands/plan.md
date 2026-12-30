@@ -17,7 +17,7 @@ order: 2
 stategraph [name=value ...] plan [tag-query]
 ```
 
-Without a tag query, the command plans every changed directory. A [tag query](/docs/reference/orchestration/configuration/tag-queries) filters by `dir:<path>`, `workspace:<name>`, or tag name, with `and`, `or`, and `not`.
+Without a tag query, the command plans the directories of the current [layer](/docs/orchestration/workflows/advanced/layered-runs) that need a plan: they have no plan yet, their files changed since the last plan, their last run failed, a directory that they depend on ran after their plan, or another pull request superseded their plan. A directory with a valid plan keeps it, and a plan in progress continues. When every directory already has a valid plan or is applied, and no plan is in progress, the command starts again from the first layer. A [tag query](/docs/reference/orchestration/configuration/tag-queries) filters by `dir:<path>`, `workspace:<name>`, or tag name, with `and`, `or`, and `not`.
 
 When the tag query has only `dir:` and `workspace:` tags and no `not`, Orchestration plans the named directories again, even when their previous plan found no changes.
 
@@ -29,7 +29,7 @@ A comment sets a parameter as a `name=value` token before the verb:
 stategraph mode=DEBUG plan dir:staging
 ```
 
-A parameter is a name declared under `parameters.names` in `.stategraph/config.yml`, and its value is one of the `values` of that name. Orchestration passes each parameter to the run as an environment variable, with the name unchanged.
+A parameter is a name declared under `parameters.names` in `.stategraph/config.yml`. If that name has `values`, the value must be one of them. Orchestration passes each parameter to the run as an environment variable, with the name unchanged.
 
 An alias name replaces the verb, and takes the arguments of the action it maps to:
 
@@ -37,7 +37,7 @@ An alias name replaces the verb, and takes the arguments of the action it maps t
 stategraph debug dir:staging
 ```
 
-The configuration is the administrator's. An undeclared name, or a value outside `values`, posts an error comment and starts no run.
+The configuration is the administrator's. An undeclared name, a name set twice, or a value outside `values`, posts an error comment and starts no run.
 
 See [parameters](/docs/reference/orchestration/configuration/parameters) for the configuration.
 

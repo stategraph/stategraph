@@ -119,7 +119,10 @@ module Config = struct
 
   type vcs_config = Terrat_config.Gitlab.t
 
-  let make ~config ~vcs_config () = { config; gitlab = vcs_config }
+  (* GitLab has no process-wide cache yet. *)
+  type api_cache = unit
+
+  let make ?api_cache:_ ~config ~vcs_config () = { config; gitlab = vcs_config }
   let config t = t.config
   let vcs_config t = t.gitlab
 end

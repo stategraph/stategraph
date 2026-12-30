@@ -19,7 +19,7 @@ Each key of `dirs` is a directory path, and each value is a map with these keys:
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `create_and_select_workspace` | boolean | `true`: Orchestration selects the workspace, and creates it if it does not exist. Only the `terraform`, `tofu`, and `terragrunt` engines use it. Default is `true`. |
+| `create_and_select_workspace` | boolean | `true`: Orchestration selects the workspace, and creates it if it does not exist. Only the `terraform`, `tofu`, and `terragrunt` engines use it. Default is `true`. A top-level `create_and_select_workspace: false` turns it off for every directory, and a directory cannot turn it on again. |
 | `create_if_missing` | boolean | `true`: Orchestration creates the directory before the workflow steps if it does not exist. Default is `false`. See [Create If Missing](#create-if-missing). |
 | `lock_branch_target` | string | With `destination_branches`, sets whether the directory locks per destination branch or across all branches. `all`: two pull requests that change the same workspace have conflicting locks, whatever their destination branch. `dest_branch`: only pull requests that change the same workspace and target the same destination branch conflict. Default is `all`. |
 | `tags` | list | The tags of the directory. A [tag query](/docs/reference/orchestration/configuration/tag-queries) selects directories by tag, for example to run a workflow. |
@@ -48,6 +48,8 @@ dirs:
 
 Use `create_if_missing` for directories that a tool generates at run time. For example, the [config builder](/docs/orchestration/workflows/advanced/terragrunt-config-builder) can register directories that `terragrunt stack generate` makes. Orchestration creates the directory before any workflow step, such as init, plan, or apply.
 
+Orchestration plans a directory only if the file tree of the commit has a file directly in it. For a directory that is not in the repository, turn on the [tree builder](/docs/reference/orchestration/configuration/tree-builder), and make its script list a file in the generated directory, such as `generated/stacks/vpc/main.tf`, in addition to the files of the repository.
+
 ```yaml
 dirs:
   generated/stacks/vpc:
@@ -74,6 +76,9 @@ Each directory and workspace also gets implicit tags:
 
 - `dir:<name>`: `<name>` is the path of the directory, with no trailing `/`.
 - `workspace:<name>`: `<name>` is the name of the workspace.
+- `stack:<name>`: `<name>` is the key of an entry in `stacks`.
+- `stack_name:<name>`: `<name>` is a [stack](/docs/reference/orchestration/configuration/stacks) that contains the directory and workspace.
+- `branch:<name>` and `dest_branch:<name>`: from the top-level [`tags`](/docs/reference/orchestration/configuration/tags) key.
 
 ### Workspaces
 

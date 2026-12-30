@@ -11,7 +11,7 @@ These endpoints link GitHub App and GitLab installations to a tenant for Stategr
 
 These endpoints link installations to a tenant.
 
-- GitHub identity claims require `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` on the server (`503` otherwise).
+- GitHub identity claims require Orchestration to be on and a GitHub App on the server: one created from the console, or one set with the `GITHUB_*` variables (`503` otherwise).
 - GitLab provisioning requires Stategraph Orchestration (`503` when unavailable).
 
 | Method | Path | Description |
@@ -22,8 +22,10 @@ These endpoints link installations to a tenant.
 | `GET` | `/api/v1/tenants/{tenant_id}/vcs-installations/github/claimable` | Installations the caller proved control of that are still unlinked. Requires the proof cookie (`412` without it) |
 | `POST` | `/api/v1/tenants/{tenant_id}/vcs-installations/github/claim` | Link a proven installation to this tenant. Body `{ "installation_core_id" }`; `409` when linked to another tenant |
 | `GET` | `/api/v1/vcs-installations/github/unclaimed` | Installations not linked to any tenant (`?cursor`, `?limit`, default 100). Installation admin |
-| `POST` | `/api/v1/tenants/{tenant_id}/vcs-installations/gitlab` | Provision a GitLab group installation. Body `{ "name", "group_id", "access_token" }`; the response carries the `webhook_secret` once |
+| `POST` | `/api/v1/tenants/{tenant_id}/vcs-installations/gitlab` | Provision a GitLab group installation. Body `{ "name", "group_id", "access_token" }`; the response carries the `webhook_secret` once. `403` when GitLab rejects the access token (`GITLAB_TOKEN_REJECTED`), its user is not a member of the group (`GITLAB_NOT_GROUP_MEMBER`), or the role is too low (`GITLAB_GROUP_ACCESS_INSUFFICIENT`). `409` `GITLAB_ALREADY_PROVISIONED`, `GITLAB_LINKED_TO_OTHER_TENANT`, or `GITLAB_INSTALLATION_UNINSTALLED`. `502` `GITLAB_UNAVAILABLE` when GitLab does not answer |
 | `PUT` | `/api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}` | Rotate the access token (`access_token`) or regenerate the webhook secret (`regenerate_webhook_secret: true`) |
+| `POST` | `/api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}/uninstall` | Uninstall a GitLab installation. Returns `{ "group_id", "name", "state" }` |
+| `POST` | `/api/v1/tenants/{tenant_id}/vcs-installations/gitlab/{group_id}/restore` | Restore an uninstalled GitLab installation. Same response. `state` is `pending` until the next webhook |
 | `PUT` | `/api/v1/tenants/{tenant_id}/vcs-installations/{provider}/{installation_core_id}` | Link an installation to the tenant. Installation admin |
 | `DELETE` | `/api/v1/tenants/{tenant_id}/vcs-installations/{provider}/{installation_core_id}` | Unlink an installation from the tenant |
 
@@ -145,6 +147,7 @@ Returns the repositories of an installation. Status codes: `200`, `403`.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `page` | array[string] | No | Pagination token |
+| `limit` | integer | No | Maximum number of results (default: 20) |
 
 ```json
 {
@@ -158,7 +161,7 @@ Returns the repositories of an installation. Status codes: `200`, `403`.
 POST /api/v1/github/installations/{installation_id}/repos/refresh
 ```
 
-Starts a refresh of the repositories of a GitHub installation. Returns a task ID to poll with [`GET /api/v1/tasks/{task_id}`](/docs/reference/api/transactions#tasks). Status codes: `200`, `403`.
+Starts a refresh of the repositories of a GitHub installation. Returns a task ID. Poll `GET /api/v1/terrateam/tasks/{task_id}` with the credential of the same user. It returns `id`, `name`, `state`, and `updated_at`. Status codes: `200`, `403`.
 
 ```json
 {
@@ -203,7 +206,9 @@ Returns the pull requests of a GitHub installation. Status codes: `200`, `403`.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `page` | array[string] | No | Pagination token |
+| `limit` | integer | No | Maximum number of results (default: 20) |
 | `pr` | integer | No | Filter by pull request number |
+| `repo` | string | No | Filter by repository name |
 
 ```json
 {

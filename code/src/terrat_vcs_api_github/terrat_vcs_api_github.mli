@@ -1,3 +1,15 @@
+(** The process-wide cache that revalidates the GitHub responses of the clients that are minted with
+    an IO from it and answers their stored 404s. A client created without an IO caches nothing. *)
+module Api_cache : sig
+  type t
+
+  (** [create ~capacity_mb ~capacity_404_kb ~ttl_404_seconds] is an empty cache bundle that holds
+      [capacity_mb] megabytes of etag entries and [capacity_404_kb] kilobytes of stored 404 answers,
+      where each 404 entry lives for [ttl_404_seconds] measured from the moment it was stored. A
+      capacity of zero stores no entries, and a negative capacity raises [Invalid_argument]. *)
+  val create : capacity_mb:int -> capacity_404_kb:int -> ttl_404_seconds:int -> t
+end
+
 include
   Terrat_vcs_api.S
     with type Account.Id.t = int
@@ -6,6 +18,7 @@ include
      and type User.Id.t = string
      and type Pull_request.Id.t = int
      and type Repo.Id.t = int
+     and type Config.api_cache = Api_cache.t
 
 module Directory_entry : sig
   type kind =

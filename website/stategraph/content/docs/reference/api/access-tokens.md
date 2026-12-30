@@ -9,7 +9,7 @@ These endpoints manage the credentials of the API and what each credential can d
 
 ## API keys
 
-An API key authenticates the CLI, Terraform, and API requests as a bearer token. The CLI calls API keys access tokens (`stategraph user access-tokens`).
+An API key authenticates the CLI and API requests as a bearer token. The [Terraform HTTP backend](/docs/reference/api/states#terraform-http-backend) takes it as the password of HTTP Basic authentication. The CLI calls API keys access tokens (`stategraph user access-tokens`).
 
 ### Create API key
 
@@ -23,12 +23,32 @@ Request body: the required `name` labels the key. The optional `capabilities` ob
 {
   "name": "ci-prod-apply",
   "capabilities": {
+    "access-token-create": false,
+    "access-token-refresh": false,
+    "admin": [],
+    "users-manage": [],
+    "sudo": [],
+    "preview": {
+      "modified": [
+        { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] }
+      ],
+      "pulled-in": [
+        { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] }
+      ]
+    },
     "commit": {
-      "states": { "a1b2c3d4-5678-90ab-cdef-1234567890ab": ["*"] }
+      "modified": [
+        { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "a1b2c3d4-5678-90ab-cdef-1234567890ab", "addresses": ["*"] } ] }
+      ],
+      "pulled-in": [
+        { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] }
+      ]
     }
   }
 }
 ```
+
+Each of these keys is required. `freeze` and `read-sensitive` are optional. Each list holds rules: an exact value, a prefix that ends in `*`, or `*`. A rule that starts with `!` refuses, and the most specific rule decides. An empty list allows nothing.
 
 Without `capabilities`, the key inherits all the session capabilities of its creator. Stategraph masks the requested capabilities with those of the creator, so a key never exceeds the identity that created it. See [Access tokens and capabilities](/docs/admin/access-control/access-tokens) for the CLI equivalent and the full capability model.
 
@@ -43,6 +63,8 @@ Response: `201 Created`. The response shows the key only one time. Store it secu
 ```text
 GET /api/v1/user/access-tokens
 ```
+
+Returns your keys. An installation admin gets the keys of all users.
 
 Response:
 
@@ -97,7 +119,18 @@ Request and response:
 
 ```json
 {
-  "capabilities": { "preview": {} }
+  "capabilities": {
+    "access-token-create": false,
+    "access-token-refresh": false,
+    "admin": [],
+    "users-manage": [],
+    "sudo": [],
+    "preview": {
+      "modified": [ { "tenant": "*", "states": [ { "state": "*", "addresses": ["*"] } ] } ],
+      "pulled-in": [ { "tenant": "*", "states": [ { "state": "*", "addresses": ["*"] } ] } ]
+    },
+    "commit": { "modified": [], "pulled-in": [] }
+  }
 }
 ```
 
@@ -105,9 +138,10 @@ Request and response:
 
 ```text
 GET /api/v1/tenants/{tenant_id}/caps/group-rules
+GET /api/v1/tenants/{tenant_id}/caps/group-rules/{id}
 ```
 
-Lists the active capability group rules of the tenant. Requires admin of the tenant (an installation-wide admin qualifies). Each rule maps an identity-provider group `condition` to a capability `grant`. At each sign-in and each read of the user's groups, the grant is added (a union) to the capabilities of each matching user.
+Lists the active capability group rules of the tenant. With an `id`, returns one rule. Requires admin of the tenant (an installation-wide admin qualifies). Each rule maps an identity-provider group `condition` to a capability `grant`. At each sign-in and each read of the user's groups, the grant is added (a union) to the capabilities of each matching user.
 
 Response:
 
@@ -117,7 +151,21 @@ Response:
     {
       "id": "...",
       "condition": { "group": "eng-*" },
-      "grant": { "commit": { "tenants": ["550e8400-e29b-41d4-a716-446655440000"] } },
+      "grant": {
+        "access-token-create": false,
+        "access-token-refresh": false,
+        "admin": [],
+        "users-manage": [],
+        "sudo": [],
+        "preview": {
+          "modified": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ],
+          "pulled-in": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ]
+        },
+        "commit": {
+          "modified": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ],
+          "pulled-in": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ]
+        }
+      },
       "description": "Engineers may apply",
       "created_at": "2026-06-04T10:30:00Z",
       "created_by": "f30ed1f9-be44-46a3-9050-03e9561e94f0"
@@ -139,7 +187,21 @@ Request body:
 ```json
 {
   "condition": { "group": "eng-*" },
-  "grant": { "commit": { "tenants": ["550e8400-e29b-41d4-a716-446655440000"] } },
+  "grant": {
+    "access-token-create": false,
+    "access-token-refresh": false,
+    "admin": [],
+    "users-manage": [],
+    "sudo": [],
+    "preview": {
+      "modified": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ],
+      "pulled-in": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ]
+    },
+    "commit": {
+      "modified": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ],
+      "pulled-in": [ { "tenant": "550e8400-e29b-41d4-a716-446655440000", "states": [ { "state": "*", "addresses": ["*"] } ] } ]
+    }
+  },
   "description": "Engineers may apply"
 }
 ```

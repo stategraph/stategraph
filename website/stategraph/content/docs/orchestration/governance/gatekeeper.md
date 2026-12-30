@@ -6,7 +6,7 @@ order: 2
 
 
 !!! note "Pro"
-    Gatekeeper is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. The Open Source edition does not have it. See [Editions](/docs/get-started/editions).
+    Gatekeeper is a Pro feature, in Stategraph Cloud and in the self-hosted licensed build. See [Editions](/docs/get-started/editions). On the Open Source edition, do not add gates: a gated step that fails does not fail the plan, and no gate blocks the apply.
 
 Gatekeeper adds manual approval gates to your Stategraph Orchestration workflows. When a gated security scan, policy check, or custom validation fails, authorized users can approve the failure, and the apply continues. Use it when a person must decide if a violation is acceptable in context. Teams keep strict automated checks, and still allow legitimate exceptions.
 
@@ -32,6 +32,11 @@ stategraph gate approve <token>
 ```
 
 One comment can approve more than one token: `stategraph gate approve <token1> <token2>`.
+
+An approval with a token counts only when:
+
+- The approver is not the author of the pull request.
+- It is for the latest commit. After a push, approve the gate again.
 
 !!! note "Force applies bypass gates"
     A force apply ([`stategraph apply-force`](/docs/reference/orchestration/commands/apply-force)) bypasses all gates. Orchestration does not check gates and does not request gate approval.
@@ -118,7 +123,7 @@ workflows:
 
 ### Creating gates dynamically with the gates step
 
-The `gates` step runs a command and reads the gates from its standard output: a JSON object with a `gates` list. Each gate accepts the keys above, and `add_reviewers` (default `true`), which requests a pull request review from the `user:` and `team:` entries in `all_of` and `any_of`. The step always counts as failed, so that Orchestration records its gates. It never fails the plan.
+The `gates` step runs a command and reads the gates from its standard output: a JSON object with a `gates` list. Each gate accepts the keys above, and `add_reviewers` (default `true`), which requests a pull request review from the `user:` and `team:` entries in `all_of` and `any_of`. On GitLab, `add_reviewers` has no effect. The step always counts as failed, so that Orchestration records its gates. It never fails the plan.
 
 ```yaml
 workflows:

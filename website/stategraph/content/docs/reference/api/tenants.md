@@ -41,6 +41,18 @@ Request body:
 
 Response: `200 OK` with `{ "id": "...", "name": "..." }`.
 
+### Close and reopen a tenant
+
+```text
+POST /api/v1/tenants/{tenant_id}/close
+POST /api/v1/tenants/{tenant_id}/reopen
+GET  /api/v1/user/closed-tenants
+```
+
+Stategraph Cloud only (`404` elsewhere). Closing a tenant stops access to it, and its data is deleted 30 days later. Reopen it before then to keep the data. Both need a tenant administrator who is a member, and return `204`. `409`: the tenant is already closed (`TENANT_CLOSED`) or is not closed (`TENANT_NOT_CLOSED`).
+
+`closed-tenants` returns `{ "results": [ { "id", "name", "ended_at" } ] }`.
+
 ## Members
 
 ### List members
@@ -55,6 +67,7 @@ Returns a page of the active members of the tenant, oldest membership first.
 |-----------|------|----------|-------------|
 | `cursor` | query | No | Pagination cursor from a previous response's `next_cursor` |
 | `limit` | query | No | Max results (default: 25) |
+| `search` | query | No | Search by name or email |
 
 Response:
 

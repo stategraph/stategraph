@@ -20,6 +20,17 @@ val respond_error :
     the [error-response] the API conventions describe, and make sure [api.json] declares it. *)
 val respond_internal_error : ?body:string -> ('a, 'b) Brtl_ctx.t -> ('a, Brtl_rspnc.t) Brtl_ctx.t
 
+(** Log the line [<token> : <code> : <detail>] and answer [500] with an empty body. For an error arm
+    that shares its endpoint's answer with other arms but has its own log line: [code] is the log
+    code of the arm and [detail] its words after the code. [src] is the log source the fault is
+    reported under and defaults to this module's [src]; prefer passing the endpoint's own. *)
+val respond_unexpected_err :
+  ?src:Logs.src ->
+  code:string ->
+  detail:string ->
+  ('a, 'b) Brtl_ctx.t ->
+  ('a, Brtl_rspnc.t) Brtl_ctx.t
+
 (** Answer, and log, a database fault as [500]. What an endpoint should call directly when it allows
     to keep the [Pgsql_io]/[Pgsql_pool] arms disjoints from other arms.
 
@@ -89,6 +100,27 @@ type tenant_access_err =
     statement timeout as a denial. *)
 val respond_tenant_access_err :
   ('a, 'b) Brtl_ctx.t -> tenant_access_err -> ('a, Brtl_rspnc.t) Brtl_ctx.t
+
+(** Run [f] with a database connection only when [user] is a member of [tenant]. A membership or
+    database refusal is returned as a {!tenant_access_err}. *)
+val with_member_db :
+  Pgsql_pool.t ->
+  Sgs_tenant.minted Sgs_tenant.t ->
+  Sgs_user.stored Sgs_user.t ->
+  f:(Pgsql_io.t -> ('a, ([> tenant_access_err ] as 'e)) result Abb.Future.t) ->
+  ('a, 'e) result Abb.Future.t
+
+(** Run [f] only for a signed-in user with the [admin_tenant] capability for [tenant]. This checks
+    capability, not tenant membership; endpoints that require membership must check it separately.
+*)
+val as_admin :
+  'a Sgs_tenant.t ->
+  f:
+    (Sgs_user.stored Sgs_user.t ->
+    (string, unit) Brtl_ctx.t ->
+    (string, Brtl_rspnc.t) Brtl_ctx.t Abb.Future.t) ->
+  (string, unit) Brtl_ctx.t ->
+  (string, Brtl_rspnc.t) Brtl_ctx.t Abb.Future.t
 
 (** Log a caller who is not a member of the tenant with the [ACCESS_DENIED] line
     {!respond_tenant_access_err} writes, without answering: for an endpoint that answers the refusal

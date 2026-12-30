@@ -18,15 +18,16 @@ A session detects the moves for you. Terraform and OpenTofu read the `moved` blo
 
 ## Workflow
 
-Run all commands from the root module directory, where you run `stategraph tf plan`. The session applies to that module only, and keeps its state in a `.stategraph` directory next to it. Do not commit that directory while a session is open.
+Run all commands from the root module directory, where you run `stategraph tf plan`. The session applies to that module only, and keeps its state in `.stategraph/refactor.json`. Do not commit that file.
 
 ### 1. Start the session
 
 ```bash
+mkdir -p .stategraph
 stategraph refactor start
 ```
 
-This takes a snapshot of the current HCL and state for later plans to compare with.
+This takes a snapshot of the current HCL for later plans to compare with. The `.stategraph` directory must exist before you start a session.
 
 ### 2. Plan the refactor
 

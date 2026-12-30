@@ -2672,7 +2672,9 @@ CREATE TABLE public.registry_module_versions (
     commit_sha text NOT NULL,
     first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
     tag_moved_at timestamp with time zone,
-    tag_deleted_at timestamp with time zone
+    tag_deleted_at timestamp with time zone,
+    yanked_at timestamp with time zone,
+    reach_checked_at timestamp with time zone
 );
 
 
@@ -2728,6 +2730,7 @@ CREATE TABLE public.registry_tokens (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     expires_at timestamp with time zone,
+    work_manifest_id uuid,
     CONSTRAINT registry_tokens_name_check CHECK ((btrim(name) <> ''::text))
 );
 
@@ -5410,6 +5413,13 @@ CREATE INDEX registry_namespaces_tenant_id_idx ON public.registry_namespaces USI
 --
 
 CREATE INDEX registry_tokens_tenant_id_idx ON public.registry_tokens USING btree (tenant_id);
+
+
+--
+-- Name: registry_tokens_work_manifest_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX registry_tokens_work_manifest_id_idx ON public.registry_tokens USING btree (work_manifest_id) WHERE (work_manifest_id IS NOT NULL);
 
 
 --

@@ -81,6 +81,7 @@ stategraph capabilities group create --tenant <tenant-id> [capability flags] '<c
 | `--read-sensitive` | Grant read-sensitive, scoped to `--tenant`. Narrow it further with `--read-sensitive-state`. |
 | `--read-sensitive-state <STATE>` | Restrict read-sensitive to these states in `--tenant` (repeatable). A value is a state id, a prefix that ends in `*`, `*` alone, or a leading `!` to refuse. |
 | `--capabilities-json <json>` | Raw grant capabilities JSON object. Mutually exclusive with the individual capability flags. The request is refused if this grant reaches beyond the scope of `--tenant`. |
+| `--capabilities-file <file>` | As `--capabilities-json`, but read the JSON object from a file. Cannot be combined with `--capabilities-json` or the individual capability flags. |
 | `--description <text>` | Optional description of the rule. |
 
 State patterns have the same `STATE_ID=PATTERN` form as for [access tokens](/docs/admin/access-control/access-tokens): `*` for the whole state, a prefix such as `sid=module.foo.*`, and a leading `!` to deny.
@@ -97,6 +98,14 @@ stategraph capabilities group list --tenant <tenant-id>
 
 With `--format json`, each rule has `id`, `condition`, `grant`, `description`, `created_at`, and `created_by`.
 
+## stategraph capabilities group show
+
+Show one rule by id.
+
+```bash
+stategraph capabilities group show --tenant <tenant-id> <rule-id>
+```
+
 ## stategraph capabilities group delete
 
 Delete a rule by id.
@@ -106,6 +115,21 @@ stategraph capabilities group delete --tenant <tenant-id> <rule-id>
 ```
 
 The rule stops applying at the next read of each affected user's groups, or at their next sign-in when their groups cannot be read again. An unknown id, a rule of another tenant, or a rule already deleted returns `404`.
+
+## stategraph capabilities group settings
+
+Show or change the groups lifetime and the groups grace of a tenant.
+
+```bash
+stategraph capabilities group settings show --tenant <tenant-id>
+stategraph capabilities group settings set-ttl-minutes --tenant <tenant-id> 30
+stategraph capabilities group settings set-grace-hours --tenant <tenant-id> 0
+
+# Use the installation default again
+stategraph capabilities group settings set-ttl-minutes --tenant <tenant-id> --default
+```
+
+For what the two settings do, see [When a change of groups takes effect](#when-a-change-of-groups-takes-effect). For the options, see [the CLI reference](/docs/cli/capabilities).
 
 ## Example: two teams, two states
 
@@ -126,7 +150,7 @@ stategraph caps group create '{"group":"eng-*"}' --tenant "$TENANT" \
 stategraph caps group create '{"group":"platform-admins"}' --tenant "$TENANT" \
   --admin --description "Platform admins"
 
-# team-a owns the prod-network state: full plan + apply on it, nothing elsewhere.
+# team-a owns the prod-network state: this rule lets it plan and apply changes to that state only. A change may still pull in resources from other states of the tenant.
 stategraph caps group create '{"group":"team-a"}' --tenant "$TENANT" \
   --plan-modified '<prod-network-state-id>=*' --apply-modified '<prod-network-state-id>=*' \
   --description "team-a owns prod-network"
@@ -145,9 +169,12 @@ For a signed-in user, the `capabilities` object of [`stategraph user whoami`](/d
 |--------|----------|---------|
 | `GET` | `/api/v1/tenants/{tenant_id}/caps/group-rules` | List the tenant's active rules. |
 | `POST` | `/api/v1/tenants/{tenant_id}/caps/group-rules` | Create a rule. The body has `condition`, `grant` (a capabilities object), and an optional `description`. The response is the new `id`. |
+| `GET` | `/api/v1/tenants/{tenant_id}/caps/group-rules/{id}` | Show a rule. |
 | `DELETE` | `/api/v1/tenants/{tenant_id}/caps/group-rules/{id}` | Delete a rule. |
+| `GET` | `/api/v1/tenants/{tenant_id}/caps/group-settings` | Show the groups lifetime and the groups grace of the tenant. |
+| `PUT` | `/api/v1/tenants/{tenant_id}/caps/group-settings` | Replace both. The body has `groups_ttl_minutes` and `groups_grace_hours`. `null` takes the installation default. |
 
-All three need admin of the tenant (`403` otherwise). Create returns `400` when the condition is malformed or the grant is invalid, and `422` when the grant reaches beyond the tenant.
+All need admin of the tenant (`403` otherwise). Create returns `400` when the condition is malformed or the grant is invalid, and `422` when the grant reaches beyond the tenant. A settings change returns `400` when a value is out of bounds, and `409` when it changes a value that the server configuration sets. For such a setting, send the value that the `GET` returns.
 
 ## Next steps
 

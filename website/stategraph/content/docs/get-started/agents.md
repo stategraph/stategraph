@@ -31,7 +31,7 @@ The agent does the commands and the files. You do the steps in a browser: the si
 
 ## Give your agent Stategraph
 
-When Stategraph has your state, an agent can query every state with SQL, check the blast radius of a change, and plan changes. Give it a read-only or a read-write token: see [Set up your agent](/docs/ai/quickstart).
+When Stategraph has your state, an agent can query every state with SQL, check the blast radius of a change, and plan changes. Give it a read-only or a read-write token: see [Set up your agent](/docs/ai/quickstart). An agent that speaks MCP can connect to the [MCP server](/docs/ai/mcp).
 
 ## Docs as Markdown
 

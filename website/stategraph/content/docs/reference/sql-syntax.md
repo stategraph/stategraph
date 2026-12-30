@@ -10,16 +10,14 @@ Stategraph SQL is the subset of SQL that queries your infrastructure in Stategra
 ## Grammar Overview
 
 ```text
-query     := [WITH cte [, cte ...]] select [UNION [ALL] select ...] [ORDER BY order_exprs] [LIMIT n]
-cte       := name AS [MATERIALIZED] (query)
-select    := SELECT select_list FROM from_item [, from_item ...] [join ...] [WHERE expr] [GROUP BY exprs [HAVING expr]]
-from_item := table [AS alias] | unnest(expr) AS alias
-join      := {INNER | LEFT | RIGHT} JOIN table [AS alias] ON expr
+query     := [WITH cte [, cte ...]] select [{UNION | INTERSECT | EXCEPT} [ALL] select ...] [ORDER BY order_exprs] [LIMIT n] [OFFSET n]
+cte       := name AS [[NOT] MATERIALIZED] (query)
+select    := SELECT [DISTINCT [ON (exprs)]] select_list [FROM from_item [, from_item ...] [join ...]] [WHERE expr] [GROUP BY exprs] [HAVING expr]
+from_item := table [[AS] alias] | (query) [AS] alias | unnest(expr) [AS] alias
+join      := {[INNER] | LEFT [OUTER] | RIGHT [OUTER] | FULL [OUTER]} JOIN from_item {ON expr | USING (columns)} | CROSS JOIN from_item
 ```
 
-Each query needs a `FROM` clause: `SELECT 1` with no table is a parse error. Select scalar values from one of the [available tables](#available-tables) too.
-
-`ORDER BY` and `LIMIT` come after the last `UNION` term and apply to the whole result. To sort or limit one term, put that term in parentheses. `HAVING` needs `GROUP BY`. `LIMIT` takes an integer, not an expression.
+`ORDER BY` and `LIMIT` come after the last `UNION`, `INTERSECT`, or `EXCEPT` term and apply to the whole result. To sort or limit one term, put that term in parentheses. `LIMIT` and `OFFSET` take an integer, not an expression.
 
 ## SELECT Statement
 
@@ -47,7 +45,7 @@ SELECT address, type, provider FROM resources
 SELECT address AS resource_address, type AS resource_type FROM resources
 ```
 
-`AS` is required: `SELECT address a` is a parse error.
+`AS` is optional.
 
 ## FROM Clause
 
@@ -59,7 +57,7 @@ SELECT * FROM instances
 
 ### Table Aliases
 
-Alias a table with `AS`, then qualify columns with the alias. `AS` is required here too:
+Alias a table, then qualify columns with the alias. `AS` is optional here too:
 
 ```sql
 SELECT r.type, r.provider FROM resources AS r
@@ -67,7 +65,7 @@ SELECT r.type, r.provider FROM resources AS r
 
 ### JOINs
 
-Combine tables with `INNER JOIN`, `LEFT JOIN`, or `RIGHT JOIN`, and match rows with `ON`:
+Combine tables with a join, and match rows with `ON`:
 
 ```sql
 SELECT i.address, r.type
@@ -78,7 +76,7 @@ INNER JOIN resources AS r
 WHERE r.type = 'aws_instance'
 ```
 
-A query can have more than one join. Write the join type: `JOIN` alone, `LEFT OUTER JOIN`, `FULL JOIN`, and `CROSS JOIN` are parse errors.
+A query can have more than one join. `JOIN` alone is an inner join. `LEFT JOIN`, `RIGHT JOIN`, `FULL JOIN`, `CROSS JOIN`, and `USING (column)` also work. With `USING`, still qualify the shared column: without a table name it returns `AMBIGUOUS_COLUMN_ERR`.
 
 ### Available Tables
 
@@ -101,6 +99,8 @@ A query can have more than one join. Write the join type: `JOIN` alone, `LEFT OU
 | `focus_billing_sources` | FOCUS billing sources for cost |
 | `security_scans`, `security_scan_findings` | Security scans and their findings |
 | `hcl`, `hcl_refs` | Stored HCL blocks and the references between them |
+| `tf_modules`, `tf_module_calls`, `tf_module_hcl`, `tf_module_hcl_refs` | Remote modules: their calls, their HCL blocks, and the references between them |
+| `filepath_refs`, `hcl_hints`, `tf_module_revision_hashes`, `tf_module_revision_node_hashes` | File references and module bookkeeping |
 | `files`, `tfvars` | Data files and variable definitions of a state, with ephemeral tfvar values masked |
 | `transaction_plan_operations`, `transaction_output_chunks` | Per-resource plan operations and apply output of transactions |
 | `transaction_subgraphs`, `revision_hashes`, `revision_tx_hashes` | Transaction and revision bookkeeping |
@@ -138,7 +138,7 @@ WHERE type = 'aws_instance'
 
 ### Identifiers
 
-Table and column names are lowercase and case-sensitive: `ADDRESS` is an unknown column. Quoted names, such as `"address"`, are not supported. Qualify a column with its table name or alias:
+Table and column names are lowercase and case-sensitive: `ADDRESS` is an unknown column. A quoted name, such as `"address"`, can hold letters, digits, and underscores, and cannot start with a digit. Qualify a column with its table name or alias:
 
 ```sql
 SELECT instances.address, status FROM instances
@@ -164,7 +164,7 @@ SELECT instances.address, status FROM instances
 | `-` (unary) | Negation | `-cardinality(dependencies)` |
 | `\|\|` | String concatenation | `'hello' \|\| ' world'` |
 
-`!=` and `%` are not supported. Use `<>` for not equal.
+`!=` is the same as `<>`. `%` is not supported.
 
 ### NULL Handling
 
@@ -232,7 +232,7 @@ A JSON value to a number:
 SELECT (attributes->>'volume_size')::integer FROM instances
 ```
 
-The syntax is `expression::type`. The target types are `text`, `integer`, `bigint`, `smallint`, `real`, `boolean`/`bool`, `jsonb`, `timestamptz`, and `uuid`, in lowercase. A cast to another type, such as `numeric` or `interval`, returns `CAST_ERR`. `CAST(expression AS type)` is not supported.
+The syntax is `expression::type` or `CAST(expression AS type)`. The target types are `text`, `integer`, `bigint`, `smallint`, `real`, `boolean`/`bool`, `jsonb`, `timestamptz`, and `uuid`. A cast to another type, such as `numeric` or `interval`, returns `CAST_ERR`.
 
 ## JSON Operators
 
@@ -244,9 +244,10 @@ These operators read JSON columns, such as `attributes`.
 |----------|-------------|---------|
 | `->` | Get JSON value | JSON |
 | `->>` | Get JSON as text | Text |
+| `#>` | Get nested path as JSON | JSON |
 | `#>>` | Get nested path as text | Text |
 
-The path of `#>>` is a string literal, such as `'{tags,Name}'`. `#>` is not supported.
+The path of `#>` and `#>>` is a string literal, such as `'{tags,Name}'`.
 
 ### Examples
 
@@ -295,7 +296,7 @@ SELECT COUNT(*) FROM resources
 
 ### GROUP BY
 
-The alias cannot be `count`, a reserved keyword. Use another alias, such as `total`:
+Give the count an alias:
 
 ```sql
 SELECT type, COUNT(*) AS total
@@ -381,9 +382,6 @@ SELECT 'gcp' AS cloud, COUNT(*) FROM gcp
 
 ### Built-in Functions
 
-!!! note "Function names are lowercase"
-    Function names are case-sensitive and must be lowercase.
-
 | Function | Description | Example |
 |----------|-------------|---------|
 | `count(*)` | Count rows | `count(*)` |
@@ -398,7 +396,7 @@ The allowed functions are below. Any other function returns `FUNC_ACCESS_ERR`.
 | Kind | Functions |
 |------|-----------|
 | Conditional | `coalesce`, `nullif`, `greatest`, `least` |
-| Aggregate | `count(*)`, `sum`, `avg`, `min`, `max`, `bool_and`, `bool_or`, `string_agg`, `array_agg`, `json_agg`, `jsonb_agg` |
+| Aggregate | `count`, `sum`, `avg`, `min`, `max`, `bool_and`, `bool_or`, `string_agg`, `array_agg`, `json_agg`, `jsonb_agg` |
 | String | `lower`, `upper`, `length`, `trim`, `ltrim`, `rtrim`, `substr`, `replace`, `split_part`, `strpos`, `starts_with`, `concat`, `concat_ws`, `regexp_replace`, `to_char` |
 | Numeric | `abs`, `ceil`, `floor`, `round`, `trunc` |
 | JSON | `to_jsonb`, `json_build_object`, `jsonb_build_object`, `json_build_array`, `jsonb_build_array`, `json_array_length`, `jsonb_array_length`, `json_typeof`, `jsonb_typeof`, `jsonb_extract_path_text`, `jsonb_pretty` |
@@ -411,16 +409,19 @@ From highest (binds tightest) to lowest:
 
 1. `.` (field access), `[]` (index)
 2. `::` (type cast)
-3. `-` (unary negation), `NOT`
-4. `->`, `->>`, `#>>` (JSON)
-5. `\|\|` (concatenation)
-6. `*`, `/`
-7. `+`, `-`
-8. `=`, `<>`, `<`, `>`, `<=`, `>=`, `@>`, `IS`, `IS NOT`, `IS DISTINCT FROM`, `IS NOT DISTINCT FROM`, `IN`, `LIKE`, `ILIKE`, `NOT LIKE`, `NOT ILIKE`
-9. `AND`
-10. `OR`
+3. `AT TIME ZONE`
+4. `-` (negation)
+5. `*`, `/`
+6. `+`, `-`
+7. `||`, `->`, `->>`, `#>`, `#>>`, `@>`, `~`, `!~`
+8. `IN`, `LIKE`, `ILIKE`, and their `NOT` forms
+9. `=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`
+10. `IS`, `IS NOT`, `IS DISTINCT FROM`, `IS NOT DISTINCT FROM`
+11. `NOT`
+12. `AND`
+13. `OR`
 
-`NOT` binds tighter than a comparison, so put the condition after `NOT` in parentheses: `NOT (type = 'null_resource')`.
+Comparisons do not chain: `a < b < c` is a parse error. Put a JSON operator in parentheses before arithmetic: `(attributes->>'volume_size')::integer + 10`.
 
 Use parentheses to change the order, or when you are not sure:
 
@@ -430,45 +431,53 @@ SELECT * FROM resources WHERE (type = 'aws_instance' OR type = 'aws_eip') AND mo
 
 ## Unsupported Constructs
 
-These constructs return an error:
+These constructs return an error, most of them `CONSTRUCT_NOT_ALLOWED_ERR`:
 
-- `CASE ... WHEN ... THEN ... END` expressions
-- `DISTINCT`, including `COUNT(DISTINCT ...)`
-- `OFFSET`
-- `NOT IN`
-- `BETWEEN`
-- `INTERSECT` and `EXCEPT`
-- `WITH RECURSIVE`
+- `BETWEEN`, a parse error (`QUERY_ERR`): use `>=` and `<=`
+- `DISTINCT` inside an aggregate, such as `COUNT(DISTINCT ...)`: use `SELECT DISTINCT` in a CTE, then count
+- `ORDER BY` inside a function call, or `FILTER` after it
 - Window functions (`OVER (...)`)
-- Derived tables (subqueries in the `FROM` clause)
+- `GROUPING SETS`
+- `WITH RECURSIVE`, and a column list on a CTE
 - Qualified star (`t.*`): list the columns explicitly
+- A nested `SELECT` as a value, such as `(SELECT ...)` in the select list or after `=`. A nested `SELECT` in `EXISTS (...)` or `[NOT] IN (...)` works
+- `LATERAL`, a function call in `FROM` other than `unnest` of one array with an alias, and a column list on an alias
+- `ARRAY[...]`, array slices, `EXTRACT`, `SUBSTRING(... FROM ...)`, `POSITION(... IN ...)`, `COLLATE`, `LIKE ... ESCAPE`, `%`, `&`, `?`, `~*`, and `!~*`
+- Schema-qualified names, such as `public.states`
 
-Subqueries work only in `EXISTS (...)` and `IN (...)`. `UNION ALL` and `MATERIALIZED` CTEs also work.
+`CASE`, `SELECT DISTINCT`, `DISTINCT ON`, `OFFSET`, `NOT IN`, `UNION`, `INTERSECT`, `EXCEPT`, `NULLS FIRST` and `NULLS LAST`, `~` and `!~`, `AT TIME ZONE`, and a nested `SELECT` in `FROM` with an alias all work.
 
 ## Differences from PostgreSQL
 
 Stategraph SQL checks and rewrites each query before PostgreSQL runs it. These rules differ from PostgreSQL:
 
-- A query cannot contain comments, `--` or `/* */`.
-- A query is one statement. Do not put two statements in one query, and do not end a query with `;`.
-- `count` works only as `count(*)`. `count(address)` and `count(DISTINCT type)` are parse errors.
-- In `ORDER BY`, use an alias only when it names a column or `count(*)`. For another expression, such as `sum(...)` or a function call, repeat the expression: `ORDER BY sum(monthly_cost::real) DESC`.
+- A query is one statement. A final `;` is accepted.
+- `count(DISTINCT type)` is not allowed. Use `SELECT DISTINCT` in a CTE, then count.
+- An alias works in `ORDER BY`, `GROUP BY`, and `DISTINCT ON`. In `WHERE`, `HAVING`, and `ON` it is an unknown column.
 - `ORDER BY 1` and `GROUP BY 1` do not refer to a column position. The number is a value. Write the column name.
 - `ANY(...)` is not allowed. To find a value in an array column, convert the array to JSON: `to_jsonb(dependencies) @> '["aws_vpc.main"]'::jsonb`. Or use `unnest` in `FROM`.
 - A string literal is `text`. Compared with a `uuid` or `timestamptz` column, it takes the type of the column. Cast it where a function or operator needs another type: `attributes->'tags' @> '{"Environment": "production"}'::jsonb`.
 - An integer literal is `bigint`. Cast it where a function or operator needs `integer`: `substr(name, 1::integer, 3::integer)`, `array_length(dependencies, 1::integer)`, `attributes->'ingress'->0::integer`.
-- When one side of a comparison or arithmetic operator is a column, the other side must be a column or a literal that fits the column type. A function call, a cast, arithmetic, `||`, or a negative number there returns `TYPE_MISMATCH_ERR`.
-- To compare a column with an expression, cast the column: `created_at::timestamptz > date_trunc('week', now())`.
+- A literal next to a column in a comparison or arithmetic must be of the kind that the column holds: a number for a number column, a string for a text, `uuid`, `timestamptz`, or JSON column. Another kind returns `TYPE_MISMATCH_ERR`. A string that PostgreSQL cannot read as the type, such as `'abc'` for a `uuid`, returns `QUERY_ERR`.
 - In `GROUP BY`, an expression with a literal does not match the same expression in the select list. PostgreSQL rejects the query. For a JSON value, use `#>>` in both places: `GROUP BY attributes#>>'{instance_type}'`.
 - For another such expression, compute it in a CTE, then group by the CTE column.
 
 ## Reserved Keywords
 
 ```text
-ALL, AND, AS, ASC, BY, COUNT, DESC, EXISTS, FALSE, FROM, GROUP,
-HAVING, ILIKE, IN, INNER, IS, JOIN, LEFT, LIKE, LIMIT, MATERIALIZED, NOT,
-NULL, ON, OR, ORDER, RIGHT, SELECT, TRUE, UNION, UNNEST, WHERE, WITH
+AFTER, ALL, ALTER, AND, ARRAY, AS, ASC, ATTACH, BEFORE, BY, CASE, CAST, CHECK,
+COLLATE, COLUMN, CONCURRENTLY, CONFLICT, CONSTRAINT, COST, CREATE, CROSS, DEFAULT,
+DELETE, DESC, DISTINCT, DO, DROP, EACH, ELSE, END, ESCAPE, EXCEPT, EXECUTE, EXISTS,
+EXTENSION, EXTRACT, FALSE, FILTER, FOR, FOREIGN, FROM, FULL, GRANT, GROUP, HAVING, IF,
+ILIKE, IMMUTABLE, IN, INNER, INSERT, INSTEAD, INTERSECT, INTERVAL, INTO, IS, JOIN,
+LANGUAGE, LATERAL, LEFT, LIKE, LIMIT, LIST, MATERIALIZED, NOT, NOTHING, NOWAIT, NULL, OF,
+OFFSET, ON, ONLY, OR, ORDER, OUTER, OVER, PARALLEL, PARTITION, POSITION, PRECISION,
+PRIMARY, RANGE, RECURSIVE, REFERENCES, RETURNING, RETURNS, REVOKE, RIGHT, SECURITY,
+SELECT, SET, SETOF, STABLE, STATEMENT, STRICT, SUBSTRING, TABLE, THEN, TRIGGER, TRUE,
+UNION, UNIQUE, UNNEST, UPDATE, USING, VALID, VALUES, VARYING, VOLATILE, WHEN, WHERE, WITH
 ```
+
+To use one of these words as a name, quote it: `SELECT monthly_cost AS "cost"`.
 
 Write a keyword in all lowercase or all uppercase: `select` and `SELECT` work, but `Select` does not.
 
@@ -504,7 +513,7 @@ WHERE type = 'aws_instance'
 
 ### Aggregations
 
-Count by type. Order by the aggregate expression, not by the alias:
+Count by type:
 
 ```sql
 SELECT type, COUNT(*) AS total
@@ -574,6 +583,9 @@ The API returns these errors with HTTP 400, in a JSON body with the error `id` a
 | `TABLE_ACCESS_ERR` | A table that is not in the [available tables](#available-tables) |
 | `FUNC_ACCESS_ERR` | A function that is not in the [allowed functions](#built-in-functions) |
 | `CAST_ERR` | A cast to a type that is not allowed |
+| `CONSTRUCT_NOT_ALLOWED_ERR` | SQL that parses but is not allowed. See [Unsupported Constructs](#unsupported-constructs). |
+| `INVALID_IDENTIFIER_ERR` | A quoted name with a character other than a letter, a digit, or an underscore, or that starts with a digit |
+| `APPLY_PAGE_ERR` | The request has a page cursor that the query cannot use: the query has no `ORDER BY`, uses `DISTINCT` or a set operation, orders by an expression, or orders by other columns than the cursor |
 | `TYPE_MISMATCH_ERR` | A column compared with a value that does not fit its type. See [Differences from PostgreSQL](#differences-from-postgresql). |
 | `TIMEOUT_ERR` | The query ran longer than `STATEGRAPH_DB_STATEMENT_TIMEOUT`, `30s` by default |
 

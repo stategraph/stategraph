@@ -4,7 +4,7 @@ description: Connect Stategraph Orchestration to Google Cloud with a service acc
 order: 4
 ---
 
-Stategraph Orchestration gets credentials for your Google Cloud project from a service account key or from OIDC. Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
+Stategraph Orchestration gets credentials for your Google Cloud project from a service account key or from OIDC. OIDC works on GitHub Actions only: on GitLab CI, use [static credentials](/docs/orchestration/cloud-providers/gcp/static-credentials). Plans and applies run on your GitHub Actions or GitLab CI runners, so the credentials stay there. The server never holds your cloud credentials.
 
 ## Setup options
 

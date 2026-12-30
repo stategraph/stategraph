@@ -36,6 +36,7 @@ To keep Spacelift and only send its plans and applies through the `stategraph` C
 ## Before you begin
 
 - Connect the repository to Orchestration. See [Stategraph Cloud](/docs/get-started/quickstart/cloud) or [Self-hosted](/docs/admin/self-hosting).
+- For gates, or drift detection on more than one schedule, use Stategraph Cloud or the self-hosted licensed build. Both are Pro features. An Open Source server rejects a configuration with more than one drift schedule. It accepts a gate but does not enforce it, so a failed policy check with a gate does not stop the apply. See [Editions](/docs/get-started/editions).
 - Install Python 3.8 or later and PyYAML, and the [Stategraph CLI](/docs/cli).
 - Create an API key in Spacelift under **Organization settings → API keys**, with admin access to the space of the stacks. It reads stacks, contexts, and state.
 - For Infrastructure as a Database, export `STATEGRAPH_API_BASE`, `STATEGRAPH_API_KEY`, and `STATEGRAPH_TENANT_ID`. See [Use with Orchestration](/docs/infrastructure-as-a-database/orchestration).

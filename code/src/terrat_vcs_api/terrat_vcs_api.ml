@@ -68,7 +68,11 @@ module type CONFIG = sig
   type t
   type vcs_config
 
-  val make : config:Terrat_config.t -> vcs_config:vcs_config -> unit -> t
+  (** What the provider caches across calls, if anything. A provider with no cache of its own uses
+      [unit] and ignores the argument. *)
+  type api_cache
+
+  val make : ?api_cache:api_cache -> config:Terrat_config.t -> vcs_config:vcs_config -> unit -> t
   val config : t -> Terrat_config.t
   val vcs_config : t -> vcs_config
 end
@@ -169,12 +173,11 @@ module type S = sig
     Ref.t ->
     (Ref.t option, [> call_err ]) result Abb.Future.t
 
-  (** The same as {!fetch_branch_sha}, but the answer can be kept for a short time, to save calls to
-      the forge.
-
-      Use this only where a slightly old SHA errs on the safe side: the configuration load of the
-      default branch, which changes infrequently, and the heads that the start of a run records,
-      where an older head makes the range that the result compares larger and never hides a change.
+  (** The same as {!fetch_branch_sha}. The name records where a slightly old SHA errs on the safe
+      side: the configuration load of the default branch, which changes infrequently, and the heads
+      that the start of a run records, where an older head makes the range that the result compares
+      larger and never hides a change. No VCS API keeps a separate copy of the answer; the forge's
+      response cache may answer without a full response.
 
       Do not use it to find the ref that a run executes against, or the heads that a result is
       compared with. That answer must be current. Use {!fetch_branch_sha} there. *)

@@ -9,7 +9,9 @@ Each plan and apply that Stategraph Orchestration runs on your CI runners needs 
 
 ## OIDC
 
-The `oidc` step authenticates to a cloud provider for the run. Compared with static credentials:
+The `oidc` step authenticates to a cloud provider for the run. It uses the OIDC token of GitHub Actions, so it runs only on GitHub. On GitLab, use [static credentials](#static-credentials) or a [credential script](#custom-credential-scripts).
+
+Compared with static credentials:
 
 - Credentials are issued for each run and expire quickly, which limits the damage of a leak.
 - No long-lived keys are in your repository settings.
@@ -208,9 +210,13 @@ An example script:
 environment=$1    # e.g. "production" or "staging"
 access_level=$2   # e.g. "read-only" or "read-write"
 
-aws sts assume-role \
+credentials=$(aws sts assume-role \
   --role-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:role/${environment}-${access_level}" \
-  --role-session-name "stategraph-${environment}"
+  --role-session-name "stategraph-${environment}" \
+  --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' \
+  --output text)
+read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN <<< "$credentials"
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 ```
 
 Source it in the workflow:
@@ -221,10 +227,15 @@ workflows:
     plan:
       - type: env
         method: source
-        cmd: ["./generate-aws-credentials.sh", "production", "read-only"]
+        sensitive: true
+        cmd: ["${TERRATEAM_ROOT}/generate-aws-credentials.sh", "production", "read-only"]
       - type: init
       - type: plan
 ```
+
+- The script must export the variables.
+- Orchestration logs what the script prints, so do not print credentials. `sensitive: true` masks the variables that the script changes.
+- Steps run in the directory of the plan, so give the path from `TERRATEAM_ROOT`, the root of the repository.
 
 ## Next steps
 

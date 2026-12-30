@@ -404,7 +404,8 @@ hcl_refs as not materialized (
     hr.is_bare as is_bare,
     hr.resolvable as resolvable,
     hr.from_depends_on as from_depends_on,
-    hr.to_call as to_call
+    hr.to_call as to_call,
+    hr.ref_state_id as ref_state_id
   from hcl_refs as hr
   inner join states as s
     on s.id = hr.state_id

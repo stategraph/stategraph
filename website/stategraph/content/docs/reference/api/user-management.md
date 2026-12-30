@@ -9,9 +9,9 @@ These endpoints list, create, update, and delete users, change their passwords, 
 
 ## Permissions
 
-- Each endpoint requires an `admin` or `users-manage` grant of any scope.
-- Update, delete, and change password also require strictly more authority than the target user, who must belong only to tenants that your grant reaches. Otherwise the answer is `403 CAPABILITY_UNAUTHORIZED`.
-- Get user details requires only that the user belongs to tenants that your grant reaches.
+- Each endpoint requires an `admin` or `users-manage` grant of any scope, except on your own user: you can always get your details, update your `name` and `avatar_url`, and change your password with `current_password`. Only an installation admin can change `email` or `is_instance_admin`.
+- For another user, update, delete, and change password also require strictly more authority than the target user, who must belong only to tenants that your grant reaches. Otherwise the answer is `403 CAPABILITY_UNAUTHORIZED`.
+- Get user details requires only that the user belongs to at least one tenant that your grant reaches.
 
 See [Tenants](/docs/admin/access-control/tenants) for who can act on whom.
 
@@ -92,7 +92,7 @@ Response:
 }
 ```
 
-The response also includes `auth_origin` (how the user authenticates) and `avatar_url` when they are set.
+The response also includes `auth_origin` (how the user authenticates) and `avatar_url` when they are set, `tenants` (the memberships that you can see), `tenants_complete` (`false` when the user has others), and `capabilities` when you are the user or have authority over the user.
 
 ### Create user
 
@@ -153,9 +153,9 @@ Request body:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `name` | string | No | Display name |
-| `email` | string | No | Email address (admin sessions only) |
+| `email` | string | No | Email address (installation admins only) |
 | `avatar_url` | string | No | Avatar URL |
-| `is_instance_admin` | boolean | No | Grant or revoke the installation-wide admin capability (admin sessions only), the same write and the same refusals as `POST /api/v1/users/set-instance-admin`. Omit it to leave the admin grant of the user unchanged. |
+| `is_instance_admin` | boolean | No | Grant or revoke the installation-wide admin capability (installation admins only), the same write and the same refusals as `POST /api/v1/users/set-instance-admin`. Omit it to leave the admin grant of the user unchanged. |
 
 Response: `200 OK` with the updated user object, with the same `admin_rights` object as the users list and the user details.
 

@@ -5,7 +5,7 @@ order: 2
 ---
 
 
-Local authentication signs users in to Stategraph with an email and a password, and you manage users, passwords, and service accounts in Stategraph, with no OAuth provider. It is ready for production. For Google Workspace or another identity provider, see [Google OAuth](/docs/admin/access-control/google-oauth) or [OIDC](/docs/admin/access-control/oidc).
+Local authentication signs users in to Stategraph with an email and a password, and you manage users, passwords, and service accounts in Stategraph, with no OAuth provider. It is ready for production. For Google Workspace, GitHub, or another identity provider, see [Google OAuth](/docs/admin/access-control/google-oauth), [GitHub OAuth](/docs/admin/access-control/github), or [OIDC](/docs/admin/access-control/oidc).
 
 ## How it works
 
@@ -60,7 +60,13 @@ You cannot remove your own admin privileges, and nobody can remove them from the
 
 Deleting follows the password reset rule, and instance admins can delete each other. A `users-manage` holder deletes only ordinary users that belong to tenants it manages. An instance admin deletes users under **Settings > Admin**.
 
-Stategraph soft-deletes users: it marks them as deleted in the database, and does not remove them. Their API keys stop working immediately.
+Stategraph soft-deletes users: it marks them as deleted in the database, and does not remove them. Their API keys and browser sessions stop working immediately. You cannot delete your own account or the last installation admin.
+
+From the CLI, pass the ID that `stategraph user list` shows:
+
+```bash
+stategraph user delete <user-id>
+```
 
 ## Service accounts (API users)
 
@@ -220,7 +226,7 @@ Query parameters:
 - `cursor`: opaque cursor from a previous response's `next_cursor`. Omit it for the first page.
 - `limit`: maximum results. Default 25, clamped to the server's maximum.
 
-To fetch the next page, pass `next_cursor` back as `cursor`.
+To fetch the next page, pass `next_cursor` back as `cursor`, or follow the `Link` header with `rel="next"`. A caller whose `admin` or `users-manage` capability covers only some tenants gets the members of those tenants.
 
 Response:
 
@@ -262,7 +268,7 @@ Response:
 }
 ```
 
-The response also includes `auth_origin` (how the user authenticates), and `avatar_url` when available. In `admin_rights`, which the users list and `PUT /api/v1/users/update` also report, `is_instance_admin` is admin over the whole installation and `is_tenant_admin` over named tenants only. They are never both true.
+The response also includes `auth_origin` (how the user authenticates), `tenants` (the tenants of the user that you can see), `tenants_complete` (whether that list is complete), and, when available, `capabilities` and `avatar_url`. In `admin_rights`, which the users list and `PUT /api/v1/users/update` also report, `is_instance_admin` is admin over the whole installation and `is_tenant_admin` over named tenants only. They are never both true.
 
 #### Create user
 
@@ -394,7 +400,7 @@ With an existing API key, `stategraph user access-tokens create` creates least-p
 ## Transitioning to OAuth
 
 1. As an instance admin, create an API key under **Settings > API Keys**. After the change, it is how you [make an OAuth user an instance admin](/docs/admin/access-control/local-authentication#make-an-oauth-user-an-instance-admin).
-2. Set the OAuth environment variables. See [Google OAuth](/docs/admin/access-control/google-oauth) or [OIDC](/docs/admin/access-control/oidc).
+2. Set the OAuth environment variables. See [Google OAuth](/docs/admin/access-control/google-oauth), [GitHub OAuth](/docs/admin/access-control/github), or [OIDC](/docs/admin/access-control/oidc).
 3. Restart Stategraph.
 
 After the change:
@@ -414,13 +420,14 @@ stategraph user list --search jane@example.com # Find the user id of the OAuth u
 stategraph user set-instance-admin <user-id>   # Make the OAuth user an admin
 ```
 
-The user signs in again to get the grant, and can then manage admin access from the console, as in [Managing admin access](/docs/admin/access-control/local-authentication#managing-admin-access).
+The grant applies at the next request of the user, without a new sign-in. After a reload of the page, the user can manage admin access from the console, as in [Managing admin access](/docs/admin/access-control/local-authentication#managing-admin-access).
 
 If no instance admin has an API key, turn off OAuth, sign in with the local admin's password, create a key, and turn OAuth back on.
 
 ## Next steps
 
 - [Configure Google OAuth](/docs/admin/access-control/google-oauth) for SSO
+- [Configure GitHub OAuth](/docs/admin/access-control/github) for GitHub organizations
 - [Configure OIDC](/docs/admin/access-control/oidc) for other providers
 - [Set up Infrastructure as a Database](/docs/infrastructure-as-a-database/setup)
 - [Set up CI/CD with service accounts](/docs/admin/access-control#cicd-setup)

@@ -72962,13 +72962,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Get all references a commit is pushed to",
-            "schema": {
-              "items": {
-                "$ref": "#/components/schemas/API_Entities_BasicRef"
-              },
-              "type": "array"
-            }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/API_Entities_BasicRef"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Get all references a commit is pushed to"
           },
           "404": {
             "description": "Not found"
@@ -74235,13 +74239,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Get a project repository tags",
-            "schema": {
-              "items": {
-                "$ref": "#/components/schemas/API_Entities_Tag"
-              },
-              "type": "array"
-            }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/API_Entities_Tag"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Get a project repository tags"
           },
           "403": {
             "description": "Unauthenticated"

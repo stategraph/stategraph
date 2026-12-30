@@ -22,7 +22,7 @@ Define stacks in the `stacks` section of `.stategraph/config.yml`.
 1. There are two kinds of stack. A regular stack is a set of directories and workspaces that a tag query selects. A nested stack is a list of other stacks.
 2. Each directory and workspace belongs to exactly one stack.
 3. Stack rules are transitive. If stack C must plan after B applies, and B must plan after A applies, then a change to A and C (not B) still orders C after A.
-4. Stacks can define variables. They are available in the `workflows` section as `${name}`, and as environment variables in the run.
+4. Stacks can define variables. They are available as `${name}` in the commands and arguments of workflow steps, in the commands of the `custom` engine, and in the `environment` of a workflow, and as environment variables in the run. They do not work in the version keys of `engine`.
 
 ## Building the pipeline
 

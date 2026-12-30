@@ -2067,12 +2067,18 @@ module Create_registry_module = struct
       [@@deriving yojson { strict = false; meta = false }, show, eq]
     end
 
+    module Bad_gateway = struct
+      type t = Sgs_api_components.Error_response.t
+      [@@deriving yojson { strict = false; meta = false }, show, eq]
+    end
+
     type t =
       [ `Created of Created.t
       | `Bad_request of Bad_request.t
       | `Unauthorized
       | `Forbidden of Forbidden.t
       | `Conflict of Conflict.t
+      | `Bad_gateway of Bad_gateway.t
       ]
     [@@deriving show, eq]
 
@@ -2083,6 +2089,7 @@ module Create_registry_module = struct
         ("401", fun _ -> Ok `Unauthorized);
         ("403", Openapi.of_json_body (fun v -> `Forbidden v) Forbidden.of_yojson);
         ("409", Openapi.of_json_body (fun v -> `Conflict v) Conflict.of_yojson);
+        ("502", Openapi.of_json_body (fun v -> `Bad_gateway v) Bad_gateway.of_yojson);
       ]
   end
 

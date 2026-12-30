@@ -1,5 +1,14 @@
 (library
  (name githubc2_abb)
- (libraries abb containers logs openapi openapic_abb)
+ (libraries
+  abb
+  containers
+  duration
+  logs
+  openapi
+  openapic_abb
+  openapic_abb_io_404
+  openapic_abb_io_etag
+  uri)
  (preprocess
   (pps ppx_deriving.show)))

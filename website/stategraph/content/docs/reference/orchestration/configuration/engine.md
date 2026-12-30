@@ -28,6 +28,8 @@ engine:
 
 `name` is required when `engine` is set. The other keys depend on the engine.
 
+Without a version here, in `default_tf_version`, or in a version file such as `.terraform-version`, Orchestration uses Terraform `1.5.7`, OpenTofu `1.9.0`, and Terragrunt `0.75.3`.
+
 `default_tf_version` is an older, top-level form of `engine`. Without `engine`, `default_tf_version: "1.5.0"` is the same as `engine: { name: terraform, version: "1.5.0" }`. With `engine`, it sets the Terraform version of the `terragrunt`, `cdktf`, and `stategraph` engines that do not set `tf_version`. Use `engine`.
 
 ### terraform and tofu
@@ -89,11 +91,11 @@ Each step is optional. Orchestration skips a step that you do not set.
 | Key | Type | Description |
 | --- | --- | --- |
 | `init` | array | The command for the init step |
-| `plan` | array | The command for the plan step. To pass a plan file to the apply step, write it to the path in `TERRATEAM_PLAN_FILE`. The file format is up to your engine. |
+| `plan` | array | The command for the plan step. To pass a plan file to the apply step, write it to the path in `TERRATEAM_PLAN_FILE`. The file format is up to your engine. Exit code `0` means that the plan has changes, `2` means that it has no changes, and any other code is a failure. |
 | `diff` | array | The command that prints a readable diff of the plan |
 | `resource_summary` | array | The command that prints the resource counts of the plan as a JSON object with the integer keys `created`, `updated`, `replaced`, `deleted`, and `imported`. It runs after a plan with changes, and the counts show in the status check description and the summary comment. The status check description shows `imported` only when it is above zero. Orchestration skips the counts when the command fails or prints no JSON object. |
 | `apply` | array | The command for the apply step |
-| `unsafe_apply` | array | The command for [`stategraph apply-autoapprove`](/docs/reference/orchestration/commands/apply-autoapprove), which applies with no stored plan file |
+| `unsafe_apply` | array | Reserved for [`stategraph apply-autoapprove`](/docs/reference/orchestration/commands/apply-autoapprove). Orchestration does not run that command, so this key has no effect. |
 | `outputs` | array | The command that returns the output values as a JSON string |
 
 ## outputs
@@ -138,7 +140,7 @@ engine:
   tf_cmd: tofu
 ```
 
-### Using CDKTF with the Latest Terraform Version
+### Using CDKTF with the Default Terraform Version
 
 ```yaml
 engine:

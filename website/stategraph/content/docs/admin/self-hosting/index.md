@@ -88,11 +88,11 @@ Each feature is off by default. To turn one on, set its variables in the contain
 |---------|---------|
 | [State cost](/docs/admin/self-hosting/cost), Enterprise | `STATEGRAPH_COST_ENABLED=true` |
 | [Security scanning](/docs/admin/self-hosting/security-scanning), Enterprise | `STATEGRAPH_SECURITY=1` |
-| [Google or OIDC sign-in](/docs/admin/access-control) | `STATEGRAPH_OAUTH_TYPE=google` or `oidc` |
+| [Google, GitHub, or OIDC sign-in](/docs/admin/access-control) | `STATEGRAPH_OAUTH_TYPE=google`, `github`, or `oidc` |
 
 Cost estimates in pull requests run Infracost on your runner, in both editions: see [Cost estimation in pull requests](/docs/orchestration/external-tools/infracost) for the Infracost API key.
 
-Stategraph reads the Orchestration and state cost settings only at a start with its default command. With an overridden `command:` or `entrypoint:`, they have no effect.
+Keep the default command of the image. It starts the web server, the Stategraph server, and, with `STATEGRAPH_COST_ENABLED=true`, the pricing service.
 
 ## Move to the licensed build
 

@@ -22,6 +22,8 @@ destination_branches: []
 | `branch` | string | The branch that the pull request merges into. |
 | `source_branches` | array | The branches that can merge into `branch`. Default is `['*']`. |
 
+Orchestration uses the first entry whose `branch` matches the destination branch, so put all source branches of one destination in one entry. Matching ignores case.
+
 If no entry matches the pull request, Orchestration does not plan or apply it. After a `stategraph plan` comment, Orchestration comments that the branches do not match.
 
 Orchestration reads `destination_branches` from the default branch while the key is in [`default_branch_overrides`](/docs/reference/orchestration/configuration/default-branch-overrides), as it is by default.

@@ -2,6 +2,23 @@ module Github : sig
   type t [@@deriving show]
 
   val api_base_url : t -> Uri.t
+
+  (** The capacity, in kilobytes, of the cache that replays GitHub 404 GET responses. Set by
+      [GITHUB_API_CACHE_404_CAPACITY_KB]; default 1024 kilobytes. Only a positive integer is
+      accepted: an unset value reads as the default, and an empty, malformed, zero, or negative
+      value is a config error. *)
+  val api_cache_404_capacity_kb : t -> int
+
+  (** The lifetime, in seconds, of a cached GitHub 404 response. Set by
+      [GITHUB_API_CACHE_404_TTL_SECONDS]; default 60 seconds. The validation rules are the same as
+      [api_cache_404_capacity_kb]. *)
+  val api_cache_404_ttl_seconds : t -> int
+
+  (** The capacity, in megabytes, of the process-wide cache that revalidates GitHub responses. Set
+      by [GITHUB_API_CACHE_CAPACITY_MB]; default 100 megabytes. The validation rules are the same as
+      [api_cache_404_capacity_kb]. *)
+  val api_cache_capacity_mb : t -> int
+
   val app_client_id : t -> string
   val app_client_secret : t -> string
   val app_id : t -> string

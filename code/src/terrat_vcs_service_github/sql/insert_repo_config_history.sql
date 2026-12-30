@@ -12,3 +12,4 @@ inner join github_repositories_map as grm
 where gim.installation_id = $installation_id
 on conflict (installation, repo, branch, sha) where kind = 'derived'
 do update set data = excluded.data, created_at = now()
+where repo_configs.data is distinct from excluded.data

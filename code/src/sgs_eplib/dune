@@ -3,6 +3,7 @@
  (wrapped false)
  (libraries
   brtl
+  brtl_ep
   cohttp
   containers
   logs
@@ -10,6 +11,7 @@
   pgsql_pool
   sgs_api
   sgs_tenant
+  sgs_user
   sln
   uri
   uuidm

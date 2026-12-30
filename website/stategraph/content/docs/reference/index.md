@@ -30,6 +30,7 @@ Stategraph Orchestration reads its configuration from `.stategraph/config.yml`. 
 - [lock_policy](/docs/reference/orchestration/configuration/lock-policy): when Orchestration locks a directory and workspace
 - [notifications](/docs/reference/orchestration/configuration/notifications): what Orchestration posts back to the pull request
 - [parallel_runs](/docs/reference/orchestration/configuration/parallel-runs): how many runs execute concurrently
+- [parameters](/docs/reference/orchestration/configuration/parameters): the parameter names that a comment can set, and the aliases that bundle them
 - [stacks](/docs/reference/orchestration/configuration/stacks): named groups of dirspaces with shared configuration and ordering
 - [storage](/docs/reference/orchestration/configuration/storage): where Orchestration stores plan files
 - [Tag queries](/docs/reference/orchestration/configuration/tag-queries): the query language that matches directories and workspaces
@@ -61,8 +62,8 @@ The `stategraph` CLI imports state, plans and applies with Infrastructure as a D
 - [User](/docs/cli/user): identity and tenant membership
 - [Capabilities](/docs/cli/capabilities): the default capability set and per-group capability rules
 - [Import](/docs/cli/import): one-step state and HCL import
-- [States](/docs/cli/states): create, list, import, export, query, and blast radius
-- [Terraform](/docs/cli/tf): `tf plan`, `tf apply`, `tf show`, and `tf mtx` for multi-state transactions
+- [States](/docs/cli/states): create, list, import, export, freeze, query, and blast radius
+- [Terraform](/docs/cli/tf): `tf plan`, `tf apply`, `tf show`, `tf output`, and `tf mtx` for multi-state transactions
 - [Refactor](/docs/cli/refactor): detect and apply HCL refactors
 - [Transactions](/docs/cli/transactions): transaction commands, including plan-time costs
 - [SQL](/docs/cli/sql): query commands and schema discovery
@@ -72,6 +73,7 @@ The `stategraph` CLI imports state, plans and applies with Infrastructure as a D
 - [HCL](/docs/cli/hcl): list addresses, evaluate expressions, convert HCL and JSON
 - [Diagnostics](/docs/cli/diagnostics): trace how your HCL evaluates locally
 - [Config](/docs/cli/config): `stategraph.json` attached files and ephemeral tfvars
+- [Orc](/docs/cli/orc): run Orchestration plans and applies from the CLI
 - [Utilities](/docs/cli/utilities): `info` and `version`
 
 ## API

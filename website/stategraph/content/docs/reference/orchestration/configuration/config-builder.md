@@ -40,9 +40,10 @@ config_builder:
   enabled: true
   script: |
     #! /usr/bin/env python3
-    import sys
+    import json
+    config = {}
     # Generate configuration here
-    sys.exit()
+    print(json.dumps(config))
 ```
 
 ## Related

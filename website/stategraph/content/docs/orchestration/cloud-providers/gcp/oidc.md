@@ -11,26 +11,63 @@ Setup has two steps:
 1. Create the workload identity pool, the OIDC provider, and the service account in Google Cloud. Do this one time, from your workstation, not through Stategraph Orchestration.
 2. Add an `oidc` hook to `.stategraph/config.yml`.
 
-## Automated setup
+## Terraform setup
 
-Create the resources with Terraform, or with gcloud in the [manual setup](#manual-setup). The [terraform-gcp-terrateam-setup](https://github.com/terrateamio/terraform-gcp-terrateam-setup) module creates every GCP resource that Orchestration needs. You need Terraform and an authenticated gcloud CLI on your workstation.
+Create the resources with Terraform, or with gcloud in the [manual setup](#manual-setup). You need Terraform and an authenticated gcloud CLI on your workstation.
 
 1. Create `main.tf`. Replace `GITHUB_ORG` with your GitHub organization or user name (case-sensitive), and `PROJECT_ID` with your GCP project ID.
 
 ```hcl
-module "stategraph_gcp_setup" {
-  source                      = "github.com/terrateamio/terraform-gcp-terrateam-setup"
-  github_org                  = "GITHUB_ORG"
-  project_id                  = "PROJECT_ID"
-  service_account_description = "Stategraph service account"
-  workload_identity_pool_id   = "stategraph-pool"
-  workload_identity_provider  = "stategraph-provider"
-  service_account_name        = "stategraph"
-  service_account_role        = "roles/editor"
+locals {
+  github_org = "GITHUB_ORG"
+  project_id = "PROJECT_ID"
 }
 
-output "google_iam_workload_identity_pool_provider_github_provider_name" {
-  value = module.stategraph_gcp_setup
+resource "google_service_account" "stategraph" {
+  project      = local.project_id
+  account_id   = "stategraph"
+  display_name = "Stategraph"
+}
+
+resource "google_project_iam_member" "stategraph" {
+  project = local.project_id
+  role    = "roles/editor"
+  member  = google_service_account.stategraph.member
+}
+
+resource "google_iam_workload_identity_pool" "stategraph" {
+  project                   = local.project_id
+  workload_identity_pool_id = "stategraph-pool"
+  display_name              = "Stategraph pool"
+}
+
+resource "google_iam_workload_identity_pool_provider" "stategraph" {
+  project                            = local.project_id
+  workload_identity_pool_id          = google_iam_workload_identity_pool.stategraph.workload_identity_pool_id
+  workload_identity_pool_provider_id = "stategraph-provider"
+  display_name                       = "Stategraph provider"
+  attribute_condition                = "assertion.repository_owner == '${local.github_org}'"
+
+  attribute_mapping = {
+    "google.subject"             = "assertion.sub"
+    "attribute.actor"            = "assertion.actor"
+    "attribute.repository"       = "assertion.repository"
+    "attribute.repository_owner" = "assertion.repository_owner"
+  }
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+
+resource "google_service_account_iam_member" "stategraph" {
+  service_account_id = google_service_account.stategraph.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.stategraph.name}/attribute.repository_owner/${local.github_org}"
+}
+
+output "workload_identity_provider" {
+  value = google_iam_workload_identity_pool_provider.stategraph.name
 }
 ```
 
@@ -39,10 +76,11 @@ output "google_iam_workload_identity_pool_provider_github_provider_name" {
 2. Apply it:
 
 ```bash
+terraform init
 terraform apply
 ```
 
-3. Save the `google_iam_workload_identity_pool_provider_github_provider_name` output for the next section.
+3. Save the `workload_identity_provider` output for the next section.
 
 ## Configure Orchestration for OIDC
 
@@ -70,7 +108,7 @@ Orchestration authenticates through Workload Identity Federation and posts the p
 
 ## Manual setup
 
-Use these steps for a custom configuration, or to see each resource that the automated setup creates. Replace `PROJECT_ID` with your project ID, and `GITHUB_ORG` with your GitHub organization or user name (case-sensitive).
+Use these steps for a custom configuration, or to see each resource that the Terraform setup creates. Replace `PROJECT_ID` with your project ID, and `GITHUB_ORG` with your GitHub organization or user name (case-sensitive).
 
 1. Create a service account:
 
@@ -137,6 +175,10 @@ gcloud iam workload-identity-pools providers describe "stategraph-provider" \
 ```
 
 7. Add the `oidc` hook, as in [Configure Orchestration for OIDC](#configure-orchestration-for-oidc).
+
+## Long branch names
+
+Google Cloud limits `google.subject` to 127 bytes, and the subject of the GitHub token contains the branch name. A repository with [immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) also has the owner and repository IDs in it. If a run on a long branch name fails because the subject `exceeds the 127 bytes limit`, change the attribute mapping of the provider: map `google.subject` to `assertion.repository_id`, not to `assertion.sub`. First review each binding that matches on `google.subject`.
 
 ## Multiple environments
 
@@ -214,7 +256,7 @@ gcloud iam workload-identity-pools providers update-oidc "stategraph-provider" \
   --attribute-condition="assertion.repository_owner == 'GITHUB_ORG'"
 ```
 
-A job in an environment also changes the subject claim to `repo:GITHUB_ORG/REPO:environment:production`. Before you roll this out, review each binding that matches on `google.subject`.
+A job in an environment also changes the subject claim to `repo:GITHUB_ORG/REPO:environment:production`, or to `repo:GITHUB_ORG@GITHUB_ORG_ID/REPO@REPO_ID:environment:production` for a repository with immutable subject claims. Before you roll this out, review each binding that matches on `google.subject`.
 
 3. Bind each service account to its environment. Replace the `attribute.repository_owner` binding from the setup with one binding per environment. Replace `PROJECT_ID` and `PROJECT_NUMBER` with your values.
 
@@ -247,7 +289,7 @@ The variables resolve only in `plan` and `apply` steps. An `oidc` step under `ho
 
 The GitHub token has no workspace claim, so Google cannot verify the workspace. The workspace only selects which service account a run requests. For a boundary that Google enforces, use a GitHub Environment.
 
-## Next Steps
+## Next steps
 
 - [GitHub Environments](/docs/orchestration/security/github-environments): associate workflows with GitHub Environments
 - [Multi-environment](/docs/orchestration/workflows/advanced/multi-environment): structure directories and workflows per environment

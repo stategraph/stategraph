@@ -46,14 +46,16 @@ access_control:
 
 ### Policies
 
+Order matters. Orchestration uses the first policy whose `tag_query` matches a directory and workspace. One that matches no policy is denied for every plan and apply, so end the list with a policy that has `tag_query: ''`. In that policy, everyone can plan and apply unless you set `plan` and `apply`. Without `policies`, everyone can plan and apply.
+
 | Key | Type | Description |
 | --- | --- | --- |
-| `apply` | array | Who can apply, including autoapply. |
+| `apply` | array | Who can apply, including autoapply. Default is `['*']`. |
 | `apply_autoapprove` | array | Reserved for `stategraph apply-autoapprove`. Orchestration does not run that command, so this key has no effect. |
-| `apply_force` | array | Who can run `stategraph apply-force`. |
-| `apply_with_superapproval` | array | Who can apply after a user in `superapproval` approves the pull request. |
-| `plan` | array | Who can plan, including autoplan. |
-| `superapproval` | array | The users whose approvals are super approvals. |
+| `apply_force` | array | Who can run `stategraph apply-force`. Default is `[]`. |
+| `apply_with_superapproval` | array | Who can apply after a user in `superapproval` approves the pull request. Default is `[]`. |
+| `plan` | array | Who can plan, including autoplan. Default is `['*']`. |
+| `superapproval` | array | The users whose approvals are super approvals. Default is `[]`. |
 | `tag_query` | string | The directories and workspaces of the policy. See [tag queries](/docs/reference/orchestration/configuration/tag-queries). Required. |
 
 ### Rule Syntax
@@ -118,7 +120,10 @@ access_control:
   policies:
     - tag_query: 'dir:development'
       apply_force: ['team:developers']
+    - tag_query: ''
 ```
+
+The last policy matches every other directory and keeps the defaults, so everyone can plan and apply there. Without it, Orchestration denies each plan and apply on the directories that match no policy.
 
 ### Allow Only the SRE Team When the CI Configuration Has Changed
 

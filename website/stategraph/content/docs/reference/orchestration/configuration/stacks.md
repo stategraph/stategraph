@@ -42,6 +42,12 @@ Each named stack is a regular stack, with `tag_query`, or a nested stack, with `
 | `modified_by` | list | Stacks whose changes also mark this stack as modified. |
 | `auto_apply` | boolean | `true` applies this stack automatically after a successful plan. |
 
+## Stack Membership
+
+Each directory and workspace belongs to one regular stack. A directory and workspace that matches the `tag_query` of more than one stack is a configuration error. One that matches no stack goes to an implicit stack named `default`. If you define a stack named `default` yourself, there is no implicit stack, and a directory and workspace that matches no stack is a configuration error.
+
+Orchestration adds the tag `stack_name:<name>` to each directory and workspace, for its stack and for each nested stack that contains it. Use the tag in the tag queries of other keys, such as `workflows` and `access_control`. It does not work in the `tag_query` of a stack.
+
 ## Stack Boundaries
 
 [`depends_on`](/docs/reference/orchestration/configuration/when-modified#depends_on-and-stacks) orders directories inside a stack. The `depends_on` of a directory can only name directories in the same stack, or in a stack that shares a nested stack with it. Naming a directory in an unrelated stack is a configuration error: the run reports it and does not plan.
@@ -166,19 +172,24 @@ stacks:
     production:
       tag_query: 'production'
       variables:
-        tf_version: "1.5.7"
         region: "us-east-1"
 
 workflows:
-  - tag_query: ''
+  - tag_query: 'stack_name:production'
     engine:
       name: terraform
-      version: '${tf_version}'
+      version: '1.5.7'
     plan:
       - type: init
         extra_args: ['-backend-config=region=${region}']
       - type: plan
+    apply:
+      - type: init
+        extra_args: ['-backend-config=region=${region}']
+      - type: apply
 ```
+
+Stack variables work in the commands and arguments of workflow steps, in the commands of the `custom` engine, and in the `environment` of a workflow. They do not work in the version keys of `engine`. A step that uses a variable fails in a directory whose stack does not define it, so select the stack in `tag_query`.
 
 ### Integration with Access Control
 
@@ -193,7 +204,10 @@ access_control:
     - tag_query: 'stack_name:production'
       plan: ['*']
       apply: ['team:sre']
+    - tag_query: ''
 ```
+
+The last policy matches every other directory and keeps the defaults, so everyone can plan and apply there.
 
 ## Related
 
